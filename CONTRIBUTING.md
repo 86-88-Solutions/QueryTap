@@ -43,6 +43,16 @@ QueryTap is a Rust and [Tauri](https://tauri.app/) app. The project is in early 
   cargo test --all
   ```
 
+### Changelog
+
+If your change affects users, add a line under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md) in the same PR. Put it in the right group (Added, Changed, Deprecated, Removed, Fixed or Security), write it for users, link the docs page for the feature and add the PR number. For example:
+
+```md
+- Group similar queries in the query log. See [Query groups](https://querytap.app/docs/query-groups/). (#123)
+```
+
+Internal changes such as refactors, CI and tests don't need an entry.
+
 ### Commit messages
 
 Write commit messages in the imperative mood, with a short summary line (about 72 characters or fewer), for example `Add MySQL COM_STMT_EXECUTE parsing`. Add a body when the reason for the change is not obvious.
