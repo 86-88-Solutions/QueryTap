@@ -21,18 +21,24 @@ npm run preview   # serve the build
 | `src/content/docs/docs/` | Docs pages (Markdown), served under `/docs/` |
 | `src/content/docs/404.md` | Not found page |
 | `astro.config.mjs` | Site config and docs sidebar |
-| `src/styles/tokens.css` | Brand colours and fonts, dark and light |
+| `src/styles/tokens.css` | Brand colours and fonts, light and dark |
 | `src/styles/starlight.css` | Maps the brand tokens onto Starlight |
 | `public/_headers` | Response headers |
 | `wrangler.jsonc` | Cloudflare deploy config |
 
-## Swapping in the logo
+## Logo and look
 
-The logo is a neutral placeholder. When the final mark is ready, replace these three:
+The site uses the "Scope" look: a warm instrument-panel grey with black ink in light mode, and the green scope screen in dark mode. Square corners, ruled boxes, no shadows or gradients. Fonts are IBM Plex Sans, IBM Plex Sans Condensed and IBM Plex Mono, self-hosted through Fontsource.
 
-1. `src/components/Logo.astro`: inline SVG on the landing page. Keep `stroke` or `fill` as `currentColor`.
-2. `src/assets/logo.svg`: docs header logo.
-3. `public/favicon.svg`: favicon. It switches colour with `prefers-color-scheme`.
+| File | What it holds |
+| --- | --- |
+| `src/styles/tokens.css` | All brand colours and fonts, light and dark |
+| `src/styles/starlight.css` | Maps the tokens onto Starlight and styles the docs |
+| `src/components/Logo.astro` | The Pulse mark as inline SVG, coloured by tokens |
+| `src/assets/logo-light.svg`, `logo-dark.svg` | Docs header logo |
+| `public/favicon.svg`, `favicon-32.png`, `apple-touch-icon.png`, `icon-512.png` | Browser and share icons |
+
+The source artwork for every icon is in [`assets/brand`](../assets/brand) at the repo root.
 
 ## Deploy
 

@@ -11,14 +11,22 @@ export default defineConfig({
       title: 'QueryTap',
       description:
         'Open source desktop proxy for Postgres and MySQL that logs every query and flags slow queries, N+1s and risky SQL.',
-      // Placeholder mark. Swap src/assets/logo.svg and public/favicon.svg when the logo is chosen.
-      logo: { src: './src/assets/logo.svg', alt: 'QueryTap' },
+      logo: { light: './src/assets/logo-light.svg', dark: './src/assets/logo-dark.svg', alt: 'QueryTap' },
       favicon: '/favicon.svg',
+      head: [
+        { tag: 'link', attrs: { rel: 'icon', href: '/favicon-32.png', sizes: '32x32', type: 'image/png' } },
+        { tag: 'link', attrs: { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' } },
+      ],
       social: [{ icon: 'github', label: 'GitHub', href: repo }],
       editLink: { baseUrl: `${repo}/edit/main/website/` },
       customCss: [
-        '@fontsource-variable/inter',
-        '@fontsource-variable/jetbrains-mono',
+        '@fontsource/ibm-plex-sans/400.css',
+        '@fontsource/ibm-plex-sans/500.css',
+        '@fontsource/ibm-plex-sans/600.css',
+        '@fontsource/ibm-plex-sans-condensed/600.css',
+        '@fontsource/ibm-plex-sans-condensed/700.css',
+        '@fontsource/ibm-plex-mono/400.css',
+        '@fontsource/ibm-plex-mono/600.css',
         './src/styles/tokens.css',
         './src/styles/starlight.css',
       ],
