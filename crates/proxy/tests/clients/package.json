@@ -1,0 +1,8 @@
+{
+  "name": "querytap-proxy-client-tests",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "pg": "^8.16.0"
+  }
+}

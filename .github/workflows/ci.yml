@@ -85,6 +85,8 @@ jobs:
           --health-retries 10
     env:
       QUERYTAP_TEST_PG: postgres://postgres:postgres@localhost:5432/postgres
+      QUERYTAP_PGJDBC_JAR: ${{ github.workspace }}/target/postgresql.jar
+      PGJDBC_VERSION: 42.7.8
     steps:
       - uses: actions/checkout@v6
 
@@ -98,6 +100,22 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - run: mkdir dist
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: lts/*
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install client libraries for the proxy tests
+        run: |
+          npm ci --prefix crates/proxy/tests/clients
+          pip install "psycopg[binary]"
+          mkdir -p target
+          curl -fsSL -o "$QUERYTAP_PGJDBC_JAR" "https://repo1.maven.org/maven2/org/postgresql/postgresql/$PGJDBC_VERSION/postgresql-$PGJDBC_VERSION.jar"
 
       # Tests that need a database are marked #[ignore] so `cargo test` works without one.
       - name: Test against PostgreSQL

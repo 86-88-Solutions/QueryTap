@@ -38,6 +38,7 @@ npm run tauri dev
 | ------------ | ------------------------------------- |
 | `src/`       | The Svelte frontend                   |
 | `src-tauri/` | The Tauri app: window, tray, commands |
+| `crates/proxy/` | The PostgreSQL proxy and wire decoder |
 
 Tests that need a database are marked `#[ignore]`. Run them against a local PostgreSQL:
 
@@ -45,6 +46,8 @@ Tests that need a database are marked `#[ignore]`. Run them against a local Post
 docker run --rm -d -p 5432:5432 -e POSTGRES_PASSWORD=postgres postgres:17
 QUERYTAP_TEST_PG=postgres://postgres:postgres@localhost:5432/postgres cargo test --workspace -- --ignored
 ```
+
+The proxy client tests also run psql, node-postgres, psycopg and pgJDBC. Run `npm ci --prefix crates/proxy/tests/clients`, `pip install "psycopg[binary]"`, and point `QUERYTAP_PGJDBC_JAR` at a downloaded pgJDBC jar first.
 
 Frontend checks:
 
