@@ -1,3 +1,5 @@
+mod commands;
+mod state;
 mod tray;
 
 use tauri::{AppHandle, Manager, Runtime, WindowEvent};
@@ -9,7 +11,14 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             show_main_window(app)
         }))
+        .invoke_handler(tauri::generate_handler![
+            commands::storage,
+            commands::set_retention,
+            commands::prune_captures,
+            commands::clear_captures,
+        ])
         .setup(|app| {
+            app.manage(state::AppState::new(app.handle())?);
             tray::create(app.handle())?;
             Ok(())
         })

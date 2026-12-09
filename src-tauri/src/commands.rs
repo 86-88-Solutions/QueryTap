@@ -1,0 +1,51 @@
+use querytap_store::{Pruned, Retention, Usage};
+use serde::Serialize;
+use tauri::{AppHandle, Manager, State};
+
+use crate::state::{AppState, now_ms};
+
+type CmdResult<T> = Result<T, String>;
+
+fn err(e: impl ToString) -> String {
+    e.to_string()
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Storage {
+    path: String,
+    retention: Retention,
+    usage: Usage,
+}
+
+#[tauri::command]
+pub async fn storage(app: AppHandle, state: State<'_, AppState>) -> CmdResult<Storage> {
+    let store = state.store();
+    Ok(Storage {
+        path: app
+            .path()
+            .app_data_dir()
+            .map_err(err)?
+            .display()
+            .to_string(),
+        retention: store.retention().map_err(err)?,
+        usage: store.usage().map_err(err)?,
+    })
+}
+
+#[tauri::command]
+pub async fn set_retention(state: State<'_, AppState>, retention: Retention) -> CmdResult<Pruned> {
+    let store = state.store();
+    store.set_retention(&retention).map_err(err)?;
+    store.prune(now_ms()).map_err(err)
+}
+
+#[tauri::command]
+pub async fn prune_captures(state: State<'_, AppState>) -> CmdResult<Pruned> {
+    state.store().prune(now_ms()).map_err(err)
+}
+
+#[tauri::command]
+pub async fn clear_captures(state: State<'_, AppState>) -> CmdResult<()> {
+    state.store().clear().map_err(err)
+}
