@@ -1,11 +1,20 @@
 <script lang="ts">
   import { listen } from '@tauri-apps/api/event';
   import { onDestroy, onMount } from 'svelte';
-  import { api, type ListenerStatus, type QueryFilter, type QueryRecord } from '../lib/api';
+  import {
+    api,
+    type ListenerStatus,
+    type QueryFilter,
+    type QueryRecord,
+    type Rule,
+  } from '../lib/api';
   import { matches } from '../lib/filter';
   import { formatCount, formatDuration, formatTime } from '../lib/format';
+  import { ruleLabel, ruleTitle } from '../lib/rules';
   import VirtualList from '../lib/VirtualList.svelte';
   import QueryDetail from './QueryDetail.svelte';
+
+  let { initial = {} }: { initial?: QueryFilter } = $props();
 
   const PAGE = 2000;
   const durations = [
@@ -31,6 +40,11 @@
   let status = $state<'ok' | 'error'>();
   let minDurationUs = $state<number>();
   let after = $state<number>();
+  let issuesOnly = $state(false);
+  // svelte-ignore state_referenced_locally
+  let rule = $state<Rule | undefined>(initial.rule);
+  // svelte-ignore state_referenced_locally
+  let fingerprint = $state<string | undefined>(initial.fingerprint);
 
   const filter = $derived<QueryFilter>({
     text: debouncedText || undefined,
@@ -39,6 +53,9 @@
     status,
     minDurationUs,
     after,
+    issuesOnly,
+    rule,
+    fingerprint,
   });
   const names = $derived(new Map(listeners.map((l) => [l.id, l.name])));
   const name = (id: number) => names.get(id) ?? `listener ${id}`;
@@ -140,6 +157,22 @@
         <option value={d.value}>{d.label}</option>
       {/each}
     </select>
+    <label class="check"><input type="checkbox" bind:checked={issuesOnly} /> Issues only</label>
+    {#if fingerprint !== undefined || rule !== undefined}
+      <button
+        class="small chip"
+        onclick={() => {
+          fingerprint = undefined;
+          rule = undefined;
+        }}
+      >
+        {rule ? ruleTitle[rule] : 'One query shape'} <span aria-hidden="true">×</span><span
+          class="sr-only"
+        >
+          Show all queries
+        </span>
+      </button>
+    {/if}
     {#if connection !== undefined}
       <button class="small chip" onclick={() => (connection = undefined)}>
         conn #{connection} <span aria-hidden="true">×</span><span class="sr-only">
@@ -156,7 +189,7 @@
   <div class="list">
     <div class="row head" aria-hidden="true">
       <span>Time</span><span>Listener / conn</span><span>Query</span>
-      <span class="num">Duration</span><span class="num">Rows</span><span>Status</span>
+      <span class="num">Duration</span><span class="num">Rows</span><span>Flags</span>
     </div>
     {#if pending.length}
       <button class="new" onclick={showPending}>
@@ -190,12 +223,16 @@
             <span class="mono muted">{formatTime(q.startedAtMs)}</span>
             <span class="clip">{name(q.listener)} <span class="muted">#{q.connection}</span></span>
             <span class="mono clip sql">{q.sql}</span>
-            <span class="mono num">{formatDuration(q.durationUs)}</span>
+            <span class="mono num" class:slow={q.issues.some((i) => i.rule === 'slow_query')}>
+              {formatDuration(q.durationUs)}
+            </span>
             <span class="mono num">{q.rows === null ? '–' : formatCount(q.rows)}</span>
-            <span>
-              {#if q.error}<span class="pill err">{q.error.code}</span>{:else}<span class="pill ok">
-                  OK
-                </span>{/if}
+            <span class="flags">
+              {#if q.error}<span class="pill err">{q.error.code}</span>{/if}
+              {#each q.issues as issue (issue.rule)}
+                <span class="pill warn" title={ruleTitle[issue.rule]}>{ruleLabel[issue.rule]}</span>
+              {/each}
+              {#if !q.error && !q.issues.length}<span class="pill ok">OK</span>{/if}
             </span>
           </button>
         {/snippet}
@@ -254,7 +291,7 @@
 
   .row {
     display: grid;
-    grid-template-columns: 96px 120px minmax(0, 1fr) 72px 52px 64px;
+    grid-template-columns: 96px 120px minmax(0, 1fr) 72px 52px 150px;
     gap: 10px;
     align-items: center;
     width: 100%;
@@ -291,6 +328,23 @@
 
   .num {
     text-align: right;
+  }
+
+  .slow {
+    color: var(--amber);
+  }
+
+  .flags {
+    display: flex;
+    gap: 4px;
+    overflow: hidden;
+  }
+
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
   }
 
   .clip {

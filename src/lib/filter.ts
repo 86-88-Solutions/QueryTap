@@ -8,6 +8,8 @@ export function matches(q: QueryRecord, f: QueryFilter): boolean {
   if (f.connection !== undefined && q.connection !== f.connection) return false;
   if (f.status === 'ok' && q.error) return false;
   if (f.status === 'error' && !q.error) return false;
+  if ((f.issuesOnly || f.rule) && !q.issues.some((i) => !f.rule || i.rule === f.rule)) return false;
+  if (f.fingerprint !== undefined && q.fingerprint !== f.fingerprint) return false;
   if (f.minDurationUs !== undefined && q.durationUs < f.minDurationUs) return false;
   return true;
 }
