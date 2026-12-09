@@ -1,0 +1,201 @@
+name: Release
+
+# Builds QueryTap for Windows, macOS and Linux when a version tag (v*) is pushed,
+# and attaches the installers to a draft GitHub Release for a maintainer to review and publish.
+#
+# Signing is optional. Each signing secret is only passed to the build when it is set,
+# so unsigned builds work until the secrets are added to the "release" environment.
+# See RELEASING.md for the secrets and the release steps.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Path to the Tauri app (the folder that holds src-tauri/). Change if the app moves.
+  APP_PATH: "."
+
+jobs:
+  prepare:
+    name: Check version and create draft release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      release_id: ${{ steps.release.outputs.result }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Check the Tauri app exists and matches the tag
+        shell: bash
+        run: |
+          conf="$APP_PATH/src-tauri/tauri.conf.json"
+          if [ ! -f "$conf" ]; then
+            echo "::error::$conf not found. The release workflow needs the Tauri app scaffold."
+            exit 1
+          fi
+          version=$(jq -r '.version // empty' "$conf")
+          if [ -z "$version" ]; then
+            version=$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$APP_PATH/src-tauri/Cargo.toml" | head -n1)
+          fi
+          tag="${GITHUB_REF_NAME#v}"
+          if [ "$version" != "$tag" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match app version $version."
+            exit 1
+          fi
+          echo "Releasing QueryTap $version"
+
+      - name: Create draft release
+        id: release
+        uses: actions/github-script@v8
+        with:
+          result-encoding: string
+          script: |
+            const tag = context.ref.replace('refs/tags/', '');
+            const { data } = await github.rest.repos.createRelease({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              tag_name: tag,
+              name: `QueryTap ${tag}`,
+              draft: true,
+              prerelease: /-(alpha|beta|rc)/.test(tag),
+              generate_release_notes: true,
+            });
+            return String(data.id);
+
+  build:
+    name: Build (${{ matrix.name }})
+    needs: prepare
+    environment: release
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS Apple silicon
+            platform: macos-latest
+            target: aarch64-apple-darwin
+          - name: macOS Intel
+            platform: macos-latest
+            target: x86_64-apple-darwin
+          - name: Linux x64
+            platform: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - name: Windows x64
+            platform: windows-latest
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "${{ env.APP_PATH }}/src-tauri -> target"
+          key: ${{ matrix.target }}
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: lts/*
+
+      - name: Install frontend dependencies
+        shell: bash
+        working-directory: ${{ env.APP_PATH }}
+        run: |
+          if [ -f package-lock.json ]; then npm ci; elif [ -f package.json ]; then npm install; fi
+
+      # Pass each signing secret to the build only when it is set. An empty variable
+      # would make the Tauri bundler try to sign with an empty certificate and fail.
+      - name: Load signing secrets
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          vars=(TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD)
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            vars+=(APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID)
+          fi
+          for v in "${vars[@]}"; do
+            if [ -n "${!v}" ]; then
+              {
+                echo "$v<<__QT_EOF__"
+                echo "${!v}"
+                echo "__QT_EOF__"
+              } >> "$GITHUB_ENV"
+              echo "$v: set"
+            else
+              echo "$v: not set, skipping"
+            fi
+          done
+
+      # Windows: imports a code signing certificate (.pfx) when one is set.
+      # tauri.conf.json must also set bundle.windows.certificateThumbprint to match.
+      - name: Import Windows signing certificate
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          if (-not $env:WINDOWS_CERTIFICATE) {
+            Write-Host "WINDOWS_CERTIFICATE: not set, skipping"
+            exit 0
+          }
+          $pfx = Join-Path $env:RUNNER_TEMP "certificate.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+          $password = ConvertTo-SecureString -String $env:WINDOWS_CERTIFICATE_PASSWORD -Force -AsPlainText
+          Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $password | Out-Null
+          Remove-Item $pfx
+          Write-Host "WINDOWS_CERTIFICATE: imported"
+
+      - uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: ${{ env.APP_PATH }}
+          releaseId: ${{ needs.prepare.outputs.release_id }}
+          args: --target ${{ matrix.target }}
+          retryAttempts: 2
+
+  checksums:
+    name: Add SHA256 checksums
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Generate and upload SHA256SUMS.txt
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir assets && cd assets
+          gh release download "$GITHUB_REF_NAME" --pattern '*'
+          rm -f SHA256SUMS.txt
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "$GITHUB_REF_NAME" SHA256SUMS.txt --clobber
