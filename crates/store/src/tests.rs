@@ -183,3 +183,30 @@ fn writer_batches_events_until_the_channel_closes() {
     assert_eq!(seen_rx.iter().sum::<usize>(), 10);
     assert_eq!(store.lock().unwrap().usage().unwrap().queries, 10);
 }
+
+#[test]
+fn saves_updates_and_deletes_listeners() {
+    let mut store = Store::open_in_memory().unwrap();
+    let def = ListenerDef {
+        id: 0,
+        name: "orders-db".into(),
+        bind_host: "127.0.0.1".into(),
+        bind_port: 6543,
+        upstream_host: "localhost".into(),
+        upstream_port: 5432,
+        auto_start: true,
+    };
+    let saved = store.save_listener(&def).unwrap();
+    assert!(saved.id > 0);
+    let renamed = ListenerDef {
+        name: "orders".into(),
+        ..saved.clone()
+    };
+    assert_eq!(store.save_listener(&renamed).unwrap().id, saved.id);
+    assert_eq!(store.listeners().unwrap(), vec![renamed]);
+
+    store.insert(&[query(1, 1, "select 1")]).unwrap();
+    store.delete_listener(saved.id).unwrap();
+    assert!(store.listeners().unwrap().is_empty());
+    assert_eq!(store.usage().unwrap().queries, 1);
+}
