@@ -23,6 +23,21 @@ npm run dev
 
 Docs pages are Markdown files in `website/src/content/docs/docs/`. Add a new page there, then add it to the sidebar in `website/astro.config.mjs`.
 
+## Screenshots
+
+Each docs page for an app feature shows the feature with at least one up to date screenshot. If your pull request changes something a screenshot shows, update the screenshot in the same pull request.
+
+- Save screenshots as PNG in `website/src/assets/screenshots/<page>/`, for example `listeners/edit-listener.png`.
+- Capture the app window at 1280×800 at 2x scale, in the default dark theme.
+- Use sample data only. Never show real hostnames, credentials or customer data.
+- Add alt text that says what the screenshot shows.
+
+Reference a screenshot with a relative path so Astro optimises it:
+
+```md
+![The Edit listener dialog with a PostgreSQL upstream](../../../assets/screenshots/listeners/edit-listener.png)
+```
+
 ## Contact
 
 - General questions: [hello@querytap.app](mailto:hello@querytap.app)
