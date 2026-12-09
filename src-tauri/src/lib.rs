@@ -1,3 +1,6 @@
+mod commands;
+mod listeners;
+mod state;
 mod tray;
 
 use tauri::{AppHandle, Manager, Runtime, WindowEvent};
@@ -9,8 +12,27 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             show_main_window(app)
         }))
+        .invoke_handler(tauri::generate_handler![
+            commands::storage,
+            commands::set_retention,
+            commands::prune_captures,
+            commands::clear_captures,
+            commands::listeners,
+            commands::save_listener,
+            commands::delete_listener,
+            commands::start_listener,
+            commands::stop_listener,
+            commands::start_all,
+            commands::stop_all,
+        ])
         .setup(|app| {
+            app.manage(state::AppState::new(app.handle())?);
             tray::create(app.handle())?;
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                handle.state::<state::AppState>().start_all(true).await;
+                state::listeners_changed(&handle);
+            });
             Ok(())
         })
         .on_window_event(|window, event| {

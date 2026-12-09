@@ -1,0 +1,234 @@
+use std::collections::HashMap;
+use std::io;
+use std::net::{IpAddr, SocketAddr};
+use std::sync::Mutex;
+
+use querytap_proxy::{EventSink, Listener, ListenerConfig};
+use querytap_store::ListenerDef;
+use serde::Serialize;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum State {
+    Running,
+    Stopped,
+    Error,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListenerStatus {
+    #[serde(flatten)]
+    pub def: ListenerDef,
+    pub state: State,
+    pub error: Option<String>,
+    pub connections: usize,
+}
+
+/// The listeners that are running now, and the last start error of those that failed.
+#[derive(Default)]
+pub struct Listeners {
+    running: Mutex<HashMap<u64, Listener>>,
+    errors: Mutex<HashMap<u64, String>>,
+}
+
+impl Listeners {
+    pub async fn start(&self, def: &ListenerDef, sink: EventSink) -> Result<(), String> {
+        self.stop(def.id).await;
+        let result = async {
+            let bind = bind_addr(def)?;
+            let config = ListenerConfig {
+                id: def.id,
+                bind,
+                upstream: upstream_addr(def),
+            };
+            Listener::start(config, sink)
+                .await
+                .map_err(|e| describe(&e, bind))
+        }
+        .await;
+        match result {
+            Ok(listener) => {
+                lock(&self.running).insert(def.id, listener);
+                Ok(())
+            }
+            Err(message) => {
+                lock(&self.errors).insert(def.id, message.clone());
+                Err(message)
+            }
+        }
+    }
+
+    /// Stops the listener and closes its client connections.
+    pub async fn stop(&self, id: u64) {
+        lock(&self.errors).remove(&id);
+        let listener = lock(&self.running).remove(&id);
+        if let Some(listener) = listener {
+            listener.shutdown().await;
+        }
+    }
+
+    pub fn is_running(&self, id: u64) -> bool {
+        lock(&self.running).contains_key(&id)
+    }
+
+    pub fn status(&self, defs: Vec<ListenerDef>) -> Vec<ListenerStatus> {
+        let running = lock(&self.running);
+        let errors = lock(&self.errors);
+        defs.into_iter()
+            .map(|def| {
+                let listener = running.get(&def.id);
+                let error = errors.get(&def.id).cloned();
+                let state = match (listener, &error) {
+                    (Some(_), _) => State::Running,
+                    (None, Some(_)) => State::Error,
+                    (None, None) => State::Stopped,
+                };
+                let connections = listener.map_or(0, Listener::connections);
+                ListenerStatus {
+                    def,
+                    state,
+                    error,
+                    connections,
+                }
+            })
+            .collect()
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub fn validate(def: &ListenerDef) -> Result<(), String> {
+    if def.name.trim().is_empty() {
+        return Err("Give the listener a name.".into());
+    }
+    bind_addr(def)?;
+    if def.upstream_host.trim().is_empty() {
+        return Err("Enter the upstream host.".into());
+    }
+    if def.bind_port == 0 || def.upstream_port == 0 {
+        return Err("Ports must be between 1 and 65535.".into());
+    }
+    Ok(())
+}
+
+fn bind_addr(def: &ListenerDef) -> Result<SocketAddr, String> {
+    let ip: IpAddr = def
+        .bind_host
+        .parse()
+        .map_err(|_| format!("{} is not an IP address.", def.bind_host))?;
+    Ok(SocketAddr::new(ip, def.bind_port))
+}
+
+fn upstream_addr(def: &ListenerDef) -> String {
+    let host = def.upstream_host.trim();
+    if host.parse::<std::net::Ipv6Addr>().is_ok() {
+        format!("[{host}]:{}", def.upstream_port)
+    } else {
+        format!("{host}:{}", def.upstream_port)
+    }
+}
+
+fn describe(err: &io::Error, bind: SocketAddr) -> String {
+    match err.kind() {
+        io::ErrorKind::AddrInUse => {
+            format!(
+                "Port {} is already in use. Pick another local port.",
+                bind.port()
+            )
+        }
+        io::ErrorKind::AddrNotAvailable => {
+            format!("{} is not an address on this computer.", bind.ip())
+        }
+        io::ErrorKind::PermissionDenied => {
+            format!(
+                "No permission to listen on port {}. Use a port above 1023.",
+                bind.port()
+            )
+        }
+        _ => format!("Could not listen on {bind}: {err}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn def(bind_port: u16) -> ListenerDef {
+        ListenerDef {
+            id: 1,
+            name: "orders-db".into(),
+            bind_host: "127.0.0.1".into(),
+            bind_port,
+            upstream_host: "localhost".into(),
+            upstream_port: 5432,
+            auto_start: false,
+        }
+    }
+
+    #[test]
+    fn validates_definitions() {
+        assert!(validate(&def(6543)).is_ok());
+        assert!(
+            validate(&ListenerDef {
+                name: " ".into(),
+                ..def(6543)
+            })
+            .is_err()
+        );
+        assert!(
+            validate(&ListenerDef {
+                bind_host: "localhost".into(),
+                ..def(6543)
+            })
+            .is_err()
+        );
+        assert!(
+            validate(&ListenerDef {
+                upstream_host: "".into(),
+                ..def(6543)
+            })
+            .is_err()
+        );
+        assert!(validate(&def(0)).is_err());
+    }
+
+    #[test]
+    fn brackets_ipv6_upstreams() {
+        let v6 = ListenerDef {
+            upstream_host: "::1".into(),
+            ..def(1)
+        };
+        assert_eq!(upstream_addr(&v6), "[::1]:5432");
+        assert_eq!(upstream_addr(&def(1)), "localhost:5432");
+    }
+
+    #[tokio::test]
+    async fn starts_stops_and_reports_port_in_use() {
+        let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = taken.local_addr().unwrap().port();
+        let (sink, _rx) = querytap_proxy::channel(8);
+        let listeners = Listeners::default();
+
+        let err = listeners.start(&def(port), sink.clone()).await.unwrap_err();
+        assert_eq!(
+            err,
+            format!("Port {port} is already in use. Pick another local port.")
+        );
+        assert_eq!(listeners.status(vec![def(port)])[0].state, State::Error);
+
+        drop(taken);
+        listeners.start(&def(port), sink).await.unwrap();
+        let status = &listeners.status(vec![def(port)])[0];
+        assert_eq!(
+            (status.state, status.error.as_deref()),
+            (State::Running, None)
+        );
+
+        listeners.stop(1).await;
+        assert_eq!(listeners.status(vec![def(port)])[0].state, State::Stopped);
+        assert!(std::net::TcpListener::bind(("127.0.0.1", port)).is_ok());
+    }
+}

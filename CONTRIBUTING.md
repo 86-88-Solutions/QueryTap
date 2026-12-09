@@ -39,6 +39,7 @@ npm run tauri dev
 | `src/`       | The Svelte frontend                   |
 | `src-tauri/` | The Tauri app: window, tray, commands |
 | `crates/proxy/` | The PostgreSQL proxy and wire decoder |
+| `crates/store/` | Local SQLite storage for captures and settings |
 
 Tests that need a database are marked `#[ignore]`. Run them against a local PostgreSQL:
 

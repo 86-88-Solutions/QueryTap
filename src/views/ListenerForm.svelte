@@ -1,0 +1,218 @@
+<script lang="ts">
+  import { api, type ListenerDef } from '../lib/api';
+
+  let { def, running, onclose }: { def: ListenerDef; running: boolean; onclose: () => void } =
+    $props();
+
+  // svelte-ignore state_referenced_locally
+  let form = $state({ ...def });
+  let error = $state('');
+  let confirmDelete = $state(false);
+
+  const isNew = $derived(def.id === 0);
+  const host = $derived(form.bindHost === '0.0.0.0' ? '127.0.0.1' : form.bindHost);
+  const url = $derived(
+    `postgres://USER:PASSWORD@${host.includes(':') ? `[${host}]` : host}:${form.bindPort}/DATABASE`,
+  );
+
+  async function save(event: SubmitEvent) {
+    event.preventDefault();
+    error = '';
+    try {
+      const status = await api.saveListener($state.snapshot(form));
+      if (status.error) {
+        form.id = status.id;
+        error = status.error;
+      } else {
+        onclose();
+      }
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  async function remove() {
+    await api.deleteListener(def.id);
+    onclose();
+  }
+</script>
+
+<header>
+  <div>
+    <div class="muted crumb">
+      <button class="link" onclick={onclose}>Listeners</button> / {def.name || 'New listener'}
+    </div>
+    <h1>{isNew ? 'Add listener' : 'Edit listener'}</h1>
+  </div>
+  <button onclick={onclose}>Cancel</button>
+  <button class="primary" type="submit" form="listener-form">
+    {isNew ? 'Save and start' : running ? 'Save and restart' : 'Save'}
+  </button>
+</header>
+
+<div class="body">
+  <form id="listener-form" onsubmit={save}>
+    {#if error}<p class="pill err" role="alert">{error}</p>{/if}
+    <section class="panel">
+      <h2>General</h2>
+      <label class="field">
+        <span class="label">Name</span>
+        <input bind:value={form.name} placeholder="orders-db" required />
+      </label>
+    </section>
+
+    <section class="panel">
+      <h2>Local side: your app connects here</h2>
+      <div class="row">
+        <label class="field">
+          <span class="label">Bind address</span>
+          <select bind:value={form.bindHost}>
+            <option value="127.0.0.1">127.0.0.1 (this computer only)</option>
+            <option value="::1">::1 (this computer only, IPv6)</option>
+            <option value="0.0.0.0">0.0.0.0 (all interfaces)</option>
+          </select>
+        </label>
+        <label class="field port">
+          <span class="label">Local port</span>
+          <input type="number" min="1" max="65535" bind:value={form.bindPort} required />
+        </label>
+      </div>
+      {#if form.bindHost === '0.0.0.0'}
+        <p class="pill warn">Other computers on your network can reach this listener.</p>
+      {/if}
+    </section>
+
+    <section class="panel">
+      <h2>Upstream PostgreSQL server</h2>
+      <div class="row">
+        <label class="field">
+          <span class="label">Host</span>
+          <input bind:value={form.upstreamHost} placeholder="db.internal" required />
+        </label>
+        <label class="field port">
+          <span class="label">Port</span>
+          <input type="number" min="1" max="65535" bind:value={form.upstreamPort} required />
+        </label>
+      </div>
+      <p class="muted">QueryTap 0.1 connects to the server without TLS.</p>
+    </section>
+
+    <section class="panel">
+      <label class="check">
+        <input type="checkbox" bind:checked={form.autoStart} /> Start when QueryTap opens
+      </label>
+    </section>
+  </form>
+
+  <aside>
+    <section class="panel">
+      <h2>App connection string</h2>
+      <p class="muted">Change only the host and port your app uses.</p>
+      <code>{url}</code>
+    </section>
+    {#if !isNew}
+      <section class="panel">
+        <h2>Delete listener</h2>
+        <p class="muted">Queries this listener captured stay in the log.</p>
+        {#if confirmDelete}
+          <div class="buttons">
+            <button class="danger" onclick={remove}>Delete {def.name}</button>
+            <button onclick={() => (confirmDelete = false)}>Cancel</button>
+          </div>
+        {:else}
+          <div class="buttons">
+            <button class="danger" onclick={() => (confirmDelete = true)}>Delete listener…</button>
+          </div>
+        {/if}
+      </section>
+    {/if}
+  </aside>
+</div>
+
+<style>
+  header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 16px 24px;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  header > div {
+    flex: 1;
+  }
+
+  .crumb {
+    font-size: 12px;
+  }
+
+  .link {
+    height: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--phosphor);
+    font-weight: 400;
+    text-decoration: underline;
+  }
+
+  .body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 16px;
+    padding: 24px;
+  }
+
+  form,
+  aside {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  section {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px;
+  }
+
+  p {
+    margin: 0;
+  }
+
+  .row {
+    display: flex;
+    gap: 16px;
+  }
+
+  .field {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .field.port {
+    flex: 0 0 120px;
+  }
+
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  code {
+    padding: 8px 10px;
+    border: 1px solid var(--rule);
+    background: var(--side);
+    color: var(--phosphor);
+    word-break: break-all;
+  }
+
+  .buttons {
+    display: flex;
+    gap: 8px;
+  }
+</style>

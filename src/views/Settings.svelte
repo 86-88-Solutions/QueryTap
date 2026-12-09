@@ -1,0 +1,73 @@
+<script lang="ts">
+  import Storage from './settings/Storage.svelte';
+
+  const sections = [{ id: 'storage', label: 'Storage and retention' }];
+  let current = $state('storage');
+</script>
+
+<header>
+  <h1>Settings</h1>
+  <span class="muted">Changes save as you go</span>
+</header>
+<div class="body">
+  <nav aria-label="Settings sections">
+    {#each sections as section (section.id)}
+      <button
+        class:on={current === section.id}
+        aria-current={current === section.id ? 'page' : undefined}
+        onclick={() => (current = section.id)}
+      >
+        {section.label}
+      </button>
+    {/each}
+  </nav>
+  <div class="content">
+    {#if current === 'storage'}
+      <Storage />
+    {/if}
+  </div>
+</div>
+
+<style>
+  header {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    padding: 16px 24px;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .body {
+    display: grid;
+    grid-template-columns: 220px 1fr;
+    flex: 1;
+    min-height: 0;
+  }
+
+  nav {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 16px 12px;
+    border-right: 1px solid var(--rule);
+  }
+
+  nav button {
+    justify-content: flex-start;
+    border-color: transparent;
+    background: none;
+    color: var(--muted);
+    font-weight: 400;
+  }
+
+  nav button.on {
+    border-color: var(--rule);
+    background: var(--row);
+    color: var(--phosphor);
+  }
+
+  .content {
+    overflow: auto;
+    padding: 24px;
+  }
+</style>
