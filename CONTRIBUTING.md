@@ -39,6 +39,13 @@ npm run tauri dev
 | `src/`       | The Svelte frontend                   |
 | `src-tauri/` | The Tauri app: window, tray, commands |
 
+Tests that need a database are marked `#[ignore]`. Run them against a local PostgreSQL:
+
+```sh
+docker run --rm -d -p 5432:5432 -e POSTGRES_PASSWORD=postgres postgres:17
+QUERYTAP_TEST_PG=postgres://postgres:postgres@localhost:5432/postgres cargo test --workspace -- --ignored
+```
+
 Frontend checks:
 
 ```sh
