@@ -4,6 +4,8 @@ QueryTap is an open source desktop app that sits between your application and yo
 
 You point your app at a QueryTap listener instead of the database. QueryTap forwards the traffic unchanged and shows you what happened.
 
+Website and documentation: [querytap.app](https://querytap.app) (coming soon)
+
 > **Status: early development.** QueryTap is not ready for use yet. There are no releases, and the features below are plans, not promises. Watch or star the repository to follow progress.
 
 ## Planned features
@@ -33,6 +35,7 @@ It is built with [Rust](https://www.rust-lang.org/) and [Tauri](https://tauri.ap
 
 ## Getting help
 
+- Documentation: [querytap.app](https://querytap.app) (coming soon)
 - Questions and ideas: [GitHub Discussions](https://github.com/86-88-Solutions/QueryTap/discussions)
 - Bugs and feature requests: [GitHub Issues](https://github.com/86-88-Solutions/QueryTap/issues/new/choose)
 - Security problems: see [SECURITY.md](SECURITY.md). Do not open a public issue.
