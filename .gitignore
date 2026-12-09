@@ -1,0 +1,35 @@
+# Rust
+/target/
+**/target/
+**/*.rs.bk
+
+# Node / frontend
+node_modules/
+dist/
+.vite/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Tauri
+src-tauri/gen/schemas/
+src-tauri/target/
+
+# Website (Cloudflare Pages)
+website/.wrangler/
+website/node_modules/
+website/dist/
+
+# Editors and OS
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+.DS_Store
+Thumbs.db
+
+# Local secrets and captures
+.env
+.env.*
+!.env.example
+*.qtcap
