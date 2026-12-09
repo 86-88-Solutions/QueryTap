@@ -25,5 +25,10 @@ The release workflow uses that section as the GitHub release notes.
 ### Added
 
 - Project website and documentation at [querytap.app](https://querytap.app/docs/).
+- PostgreSQL proxy: point your app at a local port and QueryTap forwards every message to your server unchanged while it records the queries. Works with the simple and extended protocols, including psql, node-postgres, psycopg and pgJDBC. See [Listeners](https://querytap.app/docs/listeners/). (#25)
+- Set up, start and stop listeners in the app, and from the system tray or menu bar. QueryTap keeps running when you close the window. See [Listeners](https://querytap.app/docs/listeners/). (#26)
+- Query log with live updates, search, filters, and a detail panel with formatted SQL, parameters and errors. See [Query log](https://querytap.app/docs/query-log/). (#28)
+- Detection rules for slow queries, N+1 patterns and `SELECT *` without `LIMIT`, with an Issues screen that groups them by query shape. See [Detection rules](https://querytap.app/docs/detection-rules/). (#28)
+- Local capture storage with a retention period and size cap. See [Settings](https://querytap.app/docs/settings/). (#26)
 
 [Unreleased]: https://github.com/86-88-Solutions/QueryTap/commits/main

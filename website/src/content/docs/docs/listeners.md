@@ -3,37 +3,42 @@ title: Listeners
 description: How QueryTap listeners accept connections and forward them to your database.
 ---
 
-:::note[Planned]
-This page describes planned behaviour and will change as the code lands.
-:::
+A listener is one local port that QueryTap accepts connections on, tied to one PostgreSQL server. Run several at once, for example one per service or one per database.
 
-A listener is one local port that QueryTap accepts connections on, tied to one upstream database. You can run several listeners at once, for example one per service or one per database.
+![The Listeners screen with two running listeners and their local and upstream addresses](../../../assets/screenshots/listeners/listeners.png)
 
-## Settings for a listener
+## Add or edit a listener
+
+Choose **Add listener**, or **Edit** on an existing one. You set up listeners in the app. There are no config files to edit.
+
+![The Add listener form](../../../assets/screenshots/listeners/add-listener.png)
 
 | Setting | What it does |
 | --- | --- |
-| Name | A label you see in the log and the tray menu. |
-| Engine | Postgres, or MySQL and MariaDB. Decides which wire protocol QueryTap decodes. |
-| Local address and port | Where your app connects. Defaults to `127.0.0.1`. |
-| Upstream host and port | Your real database. |
-| Client TLS | Whether your app can connect to QueryTap over TLS. See [TLS](/docs/tls/). |
-| Upstream TLS | Whether QueryTap connects to the database over TLS, and whether it verifies the certificate. |
-| Capture | What to store: statements only, or statements and responses, and which literals to mask. |
-| AI explain | Off by default. See [AI explain](/docs/ai-explain/). |
+| Name | A label you see in the query log and the tray menu. |
+| Bind address | Where your app connects. `127.0.0.1` or `::1` accept connections from this computer only. `0.0.0.0` accepts them from your network too. The default is `127.0.0.1`. |
+| Local port | The port your app connects to, such as `6543`. |
+| Upstream host and port | Your PostgreSQL server. |
+| Start when QueryTap opens | Starts the listener each time QueryTap launches. On by default. |
 
-You set up listeners in the app. There are no config files to edit.
+The panel on the right shows the connection string your app needs. Saving a running listener restarts it with the new settings.
+
+If the local port is already in use, the listener shows an error with the reason. Pick another port and save again.
 
 ## How traffic flows
 
 ```text
-your app  ──▶  QueryTap listener (localhost:6543)  ──▶  database (db.internal:5432)
+your app  ──▶  QueryTap listener (127.0.0.1:6543)  ──▶  PostgreSQL (db.internal:5432)
                      │
-                     └──▶ local capture store ──▶ query log, issues, sessions
+                     └──▶ local capture store ──▶ query log and issues
 ```
 
-QueryTap decodes the wire protocol, records each message, then forwards it unchanged. If the capture store falls behind, QueryTap drops captures rather than slow down your traffic.
+QueryTap reads the wire protocol as it forwards each message unchanged. It never stores sign-in messages or passwords. If the capture store falls behind, QueryTap drops captures rather than slow down your traffic.
 
-## Running in the background
+QueryTap 0.1 connects to the server without TLS. If a client asks for TLS, QueryTap declines, and clients that allow plain connections carry on without it. TLS support is on the [roadmap](/docs/tls/).
 
-Listeners keep running when you close the main window. Use the tray or menu bar icon to see status, pause capture, or quit.
+## Start, stop and the tray
+
+Use **Stop** and **Start** on each row, or **Start all** and **Stop all**. The tray or menu bar icon lists every listener with its port and state, and has the same Start all and Stop all actions.
+
+Closing the main window keeps listeners running. Choose **Quit** from the tray menu to stop QueryTap.

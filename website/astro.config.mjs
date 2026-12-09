@@ -42,6 +42,7 @@ export default defineConfig({
           label: 'Using QueryTap',
           items: [
             { label: 'Listeners', slug: 'docs/listeners' },
+            { label: 'Query log', slug: 'docs/query-log' },
             { label: 'TLS and the local CA', slug: 'docs/tls' },
             { label: 'Detection rules', slug: 'docs/detection-rules' },
             { label: 'AI explain', slug: 'docs/ai-explain' },
