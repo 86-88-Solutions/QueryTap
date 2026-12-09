@@ -1,0 +1,65 @@
+name: Feature request
+description: Suggest a new feature or an improvement to QueryTap
+labels: ["type: feature", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the suggestion. Search [existing issues](https://github.com/86-88-Solutions/QueryTap/issues?q=is%3Aissue) first. For early or open-ended ideas, start a thread in [Discussions](https://github.com/86-88-Solutions/QueryTap/discussions/categories/ideas).
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      description: Describe what you are trying to do and what gets in the way today.
+      placeholder: "When I debug an N+1 in my app, I can't tell which request triggered the queries..."
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: How you would like QueryTap to handle it.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+      description: Other tools, workarounds or designs.
+  - type: dropdown
+    id: engine
+    attributes:
+      label: Database engine
+      options:
+        - PostgreSQL
+        - MySQL
+        - MariaDB
+        - Not database specific
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      description: Which part of QueryTap does this touch? Pick the closest match.
+      options:
+        - Proxy and listeners
+        - TLS and certificates
+        - Query log and sessions
+        - Issue detection rules
+        - AI explain
+        - Export and replay
+        - Storage, masking and retention
+        - App interface and settings
+        - System tray / menu bar
+        - Install, update and packaging
+        - Documentation and website
+        - Not sure
+    validations:
+      required: true
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contribution
+      options:
+        - label: I would like to work on this myself.
