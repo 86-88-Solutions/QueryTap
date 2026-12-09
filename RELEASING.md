@@ -15,7 +15,12 @@ Linux builds run on Ubuntu 22.04 so the AppImage and `.deb` work on older glibc 
 
 ## Release steps
 
-1. Update the version in `src-tauri/tauri.conf.json` (and `src-tauri/Cargo.toml` if you keep them in step) and merge the change to `main`.
+1. Open a release PR that:
+   - updates the version in `src-tauri/tauri.conf.json` (and `src-tauri/Cargo.toml` if you keep them in step)
+   - renames the `## [Unreleased]` section of `CHANGELOG.md` to `## [0.1.0] - YYYY-MM-DD`, adds a new empty `## [Unreleased]` above it, and checks each entry has a docs link
+   - updates the version links at the bottom of `CHANGELOG.md`
+
+   Merge it to `main`.
 2. Tag the merge commit and push the tag. The tag must match the app version with a `v` prefix:
 
    ```sh
@@ -24,11 +29,21 @@ Linux builds run on Ubuntu 22.04 so the AppImage and `.deb` work on older glibc 
    git push origin v0.1.0
    ```
 
-   Tags with `-alpha`, `-beta` or `-rc` (for example `v0.1.0-beta.1`) become prereleases.
+   Tags with a suffix (for example `v0.1.0-beta.1`) become prereleases. A prerelease uses the `Unreleased` section of the changelog if it has no section of its own.
 3. Approve the `release` environment deployment in the workflow run.
 4. When the run finishes, open the draft release, check the assets and notes, then publish it.
 
-The workflow stops early if `src-tauri/tauri.conf.json` is missing or the tag does not match the app version.
+The workflow stops early if `src-tauri/tauri.conf.json` is missing, the tag does not match the app version, or `CHANGELOG.md` has no section for the version.
+
+## Release notes and the changelog
+
+`CHANGELOG.md` is the source of truth for what changed. The release workflow copies the section for the tagged version into the GitHub release notes and adds a link to the [changelog page](https://querytap.app/docs/changelog/). The website builds the same file into that page, so the repo, the release and the docs always match.
+
+To preview the notes for a version locally:
+
+```sh
+.github/scripts/changelog-section.sh 0.1.0
+```
 
 ## The `release` environment
 

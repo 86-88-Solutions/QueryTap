@@ -2,6 +2,7 @@ name: Release
 
 # Builds QueryTap for Windows, macOS and Linux when a version tag (v*) is pushed,
 # and attaches the installers to a draft GitHub Release for a maintainer to review and publish.
+# The release notes come from the matching section of CHANGELOG.md.
 #
 # Signing is optional. Each signing secret is only passed to the build when it is set,
 # so unsigned builds work until the secrets are added to the "release" environment.
@@ -52,21 +53,44 @@ jobs:
           fi
           echo "Releasing QueryTap $version"
 
+      # Release notes come from the CHANGELOG.md section for this version.
+      # Prereleases (for example v0.2.0-rc.1) fall back to the "Unreleased" section.
+      - name: Read release notes from CHANGELOG.md
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if ! notes=$(.github/scripts/changelog-section.sh "$version"); then
+            if [[ "$version" == *-* ]] && notes=$(.github/scripts/changelog-section.sh Unreleased); then
+              echo "Using the Unreleased section for prerelease $version"
+            else
+              echo "::error::CHANGELOG.md has no section for $version. Add '## [$version] - YYYY-MM-DD' before tagging."
+              exit 1
+            fi
+          fi
+          {
+            echo "$notes"
+            echo
+            echo "Full changelog: https://querytap.app/docs/changelog/"
+          } > "$RUNNER_TEMP/release-notes.md"
+          cat "$RUNNER_TEMP/release-notes.md"
+
       - name: Create draft release
         id: release
         uses: actions/github-script@v8
         with:
           result-encoding: string
           script: |
+            const fs = require('fs');
             const tag = context.ref.replace('refs/tags/', '');
+            const body = fs.readFileSync(`${process.env.RUNNER_TEMP}/release-notes.md`, 'utf8');
             const { data } = await github.rest.repos.createRelease({
               owner: context.repo.owner,
               repo: context.repo.repo,
               tag_name: tag,
               name: `QueryTap ${tag}`,
+              body,
               draft: true,
-              prerelease: /-(alpha|beta|rc)/.test(tag),
-              generate_release_notes: true,
+              prerelease: tag.includes('-'),
             });
             return String(data.id);
 

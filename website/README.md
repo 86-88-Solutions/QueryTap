@@ -44,5 +44,8 @@ Cloudflare builds from the `website` folder on each push to `main`:
 | Build command | `npm run build` |
 | Deploy command | `npx wrangler deploy` |
 | `NODE_VERSION` | `26` |
+| Build watch paths | `website/*`, `CHANGELOG.md` |
+
+The changelog page at `/docs/changelog/` is generated from the repo's `CHANGELOG.md` by `scripts/sync-changelog.mjs`, which runs before `dev` and `build`. Edit `CHANGELOG.md`, not the generated page. Include `CHANGELOG.md` in the build watch paths so a changelog edit redeploys the site.
 
 `wrangler.jsonc` serves `dist/` and returns `dist/404.html` with a 404 status for unknown paths.
