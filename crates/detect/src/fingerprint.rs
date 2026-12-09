@@ -11,6 +11,7 @@ pub fn fingerprint(sql: &str) -> String {
         return sql.split_whitespace().collect::<Vec<_>>().join(" ");
     };
     let mut parts: Vec<String> = Vec::with_capacity(tokens.len());
+    let mut call = Vec::with_capacity(tokens.len());
     for token in tokens {
         let part = match token {
             Token::Whitespace(_) | Token::EOF => continue,
@@ -35,6 +36,7 @@ pub fn fingerprint(sql: &str) -> String {
             }
             other => other.to_string(),
         };
+        call.push(part == "(" && is_call(&parts));
         parts.push(part);
     }
     while parts.last().is_some_and(|p| p == ";") {
@@ -42,8 +44,8 @@ pub fn fingerprint(sql: &str) -> String {
     }
     let mut out = String::with_capacity(sql.len());
     let mut glue = true;
-    for part in &parts {
-        if !glue && !matches!(part.as_str(), "," | ")" | "." | "::" | "[" | "]") {
+    for (part, call) in parts.iter().zip(call) {
+        if !glue && !call && !matches!(part.as_str(), "," | ")" | "." | "::" | "[" | "]") {
             out.push(' ');
         }
         out.push_str(part);
@@ -51,6 +53,52 @@ pub fn fingerprint(sql: &str) -> String {
     }
     out
 }
+
+fn is_call(parts: &[String]) -> bool {
+    let [.., before, name] = parts else {
+        return false;
+    };
+    name.starts_with(|c: char| c.is_alphabetic() || c == '_' || c == '"')
+        && !SPACED.contains(&name.as_str())
+        && before != "into"
+}
+
+const SPACED: &[&str] = &[
+    "all",
+    "and",
+    "any",
+    "as",
+    "by",
+    "case",
+    "else",
+    "except",
+    "exists",
+    "filter",
+    "from",
+    "in",
+    "intersect",
+    "is",
+    "join",
+    "lateral",
+    "not",
+    "on",
+    "or",
+    "over",
+    "recursive",
+    "returning",
+    "select",
+    "set",
+    "some",
+    "table",
+    "then",
+    "union",
+    "using",
+    "values",
+    "when",
+    "where",
+    "with",
+    "within",
+];
 
 /// True for a top-level `SELECT *` (or `t.*`) with no `LIMIT` or `FETCH`.
 pub fn select_star_without_limit(sql: &str) -> bool {

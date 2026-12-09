@@ -24,7 +24,19 @@ fn fingerprints_collapse_in_lists_and_keep_quoted_names() {
 fn fingerprints_keep_punctuation_tight() {
     assert_eq!(
         fingerprint("SELECT o.*, count(*) FROM s.orders o WHERE o.data->>'k' = $1::text"),
-        "select o.*, count (*) from s.orders o where o.data ->> ? = ?::text"
+        "select o.*, count(*) from s.orders o where o.data ->> ? = ?::text"
+    );
+}
+
+#[test]
+fn fingerprints_join_calls_but_space_keywords() {
+    assert_eq!(
+        fingerprint("SELECT pg_sleep(0.3), SUM (total) FROM t WHERE id IN(1) AND EXISTS(SELECT 1)"),
+        "select pg_sleep(?), sum(total) from t where id in (?) and exists (select ?)"
+    );
+    assert_eq!(
+        fingerprint("insert into t (a, b) values (1, 2)"),
+        "insert into t (a, b) values (?)"
     );
 }
 
