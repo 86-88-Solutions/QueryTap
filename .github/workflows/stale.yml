@@ -21,7 +21,7 @@ jobs:
       pull-requests: write
     steps:
       - name: Issues waiting for information
-        uses: actions/stale@v10
+        uses: actions/stale@v11
         with:
           only-issue-labels: needs-info
           days-before-issue-stale: 14
@@ -39,7 +39,7 @@ jobs:
           operations-per-run: 100
 
       - name: Inactive issues and pull requests
-        uses: actions/stale@v10
+        uses: actions/stale@v11
         with:
           days-before-issue-stale: 60
           days-before-issue-close: 14
