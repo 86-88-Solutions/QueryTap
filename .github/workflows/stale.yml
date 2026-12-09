@@ -1,0 +1,66 @@
+name: Stale issues and PRs
+
+# Issues: marked stale after 60 days without activity, closed 14 days later.
+# Issues waiting on the reporter (needs-info): marked stale after 14 days, closed 7 days later.
+# Pull requests: marked stale after 30 days without activity, closed 14 days later. Drafts are skipped.
+# Any comment or update removes the stale label.
+
+on:
+  schedule:
+    - cron: "30 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  stale:
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Issues waiting for information
+        uses: actions/stale@v10
+        with:
+          only-issue-labels: needs-info
+          days-before-issue-stale: 14
+          days-before-issue-close: 7
+          days-before-pr-stale: -1
+          days-before-pr-close: -1
+          stale-issue-label: stale
+          stale-issue-message: >
+            This issue has been waiting for more information for 14 days.
+            It will close in 7 days unless someone adds the requested details.
+          close-issue-message: >
+            Closing because the requested information did not arrive.
+            Comment with the details and we will reopen it.
+          close-issue-reason: not_planned
+          operations-per-run: 100
+
+      - name: Inactive issues and pull requests
+        uses: actions/stale@v10
+        with:
+          days-before-issue-stale: 60
+          days-before-issue-close: 14
+          days-before-pr-stale: 30
+          days-before-pr-close: 14
+          stale-issue-label: stale
+          stale-pr-label: stale
+          exempt-issue-labels: "pinned,security,status: accepted,status: in-progress,status: blocked,needs-triage,needs-info,good first issue,help wanted"
+          exempt-pr-labels: "pinned,security,status: in-progress,status: blocked,dependencies"
+          exempt-all-milestones: true
+          exempt-all-assignees: true
+          exempt-draft-pr: true
+          stale-issue-message: >
+            This issue has had no activity for 60 days. It will close in 14 days
+            unless there is new activity. Comment if it still matters to you.
+          close-issue-message: >
+            Closing after 74 days without activity. Comment if you want it reopened.
+          stale-pr-message: >
+            This pull request has had no activity for 30 days. It will close in 14 days
+            unless there is new activity. Push a commit or comment to keep it open.
+          close-pr-message: >
+            Closing after 44 days without activity. Feel free to reopen it when you pick it up again.
+          close-issue-reason: not_planned
+          operations-per-run: 100

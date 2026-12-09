@@ -1,0 +1,38 @@
+# Labels pull requests by the files they change. Used by .github/workflows/pr-labeler.yml.
+# Update the paths when the code layout settles.
+
+"area: postgres":
+  - changed-files:
+      - any-glob-to-any-file: ["**/*postgres*/**", "**/*postgres*", "**/pg/**"]
+
+"area: mysql":
+  - changed-files:
+      - any-glob-to-any-file: ["**/*mysql*/**", "**/*mysql*", "**/*mariadb*"]
+
+"area: tls":
+  - changed-files:
+      - any-glob-to-any-file: ["**/tls/**", "**/*tls*.rs", "**/*cert*"]
+
+"area: ai-explain":
+  - changed-files:
+      - any-glob-to-any-file: ["**/ai/**", "**/explain/**"]
+
+"area: packaging":
+  - changed-files:
+      - any-glob-to-any-file: ["src-tauri/tauri*.conf.json", "src-tauri/icons/**", "packaging/**", ".github/workflows/release*.yml"]
+
+"area: website":
+  - changed-files:
+      - any-glob-to-any-file: ["website/**"]
+
+"area: ci":
+  - changed-files:
+      - any-glob-to-any-file: [".github/**"]
+
+"type: docs":
+  - changed-files:
+      - any-glob-to-any-file: ["**/*.md", "docs/**", "website/src/content/docs/**"]
+
+"dependencies":
+  - changed-files:
+      - any-glob-to-any-file: ["**/Cargo.lock", "**/package-lock.json", "**/pnpm-lock.yaml"]
