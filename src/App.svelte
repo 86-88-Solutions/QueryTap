@@ -1,10 +1,14 @@
 <script lang="ts">
   import Mark from './lib/Mark.svelte';
   import Listeners from './views/Listeners.svelte';
+  import Settings from './views/Settings.svelte';
 
   type View = { id: string; label: string };
 
-  const views: View[] = [{ id: 'listeners', label: 'Listeners' }];
+  const views: View[] = [
+    { id: 'listeners', label: 'Listeners' },
+    { id: 'settings', label: 'Settings' },
+  ];
   let current = $state('listeners');
 </script>
 
@@ -25,6 +29,8 @@
   <main>
     {#if current === 'listeners'}
       <Listeners />
+    {:else if current === 'settings'}
+      <Settings />
     {/if}
   </main>
 </div>

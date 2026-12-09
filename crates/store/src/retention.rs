@@ -1,0 +1,93 @@
+use rusqlite::params;
+use serde::{Deserialize, Serialize};
+
+use crate::{Result, Store};
+
+const KEY: &str = "retention";
+const DAY_MS: u64 = 24 * 60 * 60 * 1000;
+const CHUNK: i64 = 1000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Retention {
+    /// `None` keeps captures until they are deleted.
+    pub max_age_days: Option<u32>,
+    /// `None` means no size cap.
+    pub max_bytes: Option<u64>,
+}
+
+impl Default for Retention {
+    fn default() -> Self {
+        Self {
+            max_age_days: Some(7),
+            max_bytes: Some(10 << 30),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Usage {
+    pub bytes: u64,
+    pub queries: u64,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Pruned {
+    pub queries: u64,
+}
+
+impl Store {
+    pub fn retention(&self) -> Result<Retention> {
+        self.setting(KEY)
+    }
+
+    pub fn set_retention(&self, retention: &Retention) -> Result<()> {
+        self.set_setting(KEY, retention)
+    }
+
+    pub fn usage(&self) -> Result<Usage> {
+        let page = |name: &str| -> Result<u64> {
+            Ok(self.conn.pragma_query_value(None, name, |r| r.get(0))?)
+        };
+        let bytes = (page("page_count")? - page("freelist_count")?) * page("page_size")?;
+        let queries = self
+            .conn
+            .query_row("select count(*) from queries", [], |r| r.get(0))?;
+        Ok(Usage { bytes, queries })
+    }
+
+    /// Deletes captures past the age limit, then the oldest ones until the store fits its cap.
+    pub fn prune(&self, now_ms: u64) -> Result<Pruned> {
+        let retention = self.retention()?;
+        let mut pruned = Pruned::default();
+        if let Some(days) = retention.max_age_days {
+            let cutoff = now_ms.saturating_sub(u64::from(days) * DAY_MS);
+            pruned.queries += self
+                .conn
+                .execute("delete from queries where started_at < ?", [cutoff])?
+                as u64;
+            self.conn
+                .execute("delete from connections where closed_at < ?", [cutoff])?;
+        }
+        if let Some(max_bytes) = retention.max_bytes {
+            while self.usage()?.bytes > max_bytes {
+                let deleted = self.conn.execute(
+                    "delete from queries where id in (select id from queries order by id limit ?)",
+                    params![CHUNK],
+                )?;
+                if deleted == 0 {
+                    break;
+                }
+                pruned.queries += deleted as u64;
+            }
+            self.conn.execute(
+                "delete from connections where closed_at is not null
+                 and not exists (select 1 from queries where connection = connections.id)",
+                [],
+            )?;
+        }
+        Ok(pruned)
+    }
+}
