@@ -132,13 +132,6 @@
     gap: 6px;
   }
 
-  .label {
-    color: var(--muted);
-    font: 600 11px var(--font-mono);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-  }
-
   .meter {
     height: 8px;
     border: 1px solid var(--rule);

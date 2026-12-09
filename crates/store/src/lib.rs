@@ -1,8 +1,10 @@
 //! Local storage for captured queries and settings, in one SQLite file.
 
+mod listeners;
 mod retention;
 mod writer;
 
+pub use listeners::ListenerDef;
 pub use retention::{Pruned, Retention, Usage};
 pub use writer::spawn_writer;
 
@@ -24,7 +26,8 @@ pub enum Error {
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
-const MIGRATIONS: &[&str] = &[r"
+const MIGRATIONS: &[&str] = &[
+    r"
     create table settings (key text primary key, value text not null);
     create table connections (
         id integer primary key,
@@ -50,7 +53,19 @@ const MIGRATIONS: &[&str] = &[r"
         protocol text not null
     );
     create index queries_started_at on queries (started_at);
-"];
+",
+    r"
+    create table listeners (
+        id integer primary key,
+        name text not null,
+        bind_host text not null,
+        bind_port integer not null,
+        upstream_host text not null,
+        upstream_port integer not null,
+        auto_start integer not null
+    );
+",
+];
 
 /// A stored query, as the app shows it.
 #[derive(Debug, Clone, PartialEq, Serialize)]

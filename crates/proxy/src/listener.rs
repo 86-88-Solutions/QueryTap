@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
 
@@ -30,6 +31,7 @@ pub struct Listener {
     local_addr: SocketAddr,
     connections: Arc<AtomicUsize>,
     token: CancellationToken,
+    task: Option<JoinHandle<()>>,
 }
 
 impl Listener {
@@ -43,11 +45,12 @@ impl Listener {
             sink,
             connections: connections.clone(),
         });
-        tokio::spawn(accept_loop(socket, shared, token.clone()));
+        let task = tokio::spawn(accept_loop(socket, shared, token.clone()));
         Ok(Self {
             local_addr,
             connections,
             token,
+            task: Some(task),
         })
     }
 
@@ -61,6 +64,14 @@ impl Listener {
 
     pub fn stop(&self) {
         self.token.cancel();
+    }
+
+    /// Stops the listener and waits until its port is free again.
+    pub async fn shutdown(mut self) {
+        self.stop();
+        if let Some(task) = self.task.take() {
+            let _ = task.await;
+        }
     }
 }
 
