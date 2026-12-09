@@ -1,0 +1,484 @@
+use std::collections::{HashMap, VecDeque};
+use std::fmt::Write;
+use std::sync::Arc;
+use std::time::{Instant, SystemTime};
+
+use super::{DecodeError, Frame, Framer, Reader};
+use crate::event::{DbError, Event, Protocol, QueryEvent, now_ms, to_ms};
+
+const MAX_FRONTEND_BODY: usize = 8 << 20;
+const MAX_PARAM_CHARS: usize = 4096;
+const MAX_BINARY_PARAM_BYTES: usize = 64;
+
+/// Frontend messages whose bodies the decoder reads. Password and SASL messages (`p`) and COPY
+/// data are never buffered.
+fn keep_frontend(tag: u8) -> bool {
+    matches!(tag, b'Q' | b'P' | b'B' | b'E' | b'C' | b'D')
+}
+
+fn keep_backend(tag: u8) -> bool {
+    matches!(tag, b'C' | b'E' | b't')
+}
+
+#[derive(Debug)]
+struct Exec {
+    sql: Arc<str>,
+    params: Vec<Option<String>>,
+    protocol: Protocol,
+    started_at: SystemTime,
+    started: Instant,
+    data_rows: u64,
+    command: Option<String>,
+    error: Option<DbError>,
+}
+
+impl Exec {
+    fn new(sql: Arc<str>, params: Vec<Option<String>>, protocol: Protocol) -> Self {
+        Self {
+            sql,
+            params,
+            protocol,
+            started_at: SystemTime::now(),
+            started: Instant::now(),
+            data_rows: 0,
+            command: None,
+            error: None,
+        }
+    }
+}
+
+/// A frontend message still waiting for its response from the server.
+#[derive(Debug)]
+enum Pending {
+    Parse(Arc<str>),
+    Bind(Arc<str>),
+    /// Describe of a prepared statement (with its name) or of a portal.
+    Describe(Option<String>),
+    Close,
+    Execute(Exec),
+    Query(Exec),
+    FunctionCall,
+    Sync,
+}
+
+#[derive(Debug, Clone)]
+struct Statement {
+    sql: Arc<str>,
+    types: Vec<u32>,
+}
+
+#[derive(Debug, Clone)]
+struct Portal {
+    sql: Arc<str>,
+    params: Vec<Option<String>>,
+}
+
+/// Read-only decoder for one proxied connection. Feed it both directions in the order the
+/// bytes were seen; it emits a [`QueryEvent`] when each statement completes.
+#[derive(Debug)]
+pub struct Session {
+    listener: u64,
+    connection: u64,
+    frontend: Framer,
+    backend: Framer,
+    frames: Vec<Frame>,
+    pending: VecDeque<Pending>,
+    statements: HashMap<String, Statement>,
+    portals: HashMap<String, Portal>,
+    failed: bool,
+}
+
+impl Session {
+    pub fn new(listener: u64, connection: u64) -> Self {
+        Self {
+            listener,
+            connection,
+            frontend: Framer::new(keep_frontend, MAX_FRONTEND_BODY),
+            backend: Framer::new(keep_backend, 64 << 10),
+            frames: Vec::new(),
+            pending: VecDeque::new(),
+            statements: HashMap::new(),
+            portals: HashMap::new(),
+            failed: false,
+        }
+    }
+
+    /// Bytes from the client, after the startup packet.
+    pub fn frontend(&mut self, data: &[u8], emit: &mut impl FnMut(Event)) {
+        self.feed(data, true, emit);
+    }
+
+    /// Bytes from the server.
+    pub fn backend(&mut self, data: &[u8], emit: &mut impl FnMut(Event)) {
+        self.feed(data, false, emit);
+    }
+
+    fn feed(&mut self, data: &[u8], from_client: bool, emit: &mut impl FnMut(Event)) {
+        if self.failed {
+            return;
+        }
+        let mut frames = std::mem::take(&mut self.frames);
+        let framer = if from_client {
+            &mut self.frontend
+        } else {
+            &mut self.backend
+        };
+        let mut result = framer.push(data, &mut frames);
+        for frame in frames.drain(..) {
+            if result.is_err() {
+                break;
+            }
+            result = if from_client {
+                self.on_frontend(frame)
+            } else {
+                self.on_backend(frame, emit)
+            };
+        }
+        self.frames = frames;
+        if let Err(err) = result {
+            self.failed = true;
+            self.pending.clear();
+            emit(Event::DecoderError {
+                listener: self.listener,
+                connection: self.connection,
+                at_ms: now_ms(),
+                message: err.to_string(),
+            });
+        }
+    }
+
+    fn on_frontend(&mut self, frame: Frame) -> Result<(), DecodeError> {
+        let body = match &frame {
+            Frame::Message { body, .. } => Some(body.as_ref()),
+            Frame::Skipped { .. } => None,
+        };
+        let pending = match (frame.tag(), body) {
+            (b'Q', Some(body)) => {
+                let sql = Reader::new(body).cstr()?;
+                Pending::Query(Exec::new(sql.into(), Vec::new(), Protocol::Simple))
+            }
+            (b'Q', None) => Pending::Query(Exec::new(
+                "/* query too large to capture */".into(),
+                Vec::new(),
+                Protocol::Simple,
+            )),
+            (b'P', Some(body)) => {
+                let mut r = Reader::new(body);
+                let name = r.cstr()?;
+                let sql: Arc<str> = r.cstr()?.into();
+                let types = (0..r.i16()?)
+                    .map(|_| r.i32().map(|oid| oid as u32))
+                    .collect::<Result<_, _>>()?;
+                self.statements.insert(
+                    name.to_owned(),
+                    Statement {
+                        sql: sql.clone(),
+                        types,
+                    },
+                );
+                Pending::Parse(sql)
+            }
+            (b'B', Some(body)) => {
+                let (portal, statement, values) = parse_bind(body)?;
+                let (sql, types) = match self.statements.get(statement) {
+                    Some(s) => (s.sql.clone(), s.types.as_slice()),
+                    None => ("/* unknown statement */".into(), &[][..]),
+                };
+                let params = values
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, v)| v.map(|v| v.render(types.get(i).copied().unwrap_or(0))))
+                    .collect();
+                self.portals.insert(
+                    portal.to_owned(),
+                    Portal {
+                        sql: sql.clone(),
+                        params,
+                    },
+                );
+                Pending::Bind(sql)
+            }
+            (b'P' | b'B', None) => Pending::Parse("/* statement too large to capture */".into()),
+            (b'E', Some(body)) => {
+                let portal = Reader::new(body).cstr()?;
+                let Portal { sql, params } = self.portals.get(portal).cloned().unwrap_or(Portal {
+                    sql: "/* unknown portal */".into(),
+                    params: Vec::new(),
+                });
+                Pending::Execute(Exec::new(sql, params, Protocol::Extended))
+            }
+            (b'C', Some(body)) => {
+                let mut r = Reader::new(body);
+                let kind = r.u8()?;
+                let name = r.cstr()?;
+                if kind == b'S' {
+                    self.statements.remove(name);
+                } else {
+                    self.portals.remove(name);
+                }
+                Pending::Close
+            }
+            (b'D', Some(body)) => {
+                let mut r = Reader::new(body);
+                let kind = r.u8()?;
+                let name = r.cstr()?;
+                Pending::Describe((kind == b'S').then(|| name.to_owned()))
+            }
+            (b'S', _) => Pending::Sync,
+            (b'F', _) => Pending::FunctionCall,
+            _ => return Ok(()),
+        };
+        self.pending.push_back(pending);
+        Ok(())
+    }
+
+    fn on_backend(
+        &mut self,
+        frame: Frame,
+        emit: &mut impl FnMut(Event),
+    ) -> Result<(), DecodeError> {
+        match (frame.tag(), &frame) {
+            (b't', Frame::Message { body, .. }) => {
+                if let Some(Pending::Describe(Some(name))) = self.pending.front()
+                    && let Some(statement) = self.statements.get_mut(name)
+                {
+                    let mut r = Reader::new(body);
+                    statement.types = (0..r.i16()?)
+                        .map(|_| r.i32().map(|oid| oid as u32))
+                        .collect::<Result<_, _>>()?;
+                }
+            }
+            (b'1' | b'2' | b'3', _) => {
+                self.pending.pop_front();
+            }
+            (b'T' | b'n', _) => {
+                if matches!(self.pending.front(), Some(Pending::Describe(_))) {
+                    self.pending.pop_front();
+                }
+            }
+            (b'D', _) => {
+                if let Some(Pending::Execute(exec) | Pending::Query(exec)) =
+                    self.pending.front_mut()
+                {
+                    exec.data_rows += 1;
+                }
+            }
+            (b'C', Frame::Message { body, .. }) => {
+                let tag = Reader::new(body).cstr()?.to_owned();
+                match self.pending.front_mut() {
+                    Some(Pending::Execute(_)) => {
+                        if let Some(Pending::Execute(mut exec)) = self.pending.pop_front() {
+                            exec.command = Some(tag);
+                            emit(self.finish(exec));
+                        }
+                    }
+                    Some(Pending::Query(exec)) => {
+                        exec.command = Some(tag);
+                    }
+                    _ => {}
+                }
+            }
+            (b's', _) => {
+                if let Some(Pending::Execute(_)) = self.pending.front()
+                    && let Some(Pending::Execute(exec)) = self.pending.pop_front()
+                {
+                    emit(self.finish(exec));
+                }
+            }
+            (b'I', _) => {
+                if let Some(Pending::Execute(_)) = self.pending.front() {
+                    self.pending.pop_front();
+                }
+            }
+            (b'E', Frame::Message { body, .. }) => self.on_error(parse_error(body)?, emit),
+            (b'Z', _) => {
+                while let Some(pending) = self.pending.pop_front() {
+                    match pending {
+                        Pending::Query(exec) => {
+                            emit(self.finish(exec));
+                            break;
+                        }
+                        Pending::Sync | Pending::FunctionCall => break,
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// In the extended protocol the server skips everything up to the next Sync after an error.
+    fn on_error(&mut self, error: DbError, emit: &mut impl FnMut(Event)) {
+        let failed = match self.pending.front_mut() {
+            Some(Pending::Query(exec)) => {
+                exec.error = Some(error);
+                return;
+            }
+            None | Some(Pending::Sync | Pending::FunctionCall) => return,
+            Some(_) => self.pending.pop_front(),
+        };
+        let exec = match failed {
+            Some(Pending::Execute(exec)) => Some(exec),
+            Some(Pending::Parse(sql) | Pending::Bind(sql)) => {
+                Some(Exec::new(sql, Vec::new(), Protocol::Extended))
+            }
+            _ => None,
+        };
+        if let Some(mut exec) = exec {
+            exec.error = Some(error);
+            emit(self.finish(exec));
+        }
+        while !matches!(self.pending.front(), None | Some(Pending::Sync)) {
+            self.pending.pop_front();
+        }
+    }
+
+    fn finish(&self, exec: Exec) -> Event {
+        let rows = exec
+            .command
+            .as_deref()
+            .and_then(rows_from_tag)
+            .or((exec.data_rows > 0).then_some(exec.data_rows));
+        Event::Query(QueryEvent {
+            listener: self.listener,
+            connection: self.connection,
+            started_at_ms: to_ms(exec.started_at),
+            duration_us: exec.started.elapsed().as_micros() as u64,
+            sql: exec.sql,
+            params: exec.params,
+            rows,
+            command: exec.command,
+            error: exec.error,
+            protocol: exec.protocol,
+        })
+    }
+}
+
+enum Value<'a> {
+    Text(&'a [u8]),
+    Binary(&'a [u8]),
+}
+
+impl Value<'_> {
+    fn render(&self, oid: u32) -> String {
+        match *self {
+            Value::Text(v) => text(v),
+            Value::Binary(v) => binary(v, oid).unwrap_or_else(|| hex(v)),
+        }
+    }
+}
+
+type BindValues<'a> = (&'a str, &'a str, Vec<Option<Value<'a>>>);
+
+fn parse_bind(body: &[u8]) -> Result<BindValues<'_>, DecodeError> {
+    let mut r = Reader::new(body);
+    let portal = r.cstr()?;
+    let statement = r.cstr()?;
+    let formats = (0..r.i16()?)
+        .map(|_| r.i16())
+        .collect::<Result<Vec<_>, _>>()?;
+    let count = r.i16()?;
+    let mut values = Vec::with_capacity(count.max(0) as usize);
+    for i in 0..count as usize {
+        let len = r.i32()?;
+        if len < 0 {
+            values.push(None);
+            continue;
+        }
+        let value = r.bytes(len as usize)?;
+        let binary = match formats.as_slice() {
+            [] => false,
+            [format] => *format == 1,
+            formats => formats.get(i) == Some(&1),
+        };
+        values.push(Some(if binary {
+            Value::Binary(value)
+        } else {
+            Value::Text(value)
+        }));
+    }
+    Ok((portal, statement, values))
+}
+
+/// Renders common binary-format parameters as text. Other types fall back to hex.
+fn binary(v: &[u8], oid: u32) -> Option<String> {
+    Some(match (oid, v.len()) {
+        (16, 1) => (v[0] != 0).to_string(),
+        (21, 2) => i16::from_be_bytes(v.try_into().ok()?).to_string(),
+        (23, 4) => i32::from_be_bytes(v.try_into().ok()?).to_string(),
+        (26, 4) => u32::from_be_bytes(v.try_into().ok()?).to_string(),
+        (20, 8) => i64::from_be_bytes(v.try_into().ok()?).to_string(),
+        (700, 4) => f32::from_be_bytes(v.try_into().ok()?).to_string(),
+        (701, 8) => f64::from_be_bytes(v.try_into().ok()?).to_string(),
+        (25 | 1042 | 1043 | 114, _) => text(v),
+        (3802, _) => text(v.get(1..)?),
+        (2950, 16) => {
+            let h = v.iter().fold(String::new(), |mut s, b| {
+                let _ = write!(s, "{b:02x}");
+                s
+            });
+            format!(
+                "{}-{}-{}-{}-{}",
+                &h[..8],
+                &h[8..12],
+                &h[12..16],
+                &h[16..20],
+                &h[20..]
+            )
+        }
+        _ => return None,
+    })
+}
+
+fn text(value: &[u8]) -> String {
+    let s = String::from_utf8_lossy(value);
+    match s.char_indices().nth(MAX_PARAM_CHARS) {
+        Some((end, _)) => format!("{}…", &s[..end]),
+        None => s.into_owned(),
+    }
+}
+
+fn hex(value: &[u8]) -> String {
+    let mut s = String::from("\\x");
+    for b in value.iter().take(MAX_BINARY_PARAM_BYTES) {
+        let _ = write!(s, "{b:02x}");
+    }
+    if value.len() > MAX_BINARY_PARAM_BYTES {
+        s.push('…');
+    }
+    s
+}
+
+fn parse_error(body: &[u8]) -> Result<DbError, DecodeError> {
+    let mut r = Reader::new(body);
+    let mut error = DbError::default();
+    while !r.is_empty() {
+        let field = r.u8()?;
+        if field == 0 {
+            break;
+        }
+        let value = r.cstr()?.to_owned();
+        match field {
+            b'V' => error.severity = value,
+            b'S' if error.severity.is_empty() => error.severity = value,
+            b'C' => error.code = value,
+            b'M' => error.message = value,
+            _ => {}
+        }
+    }
+    Ok(error)
+}
+
+fn rows_from_tag(tag: &str) -> Option<u64> {
+    let mut words = tag.split_whitespace();
+    match words.next()? {
+        "SELECT" | "INSERT" | "UPDATE" | "DELETE" | "MERGE" | "COPY" | "FETCH" | "MOVE" => {
+            words.last()?.parse().ok()
+        }
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests;

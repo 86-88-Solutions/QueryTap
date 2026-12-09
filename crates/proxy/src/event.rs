@@ -1,0 +1,119 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::Serialize;
+use tokio::sync::mpsc;
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Event {
+    ConnectionOpened(ConnectionInfo),
+    ConnectionClosed {
+        listener: u64,
+        connection: u64,
+        at_ms: u64,
+    },
+    Query(QueryEvent),
+    DecoderError {
+        listener: u64,
+        connection: u64,
+        at_ms: u64,
+        message: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ConnectionInfo {
+    pub listener: u64,
+    pub connection: u64,
+    pub at_ms: u64,
+    pub client: String,
+    pub user: Option<String>,
+    pub database: Option<String>,
+    pub application_name: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct QueryEvent {
+    pub listener: u64,
+    pub connection: u64,
+    pub started_at_ms: u64,
+    pub duration_us: u64,
+    pub sql: Arc<str>,
+    pub params: Vec<Option<String>>,
+    pub rows: Option<u64>,
+    pub command: Option<String>,
+    pub error: Option<DbError>,
+    pub protocol: Protocol,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Protocol {
+    Simple,
+    Extended,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct DbError {
+    pub severity: String,
+    pub code: String,
+    pub message: String,
+}
+
+/// Non-blocking event sender. When the receiver falls behind, events are dropped and counted.
+#[derive(Debug, Clone)]
+pub struct EventSink {
+    tx: mpsc::Sender<Event>,
+    dropped: Arc<AtomicU64>,
+}
+
+pub fn channel(capacity: usize) -> (EventSink, mpsc::Receiver<Event>) {
+    let (tx, rx) = mpsc::channel(capacity);
+    let sink = EventSink {
+        tx,
+        dropped: Arc::default(),
+    };
+    (sink, rx)
+}
+
+impl EventSink {
+    pub fn send(&self, event: Event) {
+        if self.tx.try_send(event).is_err() {
+            self.dropped.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    pub fn dropped(&self) -> u64 {
+        self.dropped.load(Ordering::Relaxed)
+    }
+}
+
+pub(crate) fn now_ms() -> u64 {
+    to_ms(SystemTime::now())
+}
+
+pub(crate) fn to_ms(time: SystemTime) -> u64 {
+    time.duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drops_and_counts_when_full() {
+        let (sink, mut rx) = channel(1);
+        let closed = |connection| Event::ConnectionClosed {
+            listener: 1,
+            connection,
+            at_ms: 0,
+        };
+        sink.send(closed(1));
+        sink.send(closed(2));
+        assert_eq!(sink.dropped(), 1);
+        assert_eq!(rx.try_recv().unwrap(), closed(1));
+    }
+}
