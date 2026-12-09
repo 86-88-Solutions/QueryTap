@@ -12,8 +12,6 @@ const changelog = await readFile(source, 'utf8');
 const body = changelog
   // Starlight renders the title from frontmatter, so drop the file's own H1.
   .replace(/^# .*\n+/, '')
-  // Drop the "how to add an entry" note for contributors.
-  .replace(/<!--[\s\S]*?-->\n*/g, '')
   .trim();
 
 const page = `---
