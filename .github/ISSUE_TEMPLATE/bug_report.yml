@@ -1,0 +1,115 @@
+name: Bug report
+description: Report something in QueryTap that does not work as expected
+labels: ["type: bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug. Search [existing issues](https://github.com/86-88-Solutions/QueryTap/issues?q=is%3Aissue) first to avoid duplicates.
+
+        **Do not include real credentials, connection strings with passwords or production data.** Mask values in logs and captures before you paste them.
+
+        Security problems go through [private reporting](https://github.com/86-88-Solutions/QueryTap/security/advisories/new), not this form.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear description of the bug.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Minimal steps, including the listener settings and an example query if you can.
+      placeholder: |
+        1. Add a PostgreSQL listener on port 6432 pointing at localhost:5432
+        2. Connect with psql to port 6432
+        3. Run `SELECT ...`
+        4. See error
+    validations:
+      required: true
+  - type: dropdown
+    id: engine
+    attributes:
+      label: Database engine
+      options:
+        - PostgreSQL
+        - MySQL
+        - MariaDB
+        - Not database specific
+    validations:
+      required: true
+  - type: input
+    id: engine-version
+    attributes:
+      label: Database server version
+      placeholder: "PostgreSQL 17.2"
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      description: Which part of QueryTap is affected? Pick the closest match.
+      options:
+        - Proxy and listeners
+        - TLS and certificates
+        - Query log and sessions
+        - Issue detection rules
+        - AI explain
+        - Export and replay
+        - Storage, masking and retention
+        - App interface and settings
+        - System tray / menu bar
+        - Install, update and packaging
+        - Not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - macOS
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: os-version
+    attributes:
+      label: OS version
+      placeholder: "macOS 15.2, Windows 11 24H2, Ubuntu 24.04"
+  - type: input
+    id: version
+    attributes:
+      label: QueryTap version
+      description: Shown in Settings > About, or the commit hash if you built from source.
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: Client or driver
+      description: The app, ORM or driver connecting through QueryTap.
+      placeholder: "psql 17, node-postgres 8.13, Prisma 6, mysql2 3.11"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant log output with secrets removed. This is formatted as code automatically.
+      render: shell
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched existing issues and this is not a duplicate.
+          required: true
+        - label: I removed credentials and sensitive data from this report.
+          required: true

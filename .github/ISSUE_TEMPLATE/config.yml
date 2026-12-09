@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Ask a question
+    url: https://github.com/86-88-Solutions/QueryTap/discussions/categories/q-a
+    about: Ask and answer questions in GitHub Discussions. Please don't open an issue for questions.
+  - name: Share an idea
+    url: https://github.com/86-88-Solutions/QueryTap/discussions/categories/ideas
+    about: Talk through early ideas before you open a feature request.
+  - name: Report a security vulnerability
+    url: https://github.com/86-88-Solutions/QueryTap/security/advisories/new
+    about: Report security problems privately. Do not open a public issue.
+  - name: Documentation
+    url: https://querytap.app
+    about: Read the QueryTap documentation.
