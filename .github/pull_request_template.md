@@ -20,7 +20,8 @@
 
 ## Screenshots
 
-<!-- For UI changes. Remove real data first. -->
+<!-- For UI changes. Remove real data first.
+     If the change alters something a docs page shows, update that page's screenshot in website/src/assets/screenshots/ too. -->
 
 ## Checklist
 

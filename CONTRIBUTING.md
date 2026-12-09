@@ -59,6 +59,24 @@ Write commit messages in the imperative mood, with a short summary line (about 7
 
 We squash merge pull requests, so the PR title becomes the commit on `main`. Make the PR title a clear summary of the change.
 
+## Documentation and screenshots
+
+The docs at [querytap.app/docs](https://querytap.app/docs/) live in `website/src/content/docs/docs/`. Every docs page for a feature people use in the app shows that feature with at least one up to date screenshot.
+
+- **Change the UI, update the screenshots.** If your PR changes something a screenshot shows, update the screenshot in the same PR. If you add a feature, add or update its docs page with a screenshot.
+- **Where they go:** `website/src/assets/screenshots/<page>/<what-it-shows>.png`, for example `website/src/assets/screenshots/listeners/edit-listener.png`. Reference them from the page with a relative path so Astro optimises them:
+
+  ```md
+  ![The Edit listener dialog with a PostgreSQL upstream](../../../assets/screenshots/listeners/edit-listener.png)
+  ```
+
+- **How to take them:**
+  - PNG, from the app window at 1280×800, captured at 2x (Retina or 200% scaling).
+  - Dark theme, the app default, unless the page is about the light theme.
+  - Crop to the part of the window the text talks about. Keep the full window for overview shots.
+  - Use the sample databases and made-up data only. Never show real hostnames, credentials, customer data or API keys.
+- **Write useful alt text** that says what the screenshot shows, not "screenshot".
+
 ## Handling sensitive data
 
 QueryTap sees real database traffic. When you report bugs or write tests:
