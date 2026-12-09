@@ -1,0 +1,9 @@
+dist/
+target/
+src-tauri/
+crates/
+website/
+assets/
+.github/
+*.md
+package-lock.json
