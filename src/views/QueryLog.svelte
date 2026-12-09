@@ -1,0 +1,316 @@
+<script lang="ts">
+  import { listen } from '@tauri-apps/api/event';
+  import { onDestroy, onMount } from 'svelte';
+  import { api, type ListenerStatus, type QueryFilter, type QueryRecord } from '../lib/api';
+  import { matches } from '../lib/filter';
+  import { formatCount, formatDuration, formatTime } from '../lib/format';
+  import VirtualList from '../lib/VirtualList.svelte';
+  import QueryDetail from './QueryDetail.svelte';
+
+  const PAGE = 2000;
+  const durations = [
+    { label: 'Any duration', value: undefined },
+    { label: '≥ 10 ms', value: 10_000 },
+    { label: '≥ 100 ms', value: 100_000 },
+    { label: '≥ 1 s', value: 1_000_000 },
+  ];
+
+  let rows = $state.raw<QueryRecord[]>([]);
+  let pending = $state.raw<QueryRecord[]>([]);
+  let listeners = $state<ListenerStatus[]>([]);
+  let selected = $state<QueryRecord>();
+  let paused = $state(false);
+  let atTop = $state(true);
+  let exhausted = $state(false);
+  let loading = false;
+
+  let text = $state('');
+  let debouncedText = $state('');
+  let listener = $state<number>();
+  let connection = $state<number>();
+  let status = $state<'ok' | 'error'>();
+  let minDurationUs = $state<number>();
+  let after = $state<number>();
+
+  const filter = $derived<QueryFilter>({
+    text: debouncedText || undefined,
+    listener,
+    connection,
+    status,
+    minDurationUs,
+    after,
+  });
+  const names = $derived(new Map(listeners.map((l) => [l.id, l.name])));
+  const name = (id: number) => names.get(id) ?? `listener ${id}`;
+
+  let textTimer: ReturnType<typeof setTimeout>;
+  $effect(() => {
+    const value = text;
+    clearTimeout(textTimer);
+    textTimer = setTimeout(() => (debouncedText = value), 200);
+  });
+
+  $effect(() => {
+    void reload(filter);
+  });
+
+  async function reload(f: QueryFilter) {
+    loading = true;
+    const page = await api.queries({ ...f, limit: PAGE });
+    rows = page;
+    pending = [];
+    exhausted = page.length < PAGE;
+    loading = false;
+    if (selected && !page.some((q) => q.id === selected?.id)) selected = undefined;
+  }
+
+  async function loadOlder() {
+    if (loading || exhausted || rows.length === 0) return;
+    loading = true;
+    const page = await api.queries({ ...filter, before: rows[rows.length - 1].id, limit: PAGE });
+    rows = [...rows, ...page];
+    exhausted = page.length < PAGE;
+    loading = false;
+  }
+
+  function arrived(batch: QueryRecord[]) {
+    if (paused) return;
+    const fresh = batch.filter((q) => matches(q, filter)).reverse();
+    if (!fresh.length) return;
+    if (atTop) rows = [...fresh, ...rows];
+    else pending = [...fresh, ...pending];
+  }
+
+  function showPending() {
+    rows = [...pending, ...rows];
+    pending = [];
+  }
+
+  function togglePause() {
+    paused = !paused;
+    if (!paused) void reload(filter);
+  }
+
+  function clear() {
+    after = rows[0]?.id ?? after;
+    selected = undefined;
+  }
+
+  let unlisten: (() => void)[] = [];
+  onMount(async () => {
+    unlisten = [
+      await listen<QueryRecord[]>('queries', (e) => arrived(e.payload)),
+      await listen('listeners-changed', async () => (listeners = await api.listeners())),
+    ];
+    listeners = await api.listeners();
+  });
+  onDestroy(() => unlisten.forEach((u) => u()));
+</script>
+
+<header>
+  <div class="title">
+    <h1>Query log</h1>
+    <span class="muted">
+      {formatCount(rows.length)}{exhausted ? '' : '+'} queries, newest first{paused
+        ? '. Paused.'
+        : ''}
+    </span>
+  </div>
+  <div class="controls">
+    <input
+      class="search"
+      type="search"
+      placeholder="Search SQL"
+      aria-label="Search SQL"
+      bind:value={text}
+    />
+    <select aria-label="Listener" bind:value={listener}>
+      <option value={undefined}>All listeners</option>
+      {#each listeners as l (l.id)}
+        <option value={l.id}>{l.name}</option>
+      {/each}
+    </select>
+    <select aria-label="Status" bind:value={status}>
+      <option value={undefined}>Any status</option>
+      <option value="ok">OK</option>
+      <option value="error">Errors</option>
+    </select>
+    <select aria-label="Minimum duration" bind:value={minDurationUs}>
+      {#each durations as d (d.label)}
+        <option value={d.value}>{d.label}</option>
+      {/each}
+    </select>
+    {#if connection !== undefined}
+      <button class="small chip" onclick={() => (connection = undefined)}>
+        conn #{connection} <span aria-hidden="true">×</span><span class="sr-only">
+          Show all connections
+        </span>
+      </button>
+    {/if}
+    <button onclick={togglePause}>{paused ? 'Resume' : 'Pause'}</button>
+    <button onclick={clear}>Clear</button>
+  </div>
+</header>
+
+<div class="split">
+  <div class="list">
+    <div class="row head" aria-hidden="true">
+      <span>Time</span><span>Listener / conn</span><span>Query</span>
+      <span class="num">Duration</span><span class="num">Rows</span><span>Status</span>
+    </div>
+    {#if pending.length}
+      <button class="new" onclick={showPending}>
+        {formatCount(pending.length)} new {pending.length === 1 ? 'query' : 'queries'}
+      </button>
+    {/if}
+    {#if rows.length === 0}
+      <p class="empty muted">
+        {after !== undefined
+          ? 'Cleared. New queries show up here as they arrive.'
+          : 'No queries yet. Point your app at a running listener and they show up here live.'}
+      </p>
+    {:else}
+      <VirtualList
+        items={rows}
+        rowHeight={34}
+        key={(q) => q.id}
+        onscroll={(top) => {
+          atTop = top < 4;
+          if (atTop && pending.length) showPending();
+        }}
+        onend={loadOlder}
+      >
+        {#snippet row(q: QueryRecord)}
+          <button
+            class="row"
+            class:on={selected?.id === q.id}
+            aria-pressed={selected?.id === q.id}
+            onclick={() => (selected = q)}
+          >
+            <span class="mono muted">{formatTime(q.startedAtMs)}</span>
+            <span class="clip">{name(q.listener)} <span class="muted">#{q.connection}</span></span>
+            <span class="mono clip sql">{q.sql}</span>
+            <span class="mono num">{formatDuration(q.durationUs)}</span>
+            <span class="mono num">{q.rows === null ? '–' : formatCount(q.rows)}</span>
+            <span>
+              {#if q.error}<span class="pill err">{q.error.code}</span>{:else}<span class="pill ok">
+                  OK
+                </span>{/if}
+            </span>
+          </button>
+        {/snippet}
+      </VirtualList>
+    {/if}
+  </div>
+  {#if selected}
+    <QueryDetail
+      query={selected}
+      listenerName={name(selected.listener)}
+      onconnection={(id) => (connection = id)}
+    />
+  {/if}
+</div>
+
+<style>
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    padding: 16px 24px;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .title {
+    display: flex;
+    flex: 1 1 240px;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .search {
+    width: 220px;
+  }
+
+  .split {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .list {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .row {
+    display: grid;
+    grid-template-columns: 96px 120px minmax(0, 1fr) 72px 52px 64px;
+    gap: 10px;
+    align-items: center;
+    width: 100%;
+    height: 34px;
+    padding: 0 16px;
+    border: 0;
+    border-bottom: 1px solid var(--row);
+    background: none;
+    font-weight: 400;
+    text-align: left;
+  }
+
+  .row:hover {
+    background: var(--row);
+  }
+
+  .row.on {
+    background: var(--row-hover);
+    box-shadow: inset 2px 0 0 var(--phosphor);
+  }
+
+  .head {
+    flex: none;
+    border-bottom-color: var(--rule);
+    color: var(--muted);
+    font: 600 11px var(--font-mono);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .head:hover {
+    background: none;
+  }
+
+  .num {
+    text-align: right;
+  }
+
+  .clip {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sql {
+    color: var(--text);
+  }
+
+  .new {
+    justify-content: center;
+    border-color: var(--phosphor);
+    color: var(--phosphor);
+  }
+
+  .empty {
+    padding: 40px 24px;
+    text-align: center;
+  }
+</style>

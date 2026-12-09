@@ -12,9 +12,10 @@ use std::path::Path;
 use std::sync::Arc;
 
 use querytap_proxy::{DbError, Event, Protocol, QueryEvent};
-use rusqlite::{Connection, OptionalExtension, params};
-use serde::Serialize;
+use rusqlite::types::Value;
+use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -66,6 +67,30 @@ const MIGRATIONS: &[&str] = &[
     );
 ",
 ];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Status {
+    Ok,
+    Error,
+}
+
+/// What to show in the query log. Empty fields match everything.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct QueryFilter {
+    pub text: Option<String>,
+    pub listener: Option<u64>,
+    pub connection: Option<u64>,
+    pub status: Option<Status>,
+    pub min_duration_us: Option<u64>,
+    /// Only queries with a smaller id, for paging back.
+    pub before: Option<i64>,
+    /// Only queries with a larger id, for a cleared log.
+    pub after: Option<i64>,
+    /// At most this many; 0 means 1,000.
+    pub limit: usize,
+}
 
 /// A stored query, as the app shows it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -183,13 +208,53 @@ impl Store {
         Ok(records)
     }
 
-    /// Most recent queries first, up to `limit`, older than `before` when given.
-    pub fn recent_queries(&self, limit: usize, before: Option<i64>) -> Result<Vec<QueryRecord>> {
-        let mut stmt = self.conn.prepare_cached(
+    /// Matching queries, newest first.
+    pub fn queries(&self, filter: &QueryFilter) -> Result<Vec<QueryRecord>> {
+        let mut sql = String::from(
             "select id, listener, connection, started_at, duration_us, sql, params, rows, command, error, protocol
-             from queries where id < ? order by id desc limit ?",
-        )?;
-        let rows = stmt.query_map(params![before.unwrap_or(i64::MAX), limit as i64], |r| {
+             from queries where id < ? and id > ?",
+        );
+        let mut args: Vec<Value> = vec![
+            filter.before.unwrap_or(i64::MAX).into(),
+            filter.after.unwrap_or(0).into(),
+        ];
+        if let Some(text) = filter.text.as_deref().filter(|t| !t.is_empty()) {
+            sql.push_str(" and sql like ? escape '\\'");
+            let escaped = text
+                .replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_");
+            args.push(format!("%{escaped}%").into());
+        }
+        if let Some(listener) = filter.listener {
+            sql.push_str(" and listener = ?");
+            args.push((listener as i64).into());
+        }
+        if let Some(connection) = filter.connection {
+            sql.push_str(" and connection = ?");
+            args.push((connection as i64).into());
+        }
+        match filter.status {
+            Some(Status::Ok) => sql.push_str(" and error is null"),
+            Some(Status::Error) => sql.push_str(" and error is not null"),
+            None => {}
+        }
+        if let Some(min) = filter.min_duration_us {
+            sql.push_str(" and duration_us >= ?");
+            args.push((min as i64).into());
+        }
+        sql.push_str(" order by id desc limit ?");
+        args.push(
+            (if filter.limit == 0 {
+                1000
+            } else {
+                filter.limit
+            } as i64)
+                .into(),
+        );
+
+        let mut stmt = self.conn.prepare_cached(&sql)?;
+        let rows = stmt.query_map(params_from_iter(args), |r| {
             Ok((
                 QueryRecord {
                     id: r.get(0)?,

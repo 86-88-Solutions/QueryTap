@@ -1,4 +1,4 @@
-use querytap_store::{ListenerDef, Pruned, Retention, Usage};
+use querytap_store::{ListenerDef, Pruned, QueryFilter, QueryRecord, Retention, Usage};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
@@ -116,4 +116,12 @@ pub async fn stop_all(app: AppHandle, state: State<'_, AppState>) -> CmdResult<(
     state.stop_all().await;
     listeners_changed(&app);
     Ok(())
+}
+
+#[tauri::command]
+pub async fn queries(
+    state: State<'_, AppState>,
+    filter: QueryFilter,
+) -> CmdResult<Vec<QueryRecord>> {
+    state.store().queries(&filter).map_err(err)
 }
