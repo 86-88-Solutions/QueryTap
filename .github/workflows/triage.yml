@@ -86,7 +86,9 @@ jobs:
 
             if (event === 'issues' && (action === 'opened' || action === 'edited')) {
               const labels = [];
-              if (action === 'opened') labels.push('needs-triage');
+              // Skip needs-triage when a maintainer opened the issue with a triage decision already applied.
+              const triaged = ['status: accepted', 'duplicate', 'invalid', 'wontfix'].some((l) => current.has(l));
+              if (action === 'opened' && !triaged) labels.push('needs-triage');
               for (const [heading, map] of [
                 ['Database engine', engineLabels],
                 ['Component', componentLabels],
