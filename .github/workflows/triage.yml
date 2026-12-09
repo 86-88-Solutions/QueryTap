@@ -1,0 +1,116 @@
+name: Triage issues
+
+# - New issues get "needs-triage" and area/platform labels taken from the issue form answers.
+# - Editing an issue form re-applies the area/platform labels.
+# - A triage decision (accepted, duplicate, invalid, wontfix) removes "needs-triage".
+# - A reply from the author on a "needs-info" issue swaps it back to "needs-triage".
+
+on:
+  issues:
+    types: [opened, edited, labeled]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: triage-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  triage:
+    if: ${{ !github.event.issue.pull_request }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/github-script@v8
+        with:
+          script: |
+            const issue = context.payload.issue;
+            const { owner, repo } = context.repo;
+            const issue_number = issue.number;
+            const current = new Set(issue.labels.map((l) => (typeof l === 'string' ? l : l.name)));
+
+            const add = async (labels) => {
+              const missing = labels.filter((l) => !current.has(l));
+              if (missing.length === 0) return;
+              await github.rest.issues.addLabels({ owner, repo, issue_number, labels: missing });
+              missing.forEach((l) => current.add(l));
+            };
+            const remove = async (label) => {
+              if (!current.has(label)) return;
+              try {
+                await github.rest.issues.removeLabel({ owner, repo, issue_number, name: label });
+              } catch (e) {
+                if (e.status !== 404) throw e;
+              }
+              current.delete(label);
+            };
+
+            // Read the answer to an issue form field ("### Heading" followed by the value).
+            const answer = (heading) => {
+              const body = issue.body || '';
+              const re = new RegExp(`###\\s+${heading}\\s*\\n+([^\\n#][^\\n]*)`, 'i');
+              const m = body.match(re);
+              return m ? m[1].trim() : '';
+            };
+
+            const engineLabels = {
+              'PostgreSQL': 'area: postgres',
+              'MySQL': 'area: mysql',
+              'MariaDB': 'area: mysql',
+            };
+            const componentLabels = {
+              'Proxy and listeners': 'area: proxy',
+              'TLS and certificates': 'area: tls',
+              'Query log and sessions': 'area: query-log',
+              'Issue detection rules': 'area: detection',
+              'AI explain': 'area: ai-explain',
+              'Export and replay': 'area: export-replay',
+              'Storage, masking and retention': 'area: storage',
+              'App interface and settings': 'area: ui',
+              'System tray / menu bar': 'area: tray',
+              'Install, update and packaging': 'area: packaging',
+              'Documentation and website': 'area: website',
+            };
+            const platformLabels = {
+              'Windows': 'platform: windows',
+              'macOS': 'platform: macos',
+              'Linux': 'platform: linux',
+            };
+
+            const event = context.eventName;
+            const action = context.payload.action;
+
+            if (event === 'issues' && (action === 'opened' || action === 'edited')) {
+              const labels = [];
+              if (action === 'opened') labels.push('needs-triage');
+              for (const [heading, map] of [
+                ['Database engine', engineLabels],
+                ['Component', componentLabels],
+                ['Operating system', platformLabels],
+              ]) {
+                const value = answer(heading);
+                if (map[value]) labels.push(map[value]);
+              }
+              await add(labels);
+              return;
+            }
+
+            if (event === 'issues' && action === 'labeled') {
+              const decided = ['status: accepted', 'duplicate', 'invalid', 'wontfix'];
+              if (decided.includes(context.payload.label.name)) {
+                await remove('needs-triage');
+              }
+              return;
+            }
+
+            if (event === 'issue_comment') {
+              const commenter = context.payload.comment.user.login;
+              if (issue.state === 'open' && current.has('needs-info') && commenter === issue.user.login) {
+                await remove('needs-info');
+                await add(['needs-triage']);
+              }
+            }

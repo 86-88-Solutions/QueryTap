@@ -1,0 +1,34 @@
+name: Potential duplicates
+
+# Compares the title of a new issue with existing issues and leaves a comment
+# linking similar ones. A maintainer confirms and closes real duplicates.
+
+on:
+  issues:
+    types: [opened, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - uses: wow-actions/potential-duplicates@v1
+        with:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          label: potential-duplicate
+          state: all
+          threshold: 0.6
+          exclude: "[Bug] [Feature] bug feature request QueryTap"
+          reactions: eyes
+          comment: >
+            This issue might be a duplicate of an existing one. Please check these first:
+
+            {{#issues}}
+              - #{{ number }} ({{ accuracy }}% similar)
+            {{/issues}}
+
+            If none of them cover your problem, leave a comment and a maintainer will remove the `potential-duplicate` label.

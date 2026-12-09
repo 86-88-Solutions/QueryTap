@@ -1,0 +1,22 @@
+name: Label pull requests
+
+# Adds area labels to pull requests based on the files they change (.github/labeler.yml).
+# Uses pull_request_target so it works on PRs from forks. It never checks out or runs PR code.
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/labeler@v6
+        with:
+          sync-labels: false
