@@ -1,0 +1,4 @@
+.astro/
+.wrangler/
+node_modules/
+dist/

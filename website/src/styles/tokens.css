@@ -1,0 +1,45 @@
+/*
+ * QueryTap brand tokens, shared by the landing page and the docs.
+ * Source: the QueryTap brand style guide. Dark is the default; light is opt-in.
+ * Rule of use: blue marks the brand and every interactive element.
+ * Amber marks only a flagged or slow query, never decoration.
+ */
+:root {
+  --qt-bg: #0c1118;
+  --qt-surface: #131a23;
+  --qt-surface-2: #18212c;
+  --qt-border: #232d3a;
+  --qt-text: #e6edf3;
+  --qt-text-muted: #9aa7b4;
+  --qt-blue: #4c8dff;
+  --qt-blue-soft: #13283f;
+  --qt-button: #2f6feb;
+  --qt-button-hover: #3b7bf5;
+  --qt-amber: #f5b454;
+  --qt-amber-soft: #3a2a10;
+  --qt-success: #56d48f;
+  --qt-danger: #ff8f87;
+
+  --qt-font: 'Inter Variable', Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --qt-font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --qt-radius: 10px;
+  color-scheme: dark;
+}
+
+:root[data-theme='light'] {
+  --qt-bg: #ffffff;
+  --qt-surface: #f5f7fa;
+  --qt-surface-2: #eef1f5;
+  --qt-border: #d8dee6;
+  --qt-text: #161b22;
+  --qt-text-muted: #57606a;
+  --qt-blue: #1f5fd6;
+  --qt-blue-soft: #dbe7ff;
+  --qt-button: #1f5fd6;
+  --qt-button-hover: #1a52bb;
+  --qt-amber: #9a5b00;
+  --qt-amber-soft: #fff1d6;
+  --qt-success: #1a7f37;
+  --qt-danger: #c62828;
+  color-scheme: light;
+}
