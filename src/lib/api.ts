@@ -21,6 +21,24 @@ export type ListenerStatus = ListenerDef & {
   connections: number;
 };
 
+export type Rule = 'slow_query' | 'n_plus_one' | 'select_star';
+export type Issue = { rule: Rule; detail: string };
+export type IssueGroup = {
+  rule: Rule;
+  fingerprint: string;
+  count: number;
+  lastSeenMs: number;
+  latestQuery: number;
+  detail: string;
+};
+export type Rules = {
+  slowQuery: boolean;
+  slowQueryMs: number;
+  nPlusOne: boolean;
+  nPlusOneCount: number;
+  nPlusOneWindowMs: number;
+  selectStar: boolean;
+};
 export type DbError = { severity: string; code: string; message: string };
 export type QueryRecord = {
   id: number;
@@ -34,6 +52,8 @@ export type QueryRecord = {
   command: string | null;
   error: DbError | null;
   protocol: 'simple' | 'extended';
+  fingerprint: string;
+  issues: Issue[];
 };
 export type QueryFilter = {
   text?: string;
@@ -41,6 +61,9 @@ export type QueryFilter = {
   connection?: number;
   status?: 'ok' | 'error';
   minDurationUs?: number;
+  issuesOnly?: boolean;
+  rule?: Rule;
+  fingerprint?: string;
   before?: number;
   after?: number;
   limit?: number;
@@ -59,4 +82,7 @@ export const api = {
   startAll: () => invoke<void>('start_all'),
   stopAll: () => invoke<void>('stop_all'),
   queries: (filter: QueryFilter) => invoke<QueryRecord[]>('queries', { filter }),
+  rules: () => invoke<Rules>('rules'),
+  setRules: (rules: Rules) => invoke<void>('set_rules', { rules }),
+  issueGroups: () => invoke<IssueGroup[]>('issue_groups'),
 };

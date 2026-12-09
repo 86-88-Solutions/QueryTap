@@ -9,6 +9,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+querytap-detect = { path = "../detect" }
 querytap-proxy = { path = "../proxy" }
 rusqlite = { version = "0.43", features = ["bundled", "fallible_uint"] }
 serde = { version = "1", features = ["derive"] }

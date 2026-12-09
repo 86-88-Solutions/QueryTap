@@ -14,6 +14,8 @@ const q: QueryRecord = {
   command: 'SELECT 3',
   error: null,
   protocol: 'simple',
+  fingerprint: 'select * from orders',
+  issues: [{ rule: 'select_star', detail: '' }],
 };
 
 test('matches every field of the filter', () => {
@@ -26,4 +28,10 @@ test('matches every field of the filter', () => {
   expect(matches(q, { status: 'error' })).toBe(false);
   expect(matches(q, { minDurationUs: 300_000 })).toBe(false);
   expect(matches(q, { after: 10 })).toBe(false);
+  expect(matches(q, { issuesOnly: true })).toBe(true);
+  expect(matches({ ...q, issues: [] }, { issuesOnly: true })).toBe(false);
+  expect(matches(q, { rule: 'select_star' })).toBe(true);
+  expect(matches(q, { rule: 'slow_query' })).toBe(false);
+  expect(matches(q, { fingerprint: 'select * from orders' })).toBe(true);
+  expect(matches(q, { fingerprint: 'select 1' })).toBe(false);
 });

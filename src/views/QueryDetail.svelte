@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { QueryRecord } from '../lib/api';
   import { formatCount, formatDuration, formatTime } from '../lib/format';
+  import { ruleTitle } from '../lib/rules';
   import { prettySql } from '../lib/sql';
 
   let {
@@ -43,6 +44,13 @@
       <dd>{query.protocol}</dd>
     </div>
   </dl>
+
+  {#each query.issues as issue (issue.rule)}
+    <div class="issue">
+      <span class="pill warn">{ruleTitle[issue.rule]}</span>
+      <p>{issue.detail}</p>
+    </div>
+  {/each}
 
   {#if query.error}
     <div class="error" role="alert">
@@ -126,8 +134,18 @@
     background: var(--red-bg);
   }
 
-  .error p {
+  .error p,
+  .issue p {
     margin: 0;
+  }
+
+  .issue {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px;
+    border: 1px solid var(--amber);
+    background: var(--amber-bg);
   }
 
   table th {

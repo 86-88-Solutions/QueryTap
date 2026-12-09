@@ -1,16 +1,20 @@
 //! Local storage for captured queries and settings, in one SQLite file.
 
+mod issues;
 mod listeners;
 mod retention;
 mod writer;
 
+pub use issues::IssueGroup;
 pub use listeners::ListenerDef;
+pub use querytap_detect::{Issue, Rule, Rules};
 pub use retention::{Pruned, Retention, Usage};
 pub use writer::spawn_writer;
 
 use std::path::Path;
 use std::sync::Arc;
 
+use querytap_detect::{Analysis, Detector};
 use querytap_proxy::{DbError, Event, Protocol, QueryEvent};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
@@ -66,6 +70,18 @@ const MIGRATIONS: &[&str] = &[
         auto_start integer not null
     );
 ",
+    r"
+    alter table queries add column fingerprint text not null default '';
+    create table issues (
+        query_id integer not null references queries (id) on delete cascade,
+        rule text not null,
+        detail text not null,
+        fingerprint text not null,
+        started_at integer not null
+    );
+    create index issues_query on issues (query_id);
+    create index issues_group on issues (rule, fingerprint);
+",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -84,6 +100,9 @@ pub struct QueryFilter {
     pub connection: Option<u64>,
     pub status: Option<Status>,
     pub min_duration_us: Option<u64>,
+    pub issues_only: bool,
+    pub rule: Option<Rule>,
+    pub fingerprint: Option<String>,
     /// Only queries with a smaller id, for paging back.
     pub before: Option<i64>,
     /// Only queries with a larger id, for a cleared log.
@@ -107,12 +126,15 @@ pub struct QueryRecord {
     pub command: Option<String>,
     pub error: Option<DbError>,
     pub protocol: Protocol,
+    pub fingerprint: String,
+    pub issues: Vec<Issue>,
 }
 
 pub struct Store {
     conn: Connection,
     /// Connection ids restart at 1 each run; stored ids are offset past the ones already kept.
     connection_base: u64,
+    detector: Detector,
 }
 
 impl Store {
@@ -131,6 +153,7 @@ impl Store {
     }
 
     fn init(mut conn: Connection) -> Result<Self> {
+        conn.pragma_update(None, "foreign_keys", true)?;
         let version: usize = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
         for (i, sql) in MIGRATIONS.iter().enumerate().skip(version) {
             let tx = conn.transaction()?;
@@ -142,13 +165,17 @@ impl Store {
             conn.query_row("select coalesce(max(id), 0) from connections", [], |r| {
                 r.get(0)
             })?;
-        Ok(Self {
+        let mut store = Self {
             conn,
             connection_base,
-        })
+            detector: Detector::default(),
+        };
+        store.detector.rules = store.rules()?;
+        Ok(store)
     }
 
-    /// Stores a batch of proxy events in one transaction and returns the stored queries.
+    /// Runs the detection rules on a batch of proxy events, stores them in one transaction and
+    /// returns the stored queries.
     pub fn insert(&mut self, events: &[Event]) -> Result<Vec<QueryRecord>> {
         let base = self.connection_base;
         let tx = self.conn.transaction()?;
@@ -163,8 +190,12 @@ impl Store {
                 tx.prepare_cached("update connections set closed_at = ? where id = ?")?;
             let mut query = tx.prepare_cached(
                 "insert into queries
-                 (listener, connection, started_at, duration_us, sql, params, rows, command, error, protocol)
-                 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                 (listener, connection, started_at, duration_us, sql, params, rows, command, error, protocol, fingerprint)
+                 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            )?;
+            let mut issue = tx.prepare_cached(
+                "insert into issues (query_id, rule, detail, fingerprint, started_at)
+                 values (?, ?, ?, ?, ?)",
             )?;
             for event in events {
                 match event {
@@ -183,9 +214,16 @@ impl Store {
                         connection, at_ms, ..
                     } => {
                         closed.execute(params![at_ms, base + connection])?;
+                        self.detector.forget(*connection);
                     }
                     Event::Query(q) => {
                         let connection = base + q.connection;
+                        let analysis = self.detector.check(
+                            q.connection,
+                            q.started_at_ms,
+                            q.duration_us,
+                            &q.sql,
+                        );
                         query.execute(params![
                             q.listener,
                             connection,
@@ -197,8 +235,19 @@ impl Store {
                             q.command,
                             q.error.as_ref().map(serde_json::to_string).transpose()?,
                             protocol_name(q.protocol),
+                            analysis.fingerprint,
                         ])?;
-                        records.push(record(tx.last_insert_rowid(), connection, q));
+                        let id = tx.last_insert_rowid();
+                        for i in &analysis.issues {
+                            issue.execute(params![
+                                id,
+                                i.rule.as_str(),
+                                i.detail,
+                                analysis.fingerprint,
+                                q.started_at_ms
+                            ])?;
+                        }
+                        records.push(record(id, connection, q, analysis));
                     }
                     Event::DecoderError { .. } => {}
                 }
@@ -211,7 +260,10 @@ impl Store {
     /// Matching queries, newest first.
     pub fn queries(&self, filter: &QueryFilter) -> Result<Vec<QueryRecord>> {
         let mut sql = String::from(
-            "select id, listener, connection, started_at, duration_us, sql, params, rows, command, error, protocol
+            "select id, listener, connection, started_at, duration_us, sql, params, rows, command, error, protocol,
+               fingerprint,
+               (select json_group_array(json_object('rule', rule, 'detail', detail))
+                from issues where query_id = queries.id)
              from queries where id < ? and id > ?",
         );
         let mut args: Vec<Value> = vec![
@@ -238,6 +290,18 @@ impl Store {
             Some(Status::Ok) => sql.push_str(" and error is null"),
             Some(Status::Error) => sql.push_str(" and error is not null"),
             None => {}
+        }
+        if filter.issues_only || filter.rule.is_some() {
+            sql.push_str(" and exists (select 1 from issues where query_id = queries.id");
+            if let Some(rule) = filter.rule {
+                sql.push_str(" and rule = ?");
+                args.push(rule.as_str().to_owned().into());
+            }
+            sql.push(')');
+        }
+        if let Some(fingerprint) = &filter.fingerprint {
+            sql.push_str(" and fingerprint = ?");
+            args.push(fingerprint.clone().into());
         }
         if let Some(min) = filter.min_duration_us {
             sql.push_str(" and duration_us >= ?");
@@ -272,15 +336,19 @@ impl Store {
                     } else {
                         Protocol::Extended
                     },
+                    fingerprint: r.get(11)?,
+                    issues: Vec::new(),
                 },
                 r.get::<_, String>(6)?,
                 r.get::<_, Option<String>>(9)?,
+                r.get::<_, String>(12)?,
             ))
         })?;
         rows.map(|row| {
-            let (mut record, params, error) = row?;
+            let (mut record, params, error, issues) = row?;
             record.params = serde_json::from_str(&params)?;
             record.error = error.as_deref().map(serde_json::from_str).transpose()?;
+            record.issues = serde_json::from_str(&issues)?;
             Ok(record)
         })
         .collect()
@@ -329,7 +397,7 @@ fn protocol_name(protocol: Protocol) -> &'static str {
     }
 }
 
-fn record(id: i64, connection: u64, q: &QueryEvent) -> QueryRecord {
+fn record(id: i64, connection: u64, q: &QueryEvent, analysis: Analysis) -> QueryRecord {
     QueryRecord {
         id,
         listener: q.listener,
@@ -342,6 +410,8 @@ fn record(id: i64, connection: u64, q: &QueryEvent) -> QueryRecord {
         command: q.command.clone(),
         error: q.error.clone(),
         protocol: q.protocol,
+        fingerprint: analysis.fingerprint,
+        issues: analysis.issues,
     }
 }
 

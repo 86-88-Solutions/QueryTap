@@ -18,6 +18,8 @@ function record(id: number, sql: string, extra: Partial<QueryRecord> = {}): Quer
     command: 'SELECT 1',
     error: null,
     protocol: 'extended',
+    fingerprint: sql,
+    issues: [],
     ...extra,
   };
 }
@@ -81,4 +83,29 @@ test('clear hides what is shown and keeps new queries', async () => {
   await screen.findByText('select old');
   await fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
   await waitFor(() => expect(filters.at(-1)?.after).toBe(3));
+});
+
+test('flags issues and filters to one query shape', async () => {
+  const filters = backend([
+    record(4, 'select * from users where id = 9', {
+      fingerprint: 'select * from users where id = ?',
+      issues: [
+        { rule: 'n_plus_one', detail: 'Ran 12 times on this connection within 1000 ms.' },
+        { rule: 'select_star', detail: 'Selects every column with no LIMIT or FETCH.' },
+      ],
+    }),
+  ]);
+  render(QueryLog, {
+    initial: { rule: 'n_plus_one', fingerprint: 'select * from users where id = ?' },
+  });
+  expect(await screen.findByText('N+1')).toBeTruthy();
+  expect(screen.getByText('SELECT *')).toBeTruthy();
+  expect(filters[0]).toMatchObject({
+    rule: 'n_plus_one',
+    fingerprint: 'select * from users where id = ?',
+  });
+  await fireEvent.click(screen.getByText('select * from users where id = 9'));
+  expect(screen.getByText('Ran 12 times on this connection within 1000 ms.')).toBeTruthy();
+  await fireEvent.click(screen.getByRole('button', { name: /N\+1 pattern/ }));
+  await waitFor(() => expect(filters.at(-1)?.rule).toBeUndefined());
 });
