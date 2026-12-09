@@ -1,0 +1,28 @@
+---
+/**
+ * Placeholder QueryTap mark used on the landing page.
+ * When the logo is chosen, replace the SVG below, src/assets/logo.svg (docs header)
+ * and public/favicon.svg. Keep currentColor so the mark follows the theme.
+ */
+interface Props {
+  size?: number;
+}
+const { size = 28 } = Astro.props;
+---
+
+<svg
+  class="qt-logo"
+  width={size}
+  height={size}
+  viewBox="0 0 64 64"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="5"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+  aria-hidden="true"
+>
+  <rect x="4" y="4" width="56" height="56" rx="14"></rect>
+  <path d="M20 26l8 6-8 6"></path>
+  <path d="M33 40h11"></path>
+</svg>

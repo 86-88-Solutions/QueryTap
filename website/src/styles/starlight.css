@@ -1,0 +1,42 @@
+/* Map the brand tokens onto Starlight's theme variables. */
+:root {
+  --sl-font: var(--qt-font);
+  --sl-font-mono: var(--qt-font-mono);
+}
+
+:root,
+::backdrop {
+  --sl-color-accent-low: #13283f;
+  --sl-color-accent: #4c8dff;
+  --sl-color-accent-high: #a5c8ff;
+  --sl-color-white: #e6edf3;
+  --sl-color-gray-1: #dbe3ea;
+  --sl-color-gray-2: #c9d4df;
+  --sl-color-gray-3: #9aa7b4;
+  --sl-color-gray-4: #6e7b8a;
+  --sl-color-gray-5: #232d3a;
+  --sl-color-gray-6: #131a23;
+  --sl-color-black: #0c1118;
+}
+
+:root[data-theme='light'],
+[data-theme='light'] ::backdrop {
+  --sl-color-accent-low: #dbe7ff;
+  --sl-color-accent: #1f5fd6;
+  --sl-color-accent-high: #123d8f;
+  --sl-color-white: #161b22;
+  --sl-color-gray-1: #24292f;
+  --sl-color-gray-2: #3d444d;
+  --sl-color-gray-3: #57606a;
+  --sl-color-gray-4: #8c959f;
+  --sl-color-gray-5: #d8dee6;
+  --sl-color-gray-6: #f5f7fa;
+  --sl-color-gray-7: #fafbfc;
+  --sl-color-black: #ffffff;
+}
+
+.site-title {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--sl-color-white);
+}

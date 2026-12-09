@@ -1,0 +1,13 @@
+// Cloudflare Workers static assets config for querytap.app.
+// Build: npm run build. Deploy: npx wrangler deploy (root path: website).
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "querytap",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    // Serves dist/404.html (Starlight's 404 page) with a 404 status for unknown paths.
+    "not_found_handling": "404-page",
+    "html_handling": "auto-trailing-slash"
+  }
+}

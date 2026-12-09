@@ -1,0 +1,335 @@
+---
+import '@fontsource-variable/inter';
+import '@fontsource-variable/jetbrains-mono';
+import '../styles/tokens.css';
+import Logo from '../components/Logo.astro';
+
+const repo = 'https://github.com/86-88-Solutions/QueryTap';
+const title = 'QueryTap: see every query your app sends';
+const description =
+  'QueryTap is a free, open source desktop app that sits between your app and Postgres or MySQL. It logs each query and response and flags slow queries, N+1 patterns and risky SQL.';
+
+const logRows = [
+  { t: '12:04:31.118', ms: '0.4', sql: 'SELECT id, email FROM users WHERE id = $1', flag: null },
+  { t: '12:04:31.121', ms: '0.6', sql: 'SELECT * FROM orders WHERE user_id = $1', flag: 'N+1 ×42' },
+  { t: '12:04:31.179', ms: '812', sql: 'SELECT sku, sum(qty) FROM order_items GROUP BY sku', flag: 'Slow' },
+  { t: '12:04:31.990', ms: '1.2', sql: 'UPDATE carts SET status = $1', flag: 'No WHERE' },
+  { t: '12:04:32.004', ms: '0.3', sql: 'COMMIT', flag: null },
+];
+
+const features = [
+  {
+    title: 'Transparent proxy',
+    body: 'Add a listener, point your app at a local port, and QueryTap forwards traffic to the real database. No code changes and no drivers to swap.',
+  },
+  {
+    title: 'Query and response log',
+    body: 'Every statement with its parameters, timing, row count and result, grouped by connection and session so you can follow what a request did.',
+  },
+  {
+    title: 'Detection rules',
+    body: 'Flags slow queries, N+1 bursts, UPDATE or DELETE without WHERE, long open transactions, unbounded results and more. Thresholds are yours to tune.',
+  },
+  {
+    title: 'TLS that keeps working',
+    body: 'Connects to upstream over TLS and can serve TLS to your app with certificates from a local CA that never leaves your computer.',
+  },
+  {
+    title: 'Optional AI explain',
+    body: 'Off by default and opt in per listener. Sends only the masked query, the plan and the table schema to the provider you pick. Never result rows.',
+  },
+  {
+    title: 'Lives in your tray',
+    body: 'Runs in the background from the system tray or menu bar on Windows, macOS and Linux. Close the window and your listeners keep running.',
+  },
+];
+
+const steps = [
+  { n: '1', title: 'Add a listener', body: 'Pick the engine, the upstream host and a local port.' },
+  { n: '2', title: 'Point your app at it', body: 'Change the host and port in your connection string. Nothing else.' },
+  { n: '3', title: 'Watch the log', body: 'Queries stream in. Problems get flagged as they happen.' },
+];
+---
+
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="canonical" href={new URL('/', Astro.site)} />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={new URL('/', Astro.site)} />
+    <meta name="theme-color" content="#0c1118" />
+    <script is:inline>
+      // Shares the docs' theme choice. Dark unless the visitor picked light.
+      try {
+        if (localStorage.getItem('starlight-theme') === 'light') {
+          document.documentElement.dataset.theme = 'light';
+        }
+      } catch {}
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="nav">
+      <div class="wrap nav-inner">
+        <a class="brand" href="/" aria-label="QueryTap home">
+          <Logo size={26} />
+          <span>QueryTap</span>
+        </a>
+        <nav aria-label="Main">
+          <a href="/docs/">Docs</a>
+          <a href={repo}>GitHub</a>
+          <button class="theme" type="button" aria-label="Switch to light theme" data-theme-toggle>
+            <svg class="sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>
+            <svg class="moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path></svg>
+          </button>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero wrap">
+        <div class="hero-copy">
+          <p class="status"><span class="dot" aria-hidden="true"></span>Early development. No release yet.</p>
+          <h1>See every query your app sends.</h1>
+          <p class="lede">
+            QueryTap is a free, open source desktop app that sits between your app and Postgres or
+            MySQL. It logs each query and response, and flags slow queries, N+1 patterns and risky
+            SQL while you work.
+          </p>
+          <div class="ctas">
+            <a class="btn primary" href="/docs/">Read the docs</a>
+            <a class="btn" href={repo}>Follow on GitHub</a>
+          </div>
+          <p class="meta">Postgres · MySQL · MariaDB &nbsp;/&nbsp; Windows · macOS · Linux &nbsp;/&nbsp; MIT or Apache-2.0</p>
+        </div>
+
+        <figure class="log" aria-label="Example of the QueryTap query log">
+          <div class="log-bar">
+            <span class="log-title">Query log</span>
+            <span class="log-pill">orders-db · :6543 → db.internal:5432</span>
+          </div>
+          <table>
+            <thead>
+              <tr><th scope="col">Time</th><th scope="col">ms</th><th scope="col">Statement</th><th scope="col"><span class="sr">Flag</span></th></tr>
+            </thead>
+            <tbody>
+              {
+                logRows.map((r) => (
+                  <tr class={r.flag ? 'flagged' : ''}>
+                    <td class="t">{r.t}</td>
+                    <td class="ms">{r.ms}</td>
+                    <td class="sql"><code>{r.sql}</code></td>
+                    <td class="f">{r.flag && <span class="flag">{r.flag}</span>}</td>
+                  </tr>
+                ))
+              }
+            </tbody>
+          </table>
+          <figcaption>Illustration of the planned interface.</figcaption>
+        </figure>
+      </section>
+
+      <section class="wrap section" aria-labelledby="how">
+        <h2 id="how">How it works</h2>
+        <ol class="steps">
+          {
+            steps.map((s) => (
+              <li>
+                <span class="step-n" aria-hidden="true">{s.n}</span>
+                <h3>{s.title}</h3>
+                <p>{s.body}</p>
+              </li>
+            ))
+          }
+        </ol>
+        <pre class="conn" aria-label="Connection string example"><code><span class="c"># before</span>
+postgres://app@db.internal:5432/orders
+<span class="c"># after</span>
+postgres://app@localhost:6543/orders</code></pre>
+      </section>
+
+      <section class="wrap section" aria-labelledby="features">
+        <h2 id="features">What it does</h2>
+        <div class="grid">
+          {
+            features.map((f) => (
+              <article class="card">
+                <h3>{f.title}</h3>
+                <p>{f.body}</p>
+              </article>
+            ))
+          }
+        </div>
+      </section>
+
+      <section class="wrap section split" aria-labelledby="local">
+        <div>
+          <h2 id="local">Your data stays on your computer</h2>
+          <p>
+            Captures live in a local store with retention limits you set. Literals can be masked
+            before they are saved. Nothing leaves your machine unless you turn on AI explain for a
+            listener, and even then you see the exact payload before the first send.
+          </p>
+        </div>
+        <div>
+          <h2>Built in the open</h2>
+          <p>
+            QueryTap is written in Rust with Tauri and is free to use, with no paid tier. The
+            project is in early development: the design is settled and the code is starting now.
+            Watch the repository to follow along, or read the contributing guide to help.
+          </p>
+          <p><a href="/docs/contributing/">How to contribute</a></p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <div class="wrap foot-inner">
+        <div class="brand small">
+          <Logo size={20} />
+          <span>QueryTap</span>
+        </div>
+        <nav aria-label="Footer">
+          <a href="/docs/">Docs</a>
+          <a href={repo}>GitHub</a>
+          <a href={`${repo}/security/policy`}>Security policy</a>
+        </nav>
+        <address>
+          <span>Contact <a href="mailto:hello@querytap.app">hello@querytap.app</a></span>
+          <span>Security reports <a href="mailto:security@querytap.app">security@querytap.app</a></span>
+          <span>Code of conduct <a href="mailto:conduct@querytap.app">conduct@querytap.app</a></span>
+        </address>
+        <p class="copy">© {new Date().getFullYear()} QueryTap contributors. Licensed MIT or Apache-2.0.</p>
+      </div>
+    </footer>
+
+    <script is:inline>
+      (() => {
+        const btn = document.querySelector('[data-theme-toggle]');
+        const root = document.documentElement;
+        const sync = () => {
+          const light = root.dataset.theme === 'light';
+          btn.setAttribute('aria-label', light ? 'Switch to dark theme' : 'Switch to light theme');
+        };
+        sync();
+        btn.addEventListener('click', () => {
+          const next = root.dataset.theme === 'light' ? 'dark' : 'light';
+          root.dataset.theme = next;
+          try { localStorage.setItem('starlight-theme', next); } catch {}
+          sync();
+        });
+      })();
+    </script>
+  </body>
+</html>
+
+<style is:global>
+  *,
+  *::before,
+  *::after { box-sizing: border-box; }
+  html { background: var(--qt-bg); }
+  body {
+    margin: 0;
+    background: var(--qt-bg);
+    color: var(--qt-text);
+    font-family: var(--qt-font);
+    font-size: 16px;
+    line-height: 1.625;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--qt-blue); }
+  a:hover { text-decoration-thickness: 2px; }
+  :focus-visible { outline: 2px solid var(--qt-blue); outline-offset: 2px; border-radius: 4px; }
+  h1, h2, h3 { margin: 0; line-height: 1.2; letter-spacing: -0.02em; }
+  .wrap { width: 100%; max-width: 1160px; margin: 0 auto; padding: 0 24px; }
+  .skip { position: absolute; left: -9999px; }
+  .skip:focus { left: 16px; top: 16px; background: var(--qt-surface); padding: 8px 12px; z-index: 10; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+  .nav { border-bottom: 1px solid var(--qt-border); }
+  .nav-inner { display: flex; align-items: center; justify-content: space-between; height: 64px; }
+  .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--qt-text); text-decoration: none; font-weight: 700; font-size: 18px; letter-spacing: -0.02em; }
+  .brand .qt-logo { color: var(--qt-blue); }
+  .brand.small { font-size: 15px; }
+  .nav nav { display: flex; align-items: center; gap: 8px; }
+  .nav nav a { color: var(--qt-text-muted); text-decoration: none; font-weight: 500; padding: 10px 12px; border-radius: 6px; }
+  .nav nav a:hover { color: var(--qt-text); background: var(--qt-surface); }
+  .theme { display: inline-grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 6px; background: transparent; color: var(--qt-text-muted); cursor: pointer; }
+  .theme:hover { color: var(--qt-text); background: var(--qt-surface); }
+  .theme .moon { display: none; }
+  [data-theme='light'] .theme .sun { display: none; }
+  [data-theme='light'] .theme .moon { display: block; }
+
+  .hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 48px; align-items: center; padding-top: 80px; padding-bottom: 72px; }
+  .status { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 20px; padding: 4px 12px; border: 1px solid var(--qt-border); border-radius: 999px; font-size: 13px; color: var(--qt-text-muted); }
+  .status .dot { width: 8px; height: 8px; border-radius: 4px; background: var(--qt-blue); }
+  .hero h1 { font-size: clamp(36px, 5vw, 52px); line-height: 1.08; font-weight: 700; }
+  .lede { margin: 20px 0 0; font-size: 18px; color: var(--qt-text-muted); max-width: 34em; }
+  .ctas { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 32px; }
+  .btn { display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border-radius: 8px; border: 1px solid var(--qt-border); background: var(--qt-surface); color: var(--qt-text); font-weight: 600; text-decoration: none; }
+  .btn:hover { border-color: var(--qt-text-muted); }
+  .btn.primary { background: var(--qt-button); border-color: var(--qt-button); color: #fff; }
+  .btn.primary:hover { background: var(--qt-button-hover); border-color: var(--qt-button-hover); }
+  .meta { margin: 24px 0 0; font-size: 13px; color: var(--qt-text-muted); font-family: var(--qt-font-mono); }
+
+  .log { margin: 0; background: var(--qt-surface); border: 1px solid var(--qt-border); border-radius: 12px; overflow: hidden; font-size: 13px; }
+  .log-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 16px; border-bottom: 1px solid var(--qt-border); }
+  .log-title { font-weight: 600; }
+  .log-pill { font-family: var(--qt-font-mono); font-size: 12px; color: var(--qt-text-muted); }
+  .log table { width: 100%; border-collapse: collapse; }
+  .log th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--qt-text-muted); font-weight: 600; padding: 8px 12px; border-bottom: 1px solid var(--qt-border); }
+  .log td { padding: 9px 12px; border-bottom: 1px solid var(--qt-border); vertical-align: top; }
+  .log tr:last-child td { border-bottom: 0; }
+  .log .t, .log .ms { font-family: var(--qt-font-mono); font-size: 12px; color: var(--qt-text-muted); white-space: nowrap; }
+  .log .ms { text-align: right; }
+  .log .sql code { font-family: var(--qt-font-mono); font-size: 12px; word-break: break-word; }
+  .log tr.flagged .ms { color: var(--qt-amber); }
+  .flag { display: inline-block; white-space: nowrap; font-size: 11px; font-weight: 600; line-height: 18px; padding: 0 8px; border-radius: 10px; background: var(--qt-amber-soft); color: var(--qt-amber); }
+  .log figcaption { padding: 8px 16px; font-size: 12px; color: var(--qt-text-muted); border-top: 1px solid var(--qt-border); }
+
+  .section { padding-top: 56px; padding-bottom: 56px; border-top: 1px solid var(--qt-border); }
+  .section h2 { font-size: 28px; font-weight: 700; margin-bottom: 28px; }
+  .steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+  .steps h3 { font-size: 18px; font-weight: 600; margin-top: 12px; }
+  .steps p { margin: 6px 0 0; color: var(--qt-text-muted); }
+  .step-n { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: var(--qt-blue-soft); color: var(--qt-blue); font-weight: 700; font-family: var(--qt-font-mono); }
+  .conn { margin: 32px 0 0; padding: 16px 20px; background: var(--qt-surface); border: 1px solid var(--qt-border); border-radius: var(--qt-radius); font-family: var(--qt-font-mono); font-size: 14px; line-height: 1.6; overflow-x: auto; }
+  .conn .c { color: var(--qt-text-muted); }
+
+  .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+  .card { background: var(--qt-surface); border: 1px solid var(--qt-border); border-radius: var(--qt-radius); padding: 22px; }
+  .card h3 { font-size: 17px; font-weight: 600; }
+  .card p { margin: 8px 0 0; color: var(--qt-text-muted); font-size: 15px; line-height: 1.6; }
+
+  .split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px; }
+  .split h2 { margin-bottom: 14px; font-size: 24px; }
+  .split p { margin: 0 0 12px; color: var(--qt-text-muted); }
+
+  .foot { border-top: 1px solid var(--qt-border); padding: 40px 0; font-size: 14px; color: var(--qt-text-muted); }
+  .foot-inner { display: grid; grid-template-columns: auto 1fr; gap: 20px 40px; align-items: start; }
+  .foot nav { display: flex; flex-wrap: wrap; gap: 20px; justify-content: flex-end; }
+  .foot nav a { color: var(--qt-text-muted); }
+  .foot nav a:hover { color: var(--qt-text); }
+  .foot address { grid-column: 1 / -1; font-style: normal; display: flex; flex-wrap: wrap; gap: 8px 28px; }
+  .foot .copy { grid-column: 1 / -1; margin: 0; font-size: 13px; }
+
+  @media (max-width: 900px) {
+    .hero { grid-template-columns: 1fr; padding-top: 48px; }
+    .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 640px) {
+    .grid, .steps, .split { grid-template-columns: 1fr; }
+    .log .t { display: none; }
+    .log th:first-child { display: none; }
+    .foot-inner { grid-template-columns: 1fr; }
+    .foot nav { justify-content: flex-start; }
+    .nav nav a { padding: 10px 8px; }
+  }
+</style>
