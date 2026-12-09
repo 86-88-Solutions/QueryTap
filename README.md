@@ -48,12 +48,12 @@ There are no releases yet. When the first one ships, installers for Windows, mac
 
 | Path           | What it holds                                           |
 | -------------- | ------------------------------------------------------- |
+| `src/`         | The app frontend (Svelte)                               |
+| `src-tauri/`   | The Tauri app: window, tray and commands                |
 | `website/`     | The querytap.app website and docs (Astro and Starlight) |
 | `.github/`     | Issue forms, labels and GitHub Actions workflows        |
 | `CHANGELOG.md` | Release history                                         |
 | `RELEASING.md` | How releases are built, signed and published            |
-
-The Rust and Tauri app code lands here as development starts.
 
 ## Getting help
 

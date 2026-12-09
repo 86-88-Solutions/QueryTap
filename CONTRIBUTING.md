@@ -20,12 +20,32 @@ For anything larger than a small fix, comment on the issue (or open one) first s
 
 ## Development setup
 
-QueryTap is a Rust and [Tauri](https://tauri.app/) app. The project is in early development and the build setup will land with the first code. This section will list the exact steps then. You will need:
+QueryTap is a Rust and [Tauri](https://tauri.app/) app with a Svelte frontend. You will need:
 
 - Rust stable (install with [rustup](https://rustup.rs/))
 - Node.js LTS and npm, for the frontend
 - The Tauri system prerequisites for your OS: <https://tauri.app/start/prerequisites/>
 - Docker, to run PostgreSQL and MySQL/MariaDB for integration tests
+
+Then:
+
+```sh
+npm install
+npm run tauri dev
+```
+
+| Path         | What it holds                         |
+| ------------ | ------------------------------------- |
+| `src/`       | The Svelte frontend                   |
+| `src-tauri/` | The Tauri app: window, tray, commands |
+
+Frontend checks:
+
+```sh
+npm run check
+npm run lint
+npm test
+```
 
 ## Pull requests
 

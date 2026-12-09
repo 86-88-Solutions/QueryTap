@@ -1,0 +1,83 @@
+<script lang="ts">
+  import Mark from './lib/Mark.svelte';
+  import Listeners from './views/Listeners.svelte';
+
+  type View = { id: string; label: string };
+
+  const views: View[] = [{ id: 'listeners', label: 'Listeners' }];
+  let current = $state('listeners');
+</script>
+
+<div class="app">
+  <nav aria-label="Main">
+    <div class="brand"><Mark size={22} /><span>QueryTap</span></div>
+    {#each views as view (view.id)}
+      <button
+        class="nav"
+        class:on={current === view.id}
+        aria-current={current === view.id ? 'page' : undefined}
+        onclick={() => (current = view.id)}
+      >
+        {view.label}
+      </button>
+    {/each}
+  </nav>
+  <main>
+    {#if current === 'listeners'}
+      <Listeners />
+    {/if}
+  </main>
+</div>
+
+<style>
+  .app {
+    display: grid;
+    grid-template-columns: 200px 1fr;
+    height: 100%;
+  }
+
+  nav {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 14px 10px;
+    background: var(--side);
+    border-right: 1px solid var(--rule);
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 8px 16px;
+    font: 700 15px var(--font-display);
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+  }
+
+  .nav {
+    justify-content: flex-start;
+    height: 32px;
+    border-color: transparent;
+    background: none;
+    color: var(--muted);
+    font-weight: 400;
+  }
+
+  .nav:hover {
+    color: var(--text);
+  }
+
+  .nav.on {
+    border-color: var(--rule);
+    background: var(--row);
+    color: var(--phosphor);
+  }
+
+  main {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow: auto;
+  }
+</style>

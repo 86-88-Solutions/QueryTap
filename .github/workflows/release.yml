@@ -132,7 +132,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: "${{ env.APP_PATH }}/src-tauri -> target"
+          workspaces: "${{ env.APP_PATH }} -> target"
           key: ${{ matrix.target }}
 
       - uses: actions/setup-node@v5
