@@ -1,45 +1,69 @@
 /*
- * QueryTap brand tokens, shared by the landing page and the docs.
- * Source: the QueryTap brand style guide. Dark is the default; light is opt-in.
- * Rule of use: blue marks the brand and every interactive element.
- * Amber marks only a flagged or slow query, never decoration.
+ * QueryTap brand tokens ("Scope"), shared by the landing page and the docs.
+ * Light is a warm instrument-panel grey with black ink. Dark turns the page into
+ * the scope screen: deep green with phosphor text.
+ * Rule of use: ink and phosphor carry the brand. Amber marks only a flagged
+ * or slow query, never decoration. Square corners, ruled boxes, no shadows.
  */
 :root {
-  --qt-bg: #0c1118;
-  --qt-surface: #131a23;
-  --qt-surface-2: #18212c;
-  --qt-border: #232d3a;
-  --qt-text: #e6edf3;
-  --qt-text-muted: #9aa7b4;
-  --qt-blue: #4c8dff;
-  --qt-blue-soft: #13283f;
-  --qt-button: #2f6feb;
-  --qt-button-hover: #3b7bf5;
-  --qt-amber: #f5b454;
-  --qt-amber-soft: #3a2a10;
-  --qt-success: #56d48f;
-  --qt-danger: #ff8f87;
+  --qt-bg: #cfc9bb;
+  --qt-surface: #e2dccf;
+  --qt-surface-2: #d8d2c4;
+  --qt-ink: #1c1c18;
+  --qt-on-ink: #e9e4d6;
+  --qt-rule: #1c1c18;
+  --qt-rule-soft: #a8a294;
+  --qt-text: #1c1c18;
+  --qt-text-muted: #3d3a33;
+  --qt-link: #1d5a28;
+  --qt-mark-ring: #1c1c18;
+  --qt-mark-trace: #2f7d3a;
+  --qt-amber: #f0c24b;
+  --qt-on-amber: #1c1c18;
+  --qt-btn-bg: #1c1c18;
+  --qt-btn-text: #e9e4d6;
+  --qt-foot-bg: #1c1c18;
+  --qt-foot-text: #d8d2c4;
+  --qt-foot-muted: #a9a294;
+  --qt-foot-link: #8be28b;
 
-  --qt-font: 'Inter Variable', Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --qt-font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --qt-radius: 10px;
-  color-scheme: dark;
+  /* The scope screen keeps its colours in both themes. */
+  --qt-screen: #0e1a12;
+  --qt-screen-side: #0a130d;
+  --qt-screen-rule: #24402c;
+  --qt-screen-row: #132519;
+  --qt-screen-text: #d6efd6;
+  --qt-screen-muted: #8fb293;
+  --qt-phosphor: #8be28b;
+  --qt-screen-amber: #f0c24b;
+  --qt-screen-amber-bg: #3a3112;
+
+  --qt-font: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --qt-font-display: 'IBM Plex Sans Condensed', 'IBM Plex Sans', 'Arial Narrow', sans-serif;
+  --qt-font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color-scheme: light;
 }
 
-:root[data-theme='light'] {
-  --qt-bg: #ffffff;
-  --qt-surface: #f5f7fa;
-  --qt-surface-2: #eef1f5;
-  --qt-border: #d8dee6;
-  --qt-text: #161b22;
-  --qt-text-muted: #57606a;
-  --qt-blue: #1f5fd6;
-  --qt-blue-soft: #dbe7ff;
-  --qt-button: #1f5fd6;
-  --qt-button-hover: #1a52bb;
-  --qt-amber: #9a5b00;
-  --qt-amber-soft: #fff1d6;
-  --qt-success: #1a7f37;
-  --qt-danger: #c62828;
-  color-scheme: light;
+:root[data-theme='dark'] {
+  --qt-bg: #0e1a12;
+  --qt-surface: #132519;
+  --qt-surface-2: #1a3121;
+  --qt-ink: #0a130d;
+  --qt-on-ink: #d6efd6;
+  --qt-rule: #8be28b;
+  --qt-rule-soft: #24402c;
+  --qt-text: #d6efd6;
+  --qt-text-muted: #8fb293;
+  --qt-link: #8be28b;
+  --qt-mark-ring: #d6efd6;
+  --qt-mark-trace: #8be28b;
+  --qt-screen: #0a130d;
+  --qt-screen-side: #07100a;
+  --qt-btn-bg: #8be28b;
+  --qt-btn-text: #0e1a12;
+  --qt-foot-bg: #0a130d;
+  --qt-foot-text: #d6efd6;
+  --qt-foot-muted: #8fb293;
+  --qt-foot-link: #8be28b;
+  color-scheme: dark;
 }

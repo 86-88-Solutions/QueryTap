@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/readme-header-dark.png">
+  <img alt="QueryTap. See every query your app sends." src="assets/brand/readme-header-light.png" width="100%">
+</picture>
+
 # QueryTap
 
 QueryTap is an open source desktop app that sits between your application and your database. It runs a transparent proxy in front of PostgreSQL and MySQL/MariaDB, records every query and response, and points out slow queries, N+1 patterns and other bad practices while you develop.
@@ -39,6 +44,10 @@ It is built with [Rust](https://www.rust-lang.org/) and [Tauri](https://tauri.ap
 - Questions and ideas: [GitHub Discussions](https://github.com/86-88-Solutions/QueryTap/discussions)
 - Bugs and feature requests: [GitHub Issues](https://github.com/86-88-Solutions/QueryTap/issues/new/choose)
 - Security problems: see [SECURITY.md](SECURITY.md). Do not open a public issue.
+
+## Brand
+
+The logo, app icons, tray icons and colours live in [assets/brand](assets/brand). Read its README before you use the mark.
 
 ## Contributing
 

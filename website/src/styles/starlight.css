@@ -1,42 +1,166 @@
-/* Map the brand tokens onto Starlight's theme variables. */
+/* Map the Scope brand tokens onto Starlight and give the docs the Scope look. */
 :root {
   --sl-font: var(--qt-font);
   --sl-font-mono: var(--qt-font-mono);
+  --sl-nav-height: 4rem;
 }
 
+/* Light: instrument panel. */
 :root,
-::backdrop {
-  --sl-color-accent-low: #13283f;
-  --sl-color-accent: #4c8dff;
-  --sl-color-accent-high: #a5c8ff;
-  --sl-color-white: #e6edf3;
-  --sl-color-gray-1: #dbe3ea;
-  --sl-color-gray-2: #c9d4df;
-  --sl-color-gray-3: #9aa7b4;
-  --sl-color-gray-4: #6e7b8a;
-  --sl-color-gray-5: #232d3a;
-  --sl-color-gray-6: #131a23;
-  --sl-color-black: #0c1118;
-}
-
 :root[data-theme='light'],
 [data-theme='light'] ::backdrop {
-  --sl-color-accent-low: #dbe7ff;
-  --sl-color-accent: #1f5fd6;
-  --sl-color-accent-high: #123d8f;
-  --sl-color-white: #161b22;
-  --sl-color-gray-1: #24292f;
-  --sl-color-gray-2: #3d444d;
-  --sl-color-gray-3: #57606a;
-  --sl-color-gray-4: #8c959f;
-  --sl-color-gray-5: #d8dee6;
-  --sl-color-gray-6: #f5f7fa;
-  --sl-color-gray-7: #fafbfc;
-  --sl-color-black: #ffffff;
+  --sl-color-accent-low: #e2dccf;
+  --sl-color-accent: #1d5a28;
+  --sl-color-accent-high: #1c1c18;
+  --sl-color-white: #1c1c18;
+  --sl-color-gray-1: #24231f;
+  --sl-color-gray-2: #2f2d28;
+  --sl-color-gray-3: #3d3a33;
+  --sl-color-gray-4: #6b665b;
+  --sl-color-gray-5: #a8a294;
+  --sl-color-gray-6: #d8d2c4;
+  --sl-color-gray-7: #e2dccf;
+  --sl-color-black: #cfc9bb;
+  --sl-color-bg-nav: #cfc9bb;
+  --sl-color-bg-sidebar: #cfc9bb;
+  --sl-color-hairline: #a8a294;
+  --sl-color-hairline-shade: #1c1c18;
 }
 
+/* Dark: the scope screen. */
+:root[data-theme='dark'],
+[data-theme='dark'] ::backdrop {
+  --sl-color-accent-low: #1a3121;
+  --sl-color-accent: #8be28b;
+  --sl-color-accent-high: #c8f5c8;
+  --sl-color-white: #d6efd6;
+  --sl-color-gray-1: #cfe9cf;
+  --sl-color-gray-2: #b5d3b8;
+  --sl-color-gray-3: #8fb293;
+  --sl-color-gray-4: #5d7d62;
+  --sl-color-gray-5: #24402c;
+  --sl-color-gray-6: #132519;
+  --sl-color-black: #0e1a12;
+  --sl-color-bg-nav: #0a130d;
+  --sl-color-bg-sidebar: #0e1a12;
+  --sl-color-hairline: #24402c;
+  --sl-color-hairline-shade: #8be28b;
+}
+
+/* Header: ruled, with the wordmark in spaced condensed caps. */
+header.header {
+  border-bottom: 2px solid var(--qt-rule);
+}
 .site-title {
+  font-family: var(--qt-font-display);
   font-weight: 700;
-  letter-spacing: -0.02em;
+  font-size: 1.05rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
   color: var(--sl-color-white);
+}
+
+/* Sidebar: ruled on the right, active page in a solid ink block. */
+@media (min-width: 50rem) {
+  .sidebar-pane {
+    border-inline-end: 2px solid var(--qt-rule);
+  }
+}
+.sidebar-content .group-label .large,
+.sidebar-content summary .group-label span {
+  font-family: var(--qt-font-display);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--sl-color-white);
+}
+.sidebar-content a {
+  border-radius: 0;
+}
+.sidebar-content a[aria-current='page'],
+.sidebar-content a[aria-current='page']:hover,
+.sidebar-content a[aria-current='page']:focus {
+  background: var(--qt-btn-bg);
+  color: var(--qt-btn-text);
+  font-weight: 500;
+}
+
+/* Headings in the condensed face. */
+.sl-markdown-content :is(h1, h2, h3, h4),
+h1#_top {
+  font-family: var(--qt-font-display);
+  font-weight: 700;
+  letter-spacing: -0.005em;
+  color: var(--sl-color-white);
+}
+h1#_top {
+  font-size: clamp(2.2rem, 5vw, 3rem);
+  line-height: 1.05;
+}
+
+/* Right-hand "On this page" label in engraved caps. */
+starlight-toc h2,
+mobile-starlight-toc .toggle {
+  font-family: var(--qt-font-display);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+/* Tables: full rules with an ink header row. */
+.sl-markdown-content table {
+  border-collapse: collapse;
+  border: 2px solid var(--qt-rule);
+}
+.sl-markdown-content :is(th, td) {
+  border: 1px solid var(--qt-rule);
+  padding: 0.6rem 0.75rem;
+}
+.sl-markdown-content th {
+  background: var(--qt-btn-bg);
+  color: var(--qt-btn-text);
+  font-family: var(--qt-font-display);
+  font-size: 0.8rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.sl-markdown-content tr:nth-child(2n) {
+  background: transparent;
+}
+
+/* Asides: ruled box with an amber label tag, no tinted side border. */
+.starlight-aside {
+  border: 2px solid var(--qt-rule);
+  border-radius: 0;
+  background: var(--qt-surface);
+  color: var(--sl-color-white);
+}
+.starlight-aside__title {
+  display: inline-flex;
+  width: fit-content;
+  padding: 0.1rem 0.5rem;
+  background: var(--qt-amber);
+  color: var(--qt-on-amber);
+  border: 2px solid var(--qt-ink);
+  font-family: var(--qt-font-display);
+  font-size: 0.8rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.starlight-aside__icon {
+  display: none;
+}
+
+/* Links and buttons: square. */
+.sl-markdown-content a {
+  color: var(--sl-color-accent);
+  text-underline-offset: 0.2em;
+}
+.sl-link-button,
+.pagination-links a {
+  border-radius: 0;
+}
+.pagination-links a {
+  border: 2px solid var(--qt-rule);
+  box-shadow: none;
 }

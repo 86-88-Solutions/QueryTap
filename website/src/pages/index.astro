@@ -1,6 +1,11 @@
 ---
-import '@fontsource-variable/inter';
-import '@fontsource-variable/jetbrains-mono';
+import '@fontsource/ibm-plex-sans/400.css';
+import '@fontsource/ibm-plex-sans/500.css';
+import '@fontsource/ibm-plex-sans/600.css';
+import '@fontsource/ibm-plex-sans-condensed/600.css';
+import '@fontsource/ibm-plex-sans-condensed/700.css';
+import '@fontsource/ibm-plex-mono/400.css';
+import '@fontsource/ibm-plex-mono/600.css';
 import '../styles/tokens.css';
 import Logo from '../components/Logo.astro';
 
@@ -49,28 +54,39 @@ const steps = [
   { n: '2', title: 'Point your app at it', body: 'Change the host and port in your connection string. Nothing else.' },
   { n: '3', title: 'Watch the log', body: 'Queries stream in. Problems get flagged as they happen.' },
 ];
+const appNav = [
+  { label: 'Listeners', count: '2/3' },
+  { label: 'Query log', count: '412/s', on: true },
+  { label: 'Query groups', count: '186' },
+  { label: 'Issues', count: '14' },
+  { label: 'Sessions', count: '27' },
+  { label: 'Settings', count: '' },
+];
 ---
-
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     <meta name="description" content={description} />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="canonical" href={new URL('/', Astro.site)} />
     <meta property="og:type" content="website" />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={new URL('/', Astro.site)} />
-    <meta name="theme-color" content="#0c1118" />
+    <meta property="og:image" content={new URL('/icon-512.png', Astro.site)} />
+    <meta name="theme-color" content="#cfc9bb" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0e1a12" media="(prefers-color-scheme: dark)" />
     <script is:inline>
-      // Shares the docs' theme choice. Dark unless the visitor picked light.
+      // Shares the docs' theme choice: the stored pick, else the system setting.
       try {
-        if (localStorage.getItem('starlight-theme') === 'light') {
-          document.documentElement.dataset.theme = 'light';
-        }
+        const saved = localStorage.getItem('starlight-theme');
+        const dark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
       } catch {}
     </script>
   </head>
@@ -79,24 +95,25 @@ const steps = [
     <header class="nav">
       <div class="wrap nav-inner">
         <a class="brand" href="/" aria-label="QueryTap home">
-          <Logo size={26} />
+          <Logo size={28} />
           <span>QueryTap</span>
         </a>
+        <span class="tagline">SQL probe for Postgres and MySQL</span>
         <nav aria-label="Main">
           <a href="/docs/">Docs</a>
           <a href={repo}>GitHub</a>
-          <button class="theme" type="button" aria-label="Switch to light theme" data-theme-toggle>
-            <svg class="sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>
-            <svg class="moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path></svg>
+          <button class="theme" type="button" aria-label="Switch to dark theme" data-theme-toggle>
+            <span aria-hidden="true">Light</span>
+            <span class="switch" aria-hidden="true"><span></span></span>
+            <span aria-hidden="true">Dark</span>
           </button>
         </nav>
       </div>
     </header>
-
     <main id="main">
       <section class="hero wrap">
         <div class="hero-copy">
-          <p class="status"><span class="dot" aria-hidden="true"></span>Early development. No release yet.</p>
+          <p class="status"><span class="led" aria-hidden="true"></span>Early development. No release yet.</p>
           <h1>See every query your app sends.</h1>
           <p class="lede">
             QueryTap is a free, open source desktop app that sits between your app and Postgres or
@@ -107,60 +124,74 @@ const steps = [
             <a class="btn primary" href="/docs/">Read the docs</a>
             <a class="btn" href={repo}>Follow on GitHub</a>
           </div>
-          <p class="meta">Postgres · MySQL · MariaDB &nbsp;/&nbsp; Windows · macOS · Linux &nbsp;/&nbsp; MIT or Apache-2.0</p>
+          <p class="meta">Postgres · MySQL · MariaDB / Windows · macOS · Linux / MIT or Apache-2.0</p>
         </div>
-
-        <figure class="log" aria-label="Example of the QueryTap query log">
-          <div class="log-bar">
-            <span class="log-title">Query log</span>
-            <span class="log-pill">orders-db · :6543 → db.internal:5432</span>
+        <figure class="scope" aria-label="Example of the QueryTap query log">
+          <div class="app">
+            <div class="app-bar" aria-hidden="true"><span></span><span></span><span></span><b>QueryTap</b></div>
+            <div class="app-body">
+              <div class="app-side" aria-hidden="true">
+                <div class="app-brand"><Logo size={16} ring="var(--qt-phosphor)" trace="var(--qt-screen-amber)" />QueryTap</div>
+                {appNav.map((n) => (<div class={n.on ? 'app-nav on' : 'app-nav'}><span>{n.label}</span><span>{n.count}</span></div>))}
+              </div>
+              <div class="app-main">
+                <div class="app-head">
+                  <span class="app-title">Query log</span>
+                  <span class="app-sub">orders-db · :6543 → db.internal:5432</span>
+                  <span class="app-live"><span class="dot" aria-hidden="true"></span>Capturing</span>
+                </div>
+                <table>
+                  <thead>
+                    <tr><th scope="col">Time</th><th scope="col" class="ms">ms</th><th scope="col">Statement</th><th scope="col">Flag</th></tr>
+                  </thead>
+                  <tbody>
+                    {
+                      logRows.map((r) => (
+                        <tr class={r.flag ? 'flagged' : ''}>
+                          <td class="t">{r.t}</td>
+                          <td class={r.flag === 'Slow' ? 'ms slow' : 'ms'}>{r.ms}</td>
+                          <td class="sql"><code>{r.sql}</code></td>
+                          <td class="f">{r.flag && <span class="flag">{r.flag}</span>}</td>
+                        </tr>
+                      ))
+                    }
+                  </tbody>
+                </table>
+                <figcaption>Illustration of the planned interface.</figcaption>
+              </div>
+            </div>
           </div>
-          <table>
-            <thead>
-              <tr><th scope="col">Time</th><th scope="col">ms</th><th scope="col">Statement</th><th scope="col"><span class="sr">Flag</span></th></tr>
-            </thead>
-            <tbody>
-              {
-                logRows.map((r) => (
-                  <tr class={r.flag ? 'flagged' : ''}>
-                    <td class="t">{r.t}</td>
-                    <td class="ms">{r.ms}</td>
-                    <td class="sql"><code>{r.sql}</code></td>
-                    <td class="f">{r.flag && <span class="flag">{r.flag}</span>}</td>
-                  </tr>
-                ))
-              }
-            </tbody>
-          </table>
-          <figcaption>Illustration of the planned interface.</figcaption>
         </figure>
       </section>
-
       <section class="wrap section" aria-labelledby="how">
-        <h2 id="how">How it works</h2>
-        <ol class="steps">
-          {
-            steps.map((s) => (
-              <li>
-                <span class="step-n" aria-hidden="true">{s.n}</span>
-                <h3>{s.title}</h3>
-                <p>{s.body}</p>
-              </li>
-            ))
-          }
-        </ol>
-        <pre class="conn" aria-label="Connection string example"><code><span class="c"># before</span>
+        <h2 id="how" class="rule-head">How it works</h2>
+        <div class="steps-row">
+          <ol class="steps">
+            {
+              steps.map((s) => (
+                <li>
+                  <div class="step-bar" aria-hidden="true"><span>CH{s.n}</span><span>Step {s.n} of 3</span></div>
+                  <div class="step-body">
+                    <h3>{s.title}</h3>
+                    <p>{s.body}</p>
+                  </div>
+                </li>
+              ))
+            }
+          </ol>
+          <pre class="conn" aria-label="Connection string example"><code><span class="c"># before</span>
 postgres://app@db.internal:5432/orders
 <span class="c"># after</span>
 postgres://app@localhost:6543/orders</code></pre>
+        </div>
       </section>
-
       <section class="wrap section" aria-labelledby="features">
-        <h2 id="features">What it does</h2>
+        <h2 id="features" class="rule-head">What it does</h2>
         <div class="grid">
           {
-            features.map((f) => (
-              <article class="card">
+            features.map((f, i) => (
+              <article class="cell">
+                <span class="code" aria-hidden="true">F{String(i + 1).padStart(2, '0')}</span>
                 <h3>{f.title}</h3>
                 <p>{f.body}</p>
               </article>
@@ -168,10 +199,9 @@ postgres://app@localhost:6543/orders</code></pre>
           }
         </div>
       </section>
-
-      <section class="wrap section split" aria-labelledby="local">
+      <section class="wrap section split">
         <div>
-          <h2 id="local">Your data stays on your computer</h2>
+          <h2 id="local" class="rule-head">Your data stays on your computer</h2>
           <p>
             Captures live in a local store with retention limits you set. Literals can be masked
             before they are saved. Nothing leaves your machine unless you turn on AI explain for a
@@ -179,21 +209,20 @@ postgres://app@localhost:6543/orders</code></pre>
           </p>
         </div>
         <div>
-          <h2>Built in the open</h2>
+          <h2 id="open" class="rule-head">Built in the open</h2>
           <p>
             QueryTap is written in Rust with Tauri and is free to use, with no paid tier. The
             project is in early development: the design is settled and the code is starting now.
             Watch the repository to follow along, or read the contributing guide to help.
           </p>
-          <p><a href="/docs/contributing/">How to contribute</a></p>
+          <p><a class="caps-link" href="/docs/contributing/">How to contribute</a></p>
         </div>
       </section>
     </main>
-
     <footer class="foot">
       <div class="wrap foot-inner">
         <div class="brand small">
-          <Logo size={20} />
+          <Logo size={20} ring="var(--qt-foot-text)" trace="var(--qt-foot-link)" />
           <span>QueryTap</span>
         </div>
         <nav aria-label="Footer">
@@ -209,18 +238,18 @@ postgres://app@localhost:6543/orders</code></pre>
         <p class="copy">© {new Date().getFullYear()} QueryTap contributors. Licensed MIT or Apache-2.0.</p>
       </div>
     </footer>
-
     <script is:inline>
       (() => {
         const btn = document.querySelector('[data-theme-toggle]');
         const root = document.documentElement;
         const sync = () => {
-          const light = root.dataset.theme === 'light';
-          btn.setAttribute('aria-label', light ? 'Switch to dark theme' : 'Switch to light theme');
+          const dark = root.dataset.theme === 'dark';
+          btn.setAttribute('aria-label', dark ? 'Switch to light theme' : 'Switch to dark theme');
+          btn.setAttribute('aria-pressed', String(dark));
         };
         sync();
         btn.addEventListener('click', () => {
-          const next = root.dataset.theme === 'light' ? 'dark' : 'light';
+          const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
           root.dataset.theme = next;
           try { localStorage.setItem('starlight-theme', next); } catch {}
           sync();
@@ -229,7 +258,6 @@ postgres://app@localhost:6543/orders</code></pre>
     </script>
   </body>
 </html>
-
 <style is:global>
   *,
   *::before,
@@ -241,95 +269,111 @@ postgres://app@localhost:6543/orders</code></pre>
     color: var(--qt-text);
     font-family: var(--qt-font);
     font-size: 16px;
-    line-height: 1.625;
+    line-height: 1.6;
     -webkit-font-smoothing: antialiased;
   }
-  a { color: var(--qt-blue); }
+  a { color: var(--qt-link); text-underline-offset: 0.2em; }
   a:hover { text-decoration-thickness: 2px; }
-  :focus-visible { outline: 2px solid var(--qt-blue); outline-offset: 2px; border-radius: 4px; }
-  h1, h2, h3 { margin: 0; line-height: 1.2; letter-spacing: -0.02em; }
-  .wrap { width: 100%; max-width: 1160px; margin: 0 auto; padding: 0 24px; }
+  :focus-visible { outline: 2px solid var(--qt-link); outline-offset: 2px; }
+  h1, h2, h3 { margin: 0; font-family: var(--qt-font-display); font-weight: 700; line-height: 1.1; }
+  code, pre { font-family: var(--qt-font-mono); }
+  .wrap { width: 100%; max-width: 1200px; margin: 0 auto; padding: 0 24px; }
   .skip { position: absolute; left: -9999px; }
   .skip:focus { left: 16px; top: 16px; background: var(--qt-surface); padding: 8px 12px; z-index: 10; }
-  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 
-  .nav { border-bottom: 1px solid var(--qt-border); }
-  .nav-inner { display: flex; align-items: center; justify-content: space-between; height: 64px; }
-  .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--qt-text); text-decoration: none; font-weight: 700; font-size: 18px; letter-spacing: -0.02em; }
-  .brand .qt-logo { color: var(--qt-blue); }
-  .brand.small { font-size: 15px; }
-  .nav nav { display: flex; align-items: center; gap: 8px; }
-  .nav nav a { color: var(--qt-text-muted); text-decoration: none; font-weight: 500; padding: 10px 12px; border-radius: 6px; }
-  .nav nav a:hover { color: var(--qt-text); background: var(--qt-surface); }
-  .theme { display: inline-grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 6px; background: transparent; color: var(--qt-text-muted); cursor: pointer; }
-  .theme:hover { color: var(--qt-text); background: var(--qt-surface); }
-  .theme .moon { display: none; }
-  [data-theme='light'] .theme .sun { display: none; }
-  [data-theme='light'] .theme .moon { display: block; }
+  /* Header */
+  .nav { border-bottom: 2px solid var(--qt-rule); }
+  .nav-inner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-height: 64px; padding-top: 8px; padding-bottom: 8px; }
+  .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--qt-text); text-decoration: none; font-family: var(--qt-font-display); font-weight: 700; font-size: 17px; letter-spacing: 0.16em; text-transform: uppercase; }
+  .brand.small { font-size: 14px; color: var(--qt-foot-text); }
+  .tagline { font-family: var(--qt-font-mono); font-size: 11px; text-transform: uppercase; color: var(--qt-text-muted); }
+  .nav nav { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+  .nav nav a, .theme { font-family: var(--qt-font-display); font-weight: 600; font-size: 14px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--qt-text); text-decoration: none; padding: 10px 12px; }
+  .nav nav a:hover { background: var(--qt-surface); }
+  .theme { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; border: 0; background: transparent; cursor: pointer; }
+  .switch { display: inline-flex; width: 30px; height: 16px; border: 2px solid var(--qt-text); }
+  .switch span { width: 12px; height: 12px; background: var(--qt-text); }
+  [data-theme='dark'] .switch { justify-content: flex-end; }
 
-  .hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 48px; align-items: center; padding-top: 80px; padding-bottom: 72px; }
-  .status { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 20px; padding: 4px 12px; border: 1px solid var(--qt-border); border-radius: 999px; font-size: 13px; color: var(--qt-text-muted); }
-  .status .dot { width: 8px; height: 8px; border-radius: 4px; background: var(--qt-blue); }
-  .hero h1 { font-size: clamp(36px, 5vw, 52px); line-height: 1.08; font-weight: 700; }
-  .lede { margin: 20px 0 0; font-size: 18px; color: var(--qt-text-muted); max-width: 34em; }
-  .ctas { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 32px; }
-  .btn { display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border-radius: 8px; border: 1px solid var(--qt-border); background: var(--qt-surface); color: var(--qt-text); font-weight: 600; text-decoration: none; }
-  .btn:hover { border-color: var(--qt-text-muted); }
-  .btn.primary { background: var(--qt-button); border-color: var(--qt-button); color: #fff; }
-  .btn.primary:hover { background: var(--qt-button-hover); border-color: var(--qt-button-hover); }
-  .meta { margin: 24px 0 0; font-size: 13px; color: var(--qt-text-muted); font-family: var(--qt-font-mono); }
+  /* Hero */
+  .hero { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 40px; padding-top: 56px; padding-bottom: 56px; align-items: start; }
+  .hero-copy { display: flex; flex-direction: column; gap: 20px; }
+  .status { margin: 0; display: flex; align-items: center; gap: 8px; font-family: var(--qt-font-mono); font-size: 12px; text-transform: uppercase; }
+  .led { width: 10px; height: 10px; background: var(--qt-amber); border: 2px solid var(--qt-ink); }
+  h1 { font-size: clamp(40px, 6vw, 62px); line-height: 1; letter-spacing: -0.01em; }
+  .lede { margin: 0; font-size: 17px; color: var(--qt-text-muted); }
+  .ctas { display: flex; flex-wrap: wrap; gap: 10px; }
+  .btn { display: inline-flex; align-items: center; min-height: 46px; padding: 0 20px; border: 2px solid var(--qt-text); color: var(--qt-text); text-decoration: none; font-family: var(--qt-font-display); font-weight: 600; font-size: 14px; letter-spacing: 0.12em; text-transform: uppercase; }
+  .btn.primary { background: var(--qt-btn-bg); border-color: var(--qt-btn-bg); color: var(--qt-btn-text); }
+  .btn:hover { text-decoration: underline; }
+  .meta { margin: 0; font-family: var(--qt-font-mono); font-size: 11px; color: var(--qt-text-muted); }
 
-  .log { margin: 0; background: var(--qt-surface); border: 1px solid var(--qt-border); border-radius: 12px; overflow: hidden; font-size: 13px; }
-  .log-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 16px; border-bottom: 1px solid var(--qt-border); }
-  .log-title { font-weight: 600; }
-  .log-pill { font-family: var(--qt-font-mono); font-size: 12px; color: var(--qt-text-muted); }
-  .log table { width: 100%; border-collapse: collapse; }
-  .log th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--qt-text-muted); font-weight: 600; padding: 8px 12px; border-bottom: 1px solid var(--qt-border); }
-  .log td { padding: 9px 12px; border-bottom: 1px solid var(--qt-border); vertical-align: top; }
-  .log tr:last-child td { border-bottom: 0; }
-  .log .t, .log .ms { font-family: var(--qt-font-mono); font-size: 12px; color: var(--qt-text-muted); white-space: nowrap; }
-  .log .ms { text-align: right; }
-  .log .sql code { font-family: var(--qt-font-mono); font-size: 12px; word-break: break-word; }
-  .log tr.flagged .ms { color: var(--qt-amber); }
-  .flag { display: inline-block; white-space: nowrap; font-size: 11px; font-weight: 600; line-height: 18px; padding: 0 8px; border-radius: 10px; background: var(--qt-amber-soft); color: var(--qt-amber); }
-  .log figcaption { padding: 8px 16px; font-size: 12px; color: var(--qt-text-muted); border-top: 1px solid var(--qt-border); }
+  /* The scope screen: the app window, same colours in both themes. */
+  .scope { margin: 0; background: var(--qt-ink); padding: 12px; border: 2px solid var(--qt-rule); }
+  .app { background: var(--qt-screen); color: var(--qt-screen-text); border: 1px solid var(--qt-screen-rule); font-family: var(--qt-font-display); font-size: 13px; line-height: 1.4; }
+  .app-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--qt-screen-rule); background: var(--qt-screen-side); }
+  .app-bar span { width: 10px; height: 10px; border-radius: 5px; background: var(--qt-screen-rule); }
+  .app-bar b { margin-left: 8px; font-weight: 500; color: var(--qt-screen-muted); }
+  .app-body { display: grid; grid-template-columns: 150px minmax(0, 1fr); }
+  .app-side { background: var(--qt-screen-side); border-right: 1px solid var(--qt-screen-rule); padding: 10px 8px; display: flex; flex-direction: column; gap: 2px; }
+  .app-brand { display: flex; align-items: center; gap: 6px; padding: 2px 10px 10px; font-weight: 700; }
+  .app-nav { display: flex; justify-content: space-between; padding: 6px 10px; color: var(--qt-screen-muted); }
+  .app-nav.on { background: #1a3121; color: var(--qt-screen-text); }
+  .app-main { min-width: 0; display: flex; flex-direction: column; }
+  .app-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 10px 12px; border-bottom: 1px solid var(--qt-screen-rule); }
+  .app-title { font-weight: 700; }
+  .app-sub, .app-live { color: var(--qt-screen-muted); font-size: 11px; }
+  .app-live { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+  .app-live .dot { width: 7px; height: 7px; border-radius: 4px; background: var(--qt-phosphor); }
+  .app table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  .app th { text-align: left; font-weight: 500; font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--qt-screen-muted); padding: 7px 12px; border-bottom: 1px solid var(--qt-screen-rule); }
+  .app th:nth-child(1) { width: 104px; } .app th:nth-child(2) { width: 52px; } .app th:nth-child(4) { width: 88px; }
+  .app td { padding: 7px 12px; border-bottom: 1px solid var(--qt-screen-rule); font-family: var(--qt-font-mono); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .app .t { color: var(--qt-screen-muted); }
+  .app .ms { text-align: right; }
+  .app .slow { color: var(--qt-screen-amber); font-weight: 600; }
+  .app tr.flagged { background: var(--qt-screen-row); }
+  .app .flag { display: inline-block; padding: 1px 7px; background: var(--qt-screen-amber-bg); color: var(--qt-screen-amber); font-size: 10px; font-weight: 600; }
+  .app figcaption { padding: 10px 12px; font-size: 11px; color: var(--qt-screen-muted); }
 
-  .section { padding-top: 56px; padding-bottom: 56px; border-top: 1px solid var(--qt-border); }
-  .section h2 { font-size: 28px; font-weight: 700; margin-bottom: 28px; }
-  .steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
-  .steps h3 { font-size: 18px; font-weight: 600; margin-top: 12px; }
-  .steps p { margin: 6px 0 0; color: var(--qt-text-muted); }
-  .step-n { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: var(--qt-blue-soft); color: var(--qt-blue); font-weight: 700; font-family: var(--qt-font-mono); }
-  .conn { margin: 32px 0 0; padding: 16px 20px; background: var(--qt-surface); border: 1px solid var(--qt-border); border-radius: var(--qt-radius); font-family: var(--qt-font-mono); font-size: 14px; line-height: 1.6; overflow-x: auto; }
-  .conn .c { color: var(--qt-text-muted); }
+  /* Sections */
+  .section { padding-bottom: 56px; display: flex; flex-direction: column; gap: 20px; }
+  .rule-head { font-size: 14px; letter-spacing: 0.16em; text-transform: uppercase; padding-bottom: 8px; border-bottom: 2px solid var(--qt-rule); }
+  .steps-row { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 1.3fr); gap: 16px; }
+  .steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .steps li { border: 2px solid var(--qt-rule); }
+  .step-bar { display: flex; justify-content: space-between; background: var(--qt-btn-bg); color: var(--qt-btn-text); padding: 6px 12px; font-family: var(--qt-font-display); font-weight: 600; font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; }
+  .step-body { padding: 14px; display: flex; flex-direction: column; gap: 6px; }
+  .step-body h3 { font-size: 21px; }
+  .step-body p, .cell p, .split p { margin: 0; color: var(--qt-text-muted); }
+  .conn { margin: 0; background: var(--qt-screen); color: var(--qt-phosphor); border: 2px solid var(--qt-rule); padding: 16px; font-size: 13px; line-height: 1.7; overflow-x: auto; }
+  .conn .c { color: var(--qt-screen-amber); }
+  .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--qt-rule); border-left: 1px solid var(--qt-rule); }
+  .cell { padding: 20px; border-right: 1px solid var(--qt-rule); border-bottom: 1px solid var(--qt-rule); display: flex; flex-direction: column; gap: 8px; }
+  .cell .code { font-family: var(--qt-font-mono); font-size: 11px; color: var(--qt-text-muted); }
+  .cell h3 { font-size: 20px; }
+  .split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px; }
+  .split > div { display: flex; flex-direction: column; gap: 12px; }
+  .caps-link { font-family: var(--qt-font-display); font-weight: 600; font-size: 14px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--qt-text); }
 
-  .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
-  .card { background: var(--qt-surface); border: 1px solid var(--qt-border); border-radius: var(--qt-radius); padding: 22px; }
-  .card h3 { font-size: 17px; font-weight: 600; }
-  .card p { margin: 8px 0 0; color: var(--qt-text-muted); font-size: 15px; line-height: 1.6; }
+  /* Footer */
+  .foot { background: var(--qt-foot-bg); color: var(--qt-foot-text); border-top: 2px solid var(--qt-rule); }
+  .foot-inner { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; padding-top: 28px; padding-bottom: 28px; font-family: var(--qt-font-mono); font-size: 12px; line-height: 1.8; text-transform: uppercase; }
+  .foot nav, .foot address { display: flex; flex-direction: column; font-style: normal; }
+  .foot nav a { color: var(--qt-foot-text); text-decoration: none; }
+  .foot nav a:hover { text-decoration: underline; }
+  .foot address a { color: var(--qt-foot-link); text-transform: none; }
+  .copy { grid-column: 1 / -1; margin: 0; padding-top: 12px; border-top: 1px solid #3d3a33; color: var(--qt-foot-muted); }
 
-  .split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px; }
-  .split h2 { margin-bottom: 14px; font-size: 24px; }
-  .split p { margin: 0 0 12px; color: var(--qt-text-muted); }
-
-  .foot { border-top: 1px solid var(--qt-border); padding: 40px 0; font-size: 14px; color: var(--qt-text-muted); }
-  .foot-inner { display: grid; grid-template-columns: auto 1fr; gap: 20px 40px; align-items: start; }
-  .foot nav { display: flex; flex-wrap: wrap; gap: 20px; justify-content: flex-end; }
-  .foot nav a { color: var(--qt-text-muted); }
-  .foot nav a:hover { color: var(--qt-text); }
-  .foot address { grid-column: 1 / -1; font-style: normal; display: flex; flex-wrap: wrap; gap: 8px 28px; }
-  .foot .copy { grid-column: 1 / -1; margin: 0; font-size: 13px; }
-
-  @media (max-width: 900px) {
-    .hero { grid-template-columns: 1fr; padding-top: 48px; }
+  @media (max-width: 960px) {
+    .hero, .steps-row, .split { grid-template-columns: minmax(0, 1fr); }
     .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   @media (max-width: 640px) {
-    .grid, .steps, .split { grid-template-columns: 1fr; }
-    .log .t { display: none; }
-    .log th:first-child { display: none; }
-    .foot-inner { grid-template-columns: 1fr; }
-    .foot nav { justify-content: flex-start; }
-    .nav nav a { padding: 10px 8px; }
+    .steps, .grid, .foot-inner { grid-template-columns: minmax(0, 1fr); }
+    .tagline { display: none; }
+    .app-body { grid-template-columns: minmax(0, 1fr); }
+    .app-side { display: none; }
+    .app th:nth-child(1), .app td.t { display: none; }
   }
 </style>
