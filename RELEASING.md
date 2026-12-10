@@ -17,7 +17,7 @@ Linux builds run on Ubuntu 22.04 so the AppImage and `.deb` work on older glibc 
 
 1. Open a release PR that:
    - updates the version in `src-tauri/tauri.conf.json` (and `src-tauri/Cargo.toml` if you keep them in step)
-   - renames the `## [Unreleased]` section of `CHANGELOG.md` to `## [0.1.0] - YYYY-MM-DD`, adds a new empty `## [Unreleased]` above it, and checks each entry has a docs link
+   - renames the `## [Unreleased]` section of `CHANGELOG.md` to `## [0.1.0] - YYYY-MM-DD` and checks each entry has a docs link
    - updates the version links at the bottom of `CHANGELOG.md`
 
    Merge it to `main`.

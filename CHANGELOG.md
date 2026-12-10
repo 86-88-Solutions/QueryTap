@@ -15,15 +15,23 @@ and link to the docs page for the feature. Link the pull request at the end.
 
   - Group similar queries in the query log so you can spot costly patterns. See [Query groups](https://querytap.app/docs/query-groups/). (#123)
 
+If there is no "Unreleased" section, add one above the latest release.
 At release time, rename "Unreleased" to the version and date, for example
-"## [0.1.0] - 2027-01-15", and start a new empty "Unreleased" section above it.
+"## [0.2.0] - 2027-01-15". Don't leave an empty "Unreleased" section behind.
 The release workflow uses that section as the GitHub release notes.
 -->
 
-## [Unreleased]
+## [0.1.0] - 2026-12-10
+
+The first release: a PostgreSQL proxy with a query log and detection rules, for Windows, macOS and Linux. Installers are not code signed yet. See [Getting started](https://querytap.app/docs/getting-started/) for the first-launch steps.
 
 ### Added
 
 - Project website and documentation at [querytap.app](https://querytap.app/docs/).
+- PostgreSQL proxy: point your app at a local port and QueryTap forwards every message to your server unchanged while it records the queries. Works with the simple and extended protocols, including psql, node-postgres, psycopg and pgJDBC. See [Listeners](https://querytap.app/docs/listeners/). (#25)
+- Set up, start and stop listeners in the app, and from the system tray or menu bar. QueryTap keeps running when you close the window. See [Listeners](https://querytap.app/docs/listeners/). (#26)
+- Query log with live updates, search, filters, and a detail panel with formatted SQL, parameters and errors. See [Query log](https://querytap.app/docs/query-log/). (#28)
+- Detection rules for slow queries, N+1 patterns and `SELECT *` without `LIMIT`, with an Issues screen that groups them by query shape. See [Detection rules](https://querytap.app/docs/detection-rules/). (#28)
+- Local capture storage with a retention period and size cap. See [Settings](https://querytap.app/docs/settings/). (#26)
 
-[Unreleased]: https://github.com/86-88-Solutions/QueryTap/commits/main
+[0.1.0]: https://github.com/86-88-Solutions/QueryTap/releases/tag/v0.1.0
