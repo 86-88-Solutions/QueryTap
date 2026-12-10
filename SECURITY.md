@@ -4,7 +4,7 @@ QueryTap handles database traffic, credentials and captured query data, so we ta
 
 ## Supported versions
 
-QueryTap is in early development and has no releases yet. Once releases start, we will fix security issues in the latest release only.
+We fix security issues in the latest release only. The latest release is listed on the [releases page](https://github.com/86-88-Solutions/QueryTap/releases/latest).
 
 | Version         | Supported |
 | --------------- | --------- |
@@ -43,6 +43,6 @@ Examples of issues we want to hear about:
 
 - Ways to read or change captured queries, results or stored credentials without access
 - Proxy behaviour that weakens or bypasses TLS between the app and the database
-- Data leaving the machine when it should not, including in AI explain requests
+- Data leaving the machine when it should not
 - Masking rules that fail to hide values they should hide
 - Remote code execution, privilege escalation or injection in the app or its update process
