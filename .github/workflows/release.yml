@@ -32,7 +32,7 @@ jobs:
     outputs:
       release_id: ${{ steps.release.outputs.result }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Check the Tauri app exists and matches the tag
         shell: bash
@@ -76,7 +76,7 @@ jobs:
 
       - name: Create draft release
         id: release
-        uses: actions/github-script@v8
+        uses: actions/github-script@v9
         with:
           result-encoding: string
           script: |
@@ -118,7 +118,7 @@ jobs:
             target: x86_64-pc-windows-msvc
     runs-on: ${{ matrix.platform }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
@@ -135,7 +135,7 @@ jobs:
           workspaces: "${{ env.APP_PATH }} -> target"
           key: ${{ matrix.target }}
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: lts/*
 
