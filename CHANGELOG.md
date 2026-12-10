@@ -22,6 +22,10 @@ The release workflow uses that section as the GitHub release notes.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-10
+
+The first release: a PostgreSQL proxy with a query log and detection rules, for Windows, macOS and Linux. Installers are not code signed yet. See [Getting started](https://querytap.app/docs/getting-started/) for the first-launch steps.
+
 ### Added
 
 - Project website and documentation at [querytap.app](https://querytap.app/docs/).
@@ -31,4 +35,5 @@ The release workflow uses that section as the GitHub release notes.
 - Detection rules for slow queries, N+1 patterns and `SELECT *` without `LIMIT`, with an Issues screen that groups them by query shape. See [Detection rules](https://querytap.app/docs/detection-rules/). (#28)
 - Local capture storage with a retention period and size cap. See [Settings](https://querytap.app/docs/settings/). (#26)
 
-[Unreleased]: https://github.com/86-88-Solutions/QueryTap/commits/main
+[Unreleased]: https://github.com/86-88-Solutions/QueryTap/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/86-88-Solutions/QueryTap/releases/tag/v0.1.0
