@@ -7,49 +7,39 @@ import '@fontsource/ibm-plex-sans-condensed/700.css';
 import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/600.css';
 import '../styles/tokens.css';
+import { Image } from 'astro:assets';
 import Logo from '../components/Logo.astro';
+import queryLog from '../assets/screenshots/query-log/query-log.png';
+import issues from '../assets/landing/issues.png';
+import listeners from '../assets/landing/listeners.png';
 
 const repo = 'https://github.com/86-88-Solutions/QueryTap';
 const title = 'QueryTap: see every query your app sends';
 const description =
-  'QueryTap is a free, open source desktop app that sits between your app and PostgreSQL. It logs each query and flags slow queries, N+1 patterns and SELECT * without LIMIT. MySQL support is planned.';
-
-const logRows = [
-  { t: '12:04:31.118', ms: '0.4', sql: 'SELECT id, email FROM users WHERE id = $1', flag: null },
-  { t: '12:04:31.121', ms: '0.6', sql: 'SELECT * FROM orders WHERE user_id = $1', flag: 'N+1 ×42' },
-  { t: '12:04:31.179', ms: '812', sql: 'SELECT sku, sum(qty) FROM order_items GROUP BY sku', flag: 'Slow' },
-  { t: '12:04:31.990', ms: '1.2', sql: 'UPDATE carts SET status = $1', flag: 'No WHERE' },
-  { t: '12:04:32.004', ms: '0.3', sql: 'COMMIT', flag: null },
-];
+  'QueryTap is a free, open source desktop app that sits between your app and PostgreSQL. It logs each query and flags slow queries, N+1 patterns and SELECT * without LIMIT.';
 
 const features = [
   {
-    version: '0.1.0',
     title: 'Transparent proxy',
-    body: 'Add a listener, point your app at a local port, and QueryTap forwards traffic to the real database. No code changes and no drivers to swap.',
+    body: 'Add a listener, point your app at a local port, and QueryTap forwards every message to PostgreSQL unchanged. No code changes and no drivers to swap.',
   },
   {
-    version: '0.1.0',
     title: 'Query log',
     body: 'Every query with its parameters, timing, row count and errors, live as your app runs. Search and filter by listener, connection, status and duration.',
   },
   {
-    version: '0.1.0',
     title: 'Detection rules',
-    body: 'Flags slow queries, N+1 patterns and SELECT * without LIMIT, grouped by query shape. Thresholds are yours to tune. More rules are planned.',
+    body: 'Flags slow queries, N+1 patterns and SELECT * without LIMIT as they happen. Turn each rule on or off and set its thresholds.',
   },
   {
-    version: 'Planned',
-    title: 'TLS that keeps working',
-    body: 'Connects to upstream over TLS and can serve TLS to your app with certificates from a local CA that never leaves your computer.',
+    title: 'Issues by query shape',
+    body: 'Flagged queries are grouped by rule and query shape, with a count and the latest example, so a loop of 500 queries is one line.',
   },
   {
-    version: 'Planned',
-    title: 'Optional AI explain',
-    body: 'Off by default and opt in per listener. Sends only the masked query, the plan and the table schema to the provider you pick. Never result rows.',
+    title: 'Stays on your computer',
+    body: 'Captures live in a local database with a retention period and size cap you set. QueryTap never stores passwords or sign-in messages.',
   },
   {
-    version: '0.1.0',
     title: 'Lives in your tray',
     body: 'Runs in the background from the system tray or menu bar on Windows, macOS and Linux. Close the window and your listeners keep running.',
   },
@@ -59,14 +49,6 @@ const steps = [
   { n: '1', title: 'Add a listener', body: 'Pick a local port and your PostgreSQL host.' },
   { n: '2', title: 'Point your app at it', body: 'Change the host and port in your connection string. Nothing else.' },
   { n: '3', title: 'Watch the log', body: 'Queries stream in. Problems get flagged as they happen.' },
-];
-const appNav = [
-  { label: 'Listeners', count: '2/3' },
-  { label: 'Query log', count: '412/s', on: true },
-  { label: 'Query groups', count: '186' },
-  { label: 'Issues', count: '14' },
-  { label: 'Sessions', count: '27' },
-  { label: 'Settings', count: '' },
 ];
 ---
 <!doctype html>
@@ -104,7 +86,7 @@ const appNav = [
           <Logo size={28} />
           <span>QueryTap</span>
         </a>
-        <span class="tagline">SQL probe for Postgres and MySQL</span>
+        <span class="tagline">SQL probe for PostgreSQL</span>
         <nav aria-label="Main">
           <a href="/docs/">Docs</a>
           <a href={repo}>GitHub</a>
@@ -119,54 +101,21 @@ const appNav = [
     <main id="main">
       <section class="hero wrap">
         <div class="hero-copy">
-          <p class="status"><span class="led" aria-hidden="true"></span>0.1.0 out now. PostgreSQL first, MySQL planned.</p>
+          <p class="status"><span class="led" aria-hidden="true"></span>Version 0.1.0 is out</p>
           <h1>See every query your app sends.</h1>
           <p class="lede">
-            QueryTap is a free, open source desktop app that sits between your app and PostgreSQL,
-            with MySQL to follow. It logs each query and response, and flags slow queries, N+1
-            patterns and risky SQL while you work.
+            QueryTap is a free, open source desktop app that sits between your app and PostgreSQL.
+            It logs every query your app runs, and flags slow queries, N+1 patterns and
+            SELECT * without LIMIT while you work.
           </p>
           <div class="ctas">
             <a class="btn primary" href={`${repo}/releases/latest`}>Download 0.1.0</a>
             <a class="btn" href="/docs/">Read the docs</a>
           </div>
-          <p class="meta">PostgreSQL (MySQL and MariaDB planned) / Windows · macOS · Linux / MIT or Apache-2.0</p>
+          <p class="meta">PostgreSQL / Windows · macOS · Linux / MIT or Apache-2.0</p>
         </div>
-        <figure class="scope" aria-label="Example of the QueryTap query log">
-          <div class="app">
-            <div class="app-bar" aria-hidden="true"><span></span><span></span><span></span><b>QueryTap</b></div>
-            <div class="app-body">
-              <div class="app-side" aria-hidden="true">
-                <div class="app-brand"><Logo size={16} ring="var(--qt-phosphor)" trace="var(--qt-screen-amber)" />QueryTap</div>
-                {appNav.map((n) => (<div class={n.on ? 'app-nav on' : 'app-nav'}><span>{n.label}</span><span>{n.count}</span></div>))}
-              </div>
-              <div class="app-main">
-                <div class="app-head">
-                  <span class="app-title">Query log</span>
-                  <span class="app-sub">orders-db · :6543 → db.internal:5432</span>
-                  <span class="app-live"><span class="dot" aria-hidden="true"></span>Capturing</span>
-                </div>
-                <table>
-                  <thead>
-                    <tr><th scope="col">Time</th><th scope="col" class="ms">ms</th><th scope="col">Statement</th><th scope="col">Flag</th></tr>
-                  </thead>
-                  <tbody>
-                    {
-                      logRows.map((r) => (
-                        <tr class={r.flag ? 'flagged' : ''}>
-                          <td class="t">{r.t}</td>
-                          <td class={r.flag === 'Slow' ? 'ms slow' : 'ms'}>{r.ms}</td>
-                          <td class="sql"><code>{r.sql}</code></td>
-                          <td class="f">{r.flag && <span class="flag">{r.flag}</span>}</td>
-                        </tr>
-                      ))
-                    }
-                  </tbody>
-                </table>
-                <figcaption>Illustration of the interface. See the docs for screenshots of 0.1.0.</figcaption>
-              </div>
-            </div>
-          </div>
+        <figure class="scope">
+          <Image src={queryLog} alt="The QueryTap query log with a slow query selected and its details beside the list" widths={[640, 1280, 2000]} sizes="(max-width: 900px) 100vw, 700px" loading="eager" />
         </figure>
       </section>
       <section class="wrap section" aria-labelledby="how">
@@ -198,7 +147,6 @@ postgres://app@localhost:6543/orders</code></pre>
             features.map((f, i) => (
               <article class="cell">
                 <span class="code" aria-hidden="true">F{String(i + 1).padStart(2, '0')}</span>
-                <span class={f.version === 'Planned' ? 'ver planned' : 'ver'}>{f.version === 'Planned' ? 'Planned' : `Since ${f.version}`}</span>
                 <h3>{f.title}</h3>
                 <p>{f.body}</p>
               </article>
@@ -206,13 +154,26 @@ postgres://app@localhost:6543/orders</code></pre>
           }
         </div>
       </section>
+      <section class="wrap section" aria-labelledby="screens">
+        <h2 id="screens" class="rule-head">In the app</h2>
+        <div class="shots">
+          <figure class="scope">
+            <Image src={issues} alt="The Issues screen grouping slow query, N+1 and SELECT * flags by query shape" widths={[640, 1280]} sizes="(max-width: 900px) 100vw, 560px" />
+            <figcaption>Issues, grouped by rule and query shape.</figcaption>
+          </figure>
+          <figure class="scope">
+            <Image src={listeners} alt="The Listeners screen with two running listeners" widths={[640, 1280]} sizes="(max-width: 900px) 100vw, 560px" />
+            <figcaption>Listeners, each a local port in front of one database.</figcaption>
+          </figure>
+        </div>
+      </section>
       <section class="wrap section split">
         <div>
           <h2 id="local" class="rule-head">Your data stays on your computer</h2>
           <p>
-            Captures live in a local database with retention limits you set, and QueryTap never
-            stores passwords. Nothing leaves your machine. When AI explain arrives, it stays off
-            until you turn it on, and you see the exact payload before the first send.
+            Captures live in a local database on your computer, with a retention period and size cap
+            you set. QueryTap never stores passwords or sign-in messages, and it sends nothing to
+            any server.
           </p>
         </div>
         <div>
@@ -305,8 +266,6 @@ postgres://app@localhost:6543/orders</code></pre>
   /* Hero */
   .hero { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 40px; padding-top: 56px; padding-bottom: 56px; align-items: start; }
   .hero-copy { display: flex; flex-direction: column; gap: 20px; }
-  .ver { float: right; font-family: var(--qt-font-mono); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--qt-link); }
-  .ver.planned { color: var(--qt-text-muted); }
   .status { margin: 0; display: flex; align-items: center; gap: 8px; font-family: var(--qt-font-mono); font-size: 12px; text-transform: uppercase; }
   .led { width: 10px; height: 10px; background: var(--qt-amber); border: 2px solid var(--qt-ink); }
   h1 { font-size: clamp(40px, 6vw, 62px); line-height: 1; letter-spacing: -0.01em; }
@@ -317,33 +276,10 @@ postgres://app@localhost:6543/orders</code></pre>
   .btn:hover { text-decoration: underline; }
   .meta { margin: 0; font-family: var(--qt-font-mono); font-size: 11px; color: var(--qt-text-muted); }
 
-  /* The scope screen: the app window, same colours in both themes. */
   .scope { margin: 0; background: var(--qt-ink); padding: 12px; border: 2px solid var(--qt-rule); }
-  .app { background: var(--qt-screen); color: var(--qt-screen-text); border: 1px solid var(--qt-screen-rule); font-family: var(--qt-font-display); font-size: 13px; line-height: 1.4; }
-  .app-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--qt-screen-rule); background: var(--qt-screen-side); }
-  .app-bar span { width: 10px; height: 10px; border-radius: 5px; background: var(--qt-screen-rule); }
-  .app-bar b { margin-left: 8px; font-weight: 500; color: var(--qt-screen-muted); }
-  .app-body { display: grid; grid-template-columns: 150px minmax(0, 1fr); }
-  .app-side { background: var(--qt-screen-side); border-right: 1px solid var(--qt-screen-rule); padding: 10px 8px; display: flex; flex-direction: column; gap: 2px; }
-  .app-brand { display: flex; align-items: center; gap: 6px; padding: 2px 10px 10px; font-weight: 700; }
-  .app-nav { display: flex; justify-content: space-between; padding: 6px 10px; color: var(--qt-screen-muted); }
-  .app-nav.on { background: #1a3121; color: var(--qt-screen-text); }
-  .app-main { min-width: 0; display: flex; flex-direction: column; }
-  .app-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 10px 12px; border-bottom: 1px solid var(--qt-screen-rule); }
-  .app-title { font-weight: 700; }
-  .app-sub, .app-live { color: var(--qt-screen-muted); font-size: 11px; }
-  .app-live { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
-  .app-live .dot { width: 7px; height: 7px; border-radius: 4px; background: var(--qt-phosphor); }
-  .app table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-  .app th { text-align: left; font-weight: 500; font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--qt-screen-muted); padding: 7px 12px; border-bottom: 1px solid var(--qt-screen-rule); }
-  .app th:nth-child(1) { width: 104px; } .app th:nth-child(2) { width: 52px; } .app th:nth-child(4) { width: 88px; }
-  .app td { padding: 7px 12px; border-bottom: 1px solid var(--qt-screen-rule); font-family: var(--qt-font-mono); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .app .t { color: var(--qt-screen-muted); }
-  .app .ms { text-align: right; }
-  .app .slow { color: var(--qt-screen-amber); font-weight: 600; }
-  .app tr.flagged { background: var(--qt-screen-row); }
-  .app .flag { display: inline-block; padding: 1px 7px; background: var(--qt-screen-amber-bg); color: var(--qt-screen-amber); font-size: 10px; font-weight: 600; }
-  .app figcaption { padding: 10px 12px; font-size: 11px; color: var(--qt-screen-muted); }
+  .scope img { display: block; width: 100%; height: auto; }
+  .scope figcaption { padding: 10px 2px 0; font-family: var(--qt-font-mono); font-size: 11px; text-transform: uppercase; color: var(--qt-on-ink); }
+  .shots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
 
   /* Sections */
   .section { padding-bottom: 56px; display: flex; flex-direction: column; gap: 20px; }
@@ -375,14 +311,11 @@ postgres://app@localhost:6543/orders</code></pre>
   .copy { grid-column: 1 / -1; margin: 0; padding-top: 12px; border-top: 1px solid #3d3a33; color: var(--qt-foot-muted); }
 
   @media (max-width: 960px) {
-    .hero, .steps-row, .split { grid-template-columns: minmax(0, 1fr); }
+    .hero, .steps-row, .split, .shots { grid-template-columns: minmax(0, 1fr); }
     .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   @media (max-width: 640px) {
     .steps, .grid, .foot-inner { grid-template-columns: minmax(0, 1fr); }
     .tagline { display: none; }
-    .app-body { grid-template-columns: minmax(0, 1fr); }
-    .app-side { display: none; }
-    .app th:nth-child(1), .app td.t { display: none; }
   }
 </style>

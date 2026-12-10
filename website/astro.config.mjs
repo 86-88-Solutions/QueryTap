@@ -10,7 +10,7 @@ export default defineConfig({
     starlight({
       title: 'QueryTap',
       description:
-        'Open source desktop proxy for Postgres and MySQL that logs every query and flags slow queries, N+1s and risky SQL.',
+        'Open source desktop proxy for PostgreSQL that logs every query and flags slow queries, N+1 patterns and SELECT * without LIMIT.',
       logo: { light: './src/assets/logo-light.svg', dark: './src/assets/logo-dark.svg', alt: 'QueryTap' },
       favicon: '/favicon.svg',
       head: [
@@ -35,18 +35,16 @@ export default defineConfig({
           label: 'Start here',
           items: [
             { label: 'Introduction', slug: 'docs' },
-            { label: 'Getting started', slug: 'docs/getting-started', badge: { text: '0.1.0', variant: 'success' } },
+            { label: 'Getting started', slug: 'docs/getting-started' },
           ],
         },
         {
           label: 'Using QueryTap',
           items: [
-            { label: 'Listeners', slug: 'docs/listeners', badge: { text: '0.1.0', variant: 'success' } },
-            { label: 'Query log', slug: 'docs/query-log', badge: { text: '0.1.0', variant: 'success' } },
-            { label: 'TLS and the local CA', slug: 'docs/tls', badge: { text: 'Planned', variant: 'caution' } },
-            { label: 'Detection rules', slug: 'docs/detection-rules', badge: { text: '0.1.0', variant: 'success' } },
-            { label: 'AI explain', slug: 'docs/ai-explain', badge: { text: 'Planned', variant: 'caution' } },
-            { label: 'Settings', slug: 'docs/settings', badge: { text: '0.1.0', variant: 'success' } },
+            { label: 'Listeners', slug: 'docs/listeners' },
+            { label: 'Query log', slug: 'docs/query-log' },
+            { label: 'Detection rules', slug: 'docs/detection-rules' },
+            { label: 'Settings', slug: 'docs/settings' },
           ],
         },
         {

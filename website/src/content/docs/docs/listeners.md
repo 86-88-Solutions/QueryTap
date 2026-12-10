@@ -37,7 +37,7 @@ your app  ──▶  QueryTap listener (127.0.0.1:6543)  ──▶  PostgreSQL (
 
 QueryTap reads the wire protocol as it forwards each message unchanged. It never stores sign-in messages or passwords. If the capture store falls behind, QueryTap drops captures rather than slow down your traffic.
 
-QueryTap 0.1 connects to the server without TLS. If a client asks for TLS, QueryTap declines, and clients that allow plain connections carry on without it. TLS support is on the [roadmap](/docs/tls/).
+QueryTap connects to the server without TLS. If a client asks for TLS, QueryTap declines, and clients that allow plain connections carry on without it. Clients set to require TLS, such as `sslmode=require`, can't connect through QueryTap yet.
 
 ## Start, stop and the tray
 

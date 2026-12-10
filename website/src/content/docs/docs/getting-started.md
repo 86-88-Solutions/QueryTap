@@ -3,7 +3,7 @@ title: Getting started
 description: Install QueryTap and capture your first queries.
 ---
 
-QueryTap 0.1 supports PostgreSQL over plain TCP. TLS and MySQL come in later releases.
+QueryTap works with PostgreSQL. It connects to the server over plain TCP.
 
 ## Install
 
