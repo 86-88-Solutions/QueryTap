@@ -1,6 +1,7 @@
 name: Release
 
 # Builds QueryTap for Windows, macOS and Linux when a version tag (v*) is pushed,
+# or when "Run workflow" is used on main with a version (it then creates the tag itself),
 # and attaches the installers to a draft GitHub Release for a maintainer to review and publish.
 # The release notes come from the matching section of CHANGELOG.md.
 #
@@ -11,12 +12,18 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, without the v (for example 0.1.0). Tags the latest commit on main."
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.version || github.ref }}
   cancel-in-progress: false
 
 env:
@@ -31,8 +38,27 @@ jobs:
       contents: write
     outputs:
       release_id: ${{ steps.release.outputs.result }}
+      tag: ${{ steps.tag.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
+
+      - name: Work out the tag
+        id: tag
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+              echo "::error::Run the release from main."
+              exit 1
+            fi
+            tag="v${VERSION#v}"
+          else
+            tag="$GITHUB_REF_NAME"
+          fi
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Check the Tauri app exists and matches the tag
         shell: bash
@@ -46,9 +72,9 @@ jobs:
           if [ -z "$version" ]; then
             version=$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$APP_PATH/src-tauri/Cargo.toml" | head -n1)
           fi
-          tag="${GITHUB_REF_NAME#v}"
+          tag="${TAG#v}"
           if [ "$version" != "$tag" ] && [ "$version" != "${tag%%-*}" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match app version $version."
+            echo "::error::Tag $TAG does not match app version $version."
             exit 1
           fi
           echo "Releasing QueryTap $version"
@@ -58,7 +84,7 @@ jobs:
       - name: Read release notes from CHANGELOG.md
         shell: bash
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          version="${TAG#v}"
           if ! notes=$(.github/scripts/changelog-section.sh "$version"); then
             if [[ "$version" == *-* ]] && notes=$(.github/scripts/changelog-section.sh Unreleased); then
               echo "Using the Unreleased section for prerelease $version"
@@ -74,6 +100,20 @@ jobs:
           } > "$RUNNER_TEMP/release-notes.md"
           cat "$RUNNER_TEMP/release-notes.md"
 
+      # A tag pushed with GITHUB_TOKEN does not start another run, so this run builds it.
+      - name: Create the tag
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then
+            echo "::error::Tag $TAG already exists."
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" -m "QueryTap ${TAG#v}"
+          git push origin "refs/tags/$TAG"
+
       - name: Create draft release
         id: release
         uses: actions/github-script@v9
@@ -81,7 +121,7 @@ jobs:
           result-encoding: string
           script: |
             const fs = require('fs');
-            const tag = context.ref.replace('refs/tags/', '');
+            const tag = process.env.TAG;
             const body = fs.readFileSync(`${process.env.RUNNER_TEMP}/release-notes.md`, 'utf8');
             const { data } = await github.rest.repos.createRelease({
               owner: context.repo.owner,
@@ -119,6 +159,8 @@ jobs:
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
 
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
@@ -216,10 +258,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.prepare.outputs.tag }}
         run: |
           mkdir assets && cd assets
-          gh release download "$GITHUB_REF_NAME" --pattern '*'
+          gh release download "$TAG" --pattern '*'
           rm -f SHA256SUMS.txt
           sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
-          gh release upload "$GITHUB_REF_NAME" SHA256SUMS.txt --clobber
+          gh release upload "$TAG" SHA256SUMS.txt --clobber
