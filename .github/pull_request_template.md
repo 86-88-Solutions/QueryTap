@@ -1,3 +1,6 @@
+<!-- PR title: use Conventional Commits, for example "feat(proxy): Decode COPY messages".
+     We squash merge, so the title becomes the commit on main. See CONTRIBUTING.md. -->
+
 ## Summary
 
 <!-- What does this PR change and why? Keep each PR to one feature or one fix. -->
@@ -25,6 +28,7 @@
 
 ## Checklist
 
+- [ ] The PR title follows Conventional Commits (`type(scope): summary`)
 - [ ] `cargo fmt`, `cargo clippy` and `cargo test` pass locally
 - [ ] I added or updated tests where it makes sense
 - [ ] I updated the docs for any change users will see
