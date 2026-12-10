@@ -91,9 +91,9 @@ const steps = [
           <a href="/docs/">Docs</a>
           <a href={repo}>GitHub</a>
           <button class="theme" type="button" aria-label="Switch to dark theme" data-theme-toggle>
-            <span aria-hidden="true">Light</span>
+            <span class="mode mode-light" aria-hidden="true">Light</span>
             <span class="switch" aria-hidden="true"><span></span></span>
-            <span aria-hidden="true">Dark</span>
+            <span class="mode mode-dark" aria-hidden="true">Dark</span>
           </button>
         </nav>
       </div>
@@ -215,7 +215,18 @@ postgres://app@localhost:6543/orders</code></pre>
           btn.setAttribute('aria-label', dark ? 'Switch to light theme' : 'Switch to dark theme');
           btn.setAttribute('aria-pressed', String(dark));
         };
+        const load = () => {
+          try {
+            const saved = localStorage.getItem('starlight-theme');
+            const dark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+            root.dataset.theme = dark ? 'dark' : 'light';
+          } catch {}
+          sync();
+        };
         sync();
+        // Back/forward cache and other tabs (e.g. the docs) can change the pick.
+        addEventListener('pageshow', (e) => { if (e.persisted) load(); });
+        addEventListener('storage', (e) => { if (e.key === 'starlight-theme') load(); });
         btn.addEventListener('click', () => {
           const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
           root.dataset.theme = next;
@@ -259,9 +270,13 @@ postgres://app@localhost:6543/orders</code></pre>
   .nav nav a, .theme { font-family: var(--qt-font-display); font-weight: 600; font-size: 14px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--qt-text); text-decoration: none; padding: 10px 12px; }
   .nav nav a:hover { background: var(--qt-surface); }
   .theme { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; border: 0; background: transparent; cursor: pointer; }
-  .switch { display: inline-flex; width: 30px; height: 16px; border: 2px solid var(--qt-text); }
-  .switch span { width: 12px; height: 12px; background: var(--qt-text); }
-  [data-theme='dark'] .switch { justify-content: flex-end; }
+  .switch { position: relative; display: inline-block; flex: none; width: 40px; height: 22px; border: 2px solid var(--qt-text); }
+  .switch span { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; background: var(--qt-text); transition: transform 0.15s ease; }
+  [data-theme='dark'] .switch span { transform: translateX(18px); }
+  .mode { color: var(--qt-text-muted); opacity: 0.6; }
+  :root:not([data-theme='dark']) .mode-light,
+  [data-theme='dark'] .mode-dark { color: var(--qt-text); opacity: 1; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; }
+  @media (prefers-reduced-motion: reduce) { .switch span { transition: none; } }
 
   /* Hero */
   .hero { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 40px; padding-top: 56px; padding-bottom: 56px; align-items: start; }
