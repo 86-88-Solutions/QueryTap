@@ -68,6 +68,9 @@
 - name: "pinned"
   color: "5319e7"
   description: "Never marked stale"
+- name: "backport"
+  color: "fbca04"
+  description: "Copy to the latest release's release branch after merge, for the next patch release"
 
 # Contributors
 - name: "good first issue"

@@ -1,7 +1,7 @@
 name: Release
 
 # Builds QueryTap for Windows, macOS and Linux when a version tag (v*) is pushed,
-# or when "Run workflow" is used on main with a version (it then creates the tag itself),
+# or when "Run workflow" is used on main or a release/X.Y branch with a version (it then creates the tag itself),
 # and attaches the installers to a draft GitHub Release for a maintainer to review and publish.
 # The release notes come from the matching section of CHANGELOG.md.
 #
@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to release, without the v (for example 0.1.0). Tags the latest commit on main."
+        description: "Version to release, without the v (for example 0.2.0 from main, or 0.1.1 from release/0.1). Tags the latest commit on the chosen branch."
         required: true
         type: string
 
@@ -49,11 +49,22 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
-            if [ "$GITHUB_REF" != "refs/heads/main" ]; then
-              echo "::error::Run the release from main."
-              exit 1
-            fi
             tag="v${VERSION#v}"
+            case "$GITHUB_REF" in
+              refs/heads/main) ;;
+              refs/heads/release/*)
+                # Patch releases: release/0.1 only cuts 0.1.x versions.
+                line="${GITHUB_REF#refs/heads/release/}"
+                if [[ "${tag#v}" != "$line".* ]]; then
+                  echo "::error::Branch release/$line can only release $line.x versions, not ${tag#v}."
+                  exit 1
+                fi
+                ;;
+              *)
+                echo "::error::Run the release from main, or from a release/X.Y branch for a patch release."
+                exit 1
+                ;;
+            esac
           else
             tag="$GITHUB_REF_NAME"
           fi

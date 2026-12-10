@@ -1,0 +1,141 @@
+name: Backport
+
+# Copies a merged pull request onto the release branch of the latest published release,
+# so the fix ships in the next patch release (for example 0.1.1).
+#
+# Add the "backport" label to a pull request on main, before or after it merges.
+# The workflow finds the latest published release (for example v0.1.0), creates
+# release/0.1 from that tag if it doesn't exist yet, cherry-picks the squash commit
+# onto a new branch and opens a pull request into release/0.1.
+#
+# If the cherry-pick conflicts, it comments on the pull request with the steps to do it by hand.
+# A conflict in CHANGELOG.md alone is not a blocker: the release branch keeps its own
+# changelog and the backport pull request lists the entry to add. See RELEASING.md.
+
+on:
+  pull_request_target:
+    types: [closed, labeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backport-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  backport:
+    name: Backport
+    # Merged into the default branch, and either merged with the label or labelled after merge.
+    if: >-
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.base.ref == github.event.repository.default_branch &&
+      ((github.event.action == 'closed' && contains(github.event.pull_request.labels.*.name, 'backport')) ||
+       (github.event.action == 'labeled' && github.event.label.name == 'backport'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      PR_TITLE: ${{ github.event.pull_request.title }}
+      MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+    steps:
+      # Checks out main, not the pull request branch. Nothing from the pull request is run.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Find the release branch
+        id: target
+        shell: bash
+        run: |
+          if ! tag=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name 2>/dev/null) || [ -z "$tag" ]; then
+            gh pr comment "$PR_NUMBER" --body "Backport skipped: there is no published release yet, so there is no release branch to copy this to."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          version="${tag#v}"
+          minor="$(cut -d. -f1-2 <<< "$version")"
+          branch="release/$minor"
+          echo "Latest release $tag, release branch $branch"
+          if git ls-remote --exit-code --heads origin "refs/heads/$branch" > /dev/null; then
+            git fetch --no-tags origin "$branch"
+          else
+            echo "Creating $branch from $tag"
+            git push origin "refs/tags/$tag^{commit}:refs/heads/$branch"
+            git fetch --no-tags origin "$branch"
+          fi
+          {
+            echo "tag=$tag"
+            echo "minor=$minor"
+            echo "branch=$branch"
+            echo "head=backport/$PR_NUMBER-to-release-$minor"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Cherry-pick and open a pull request
+        if: steps.target.outputs.skip != 'true'
+        shell: bash
+        env:
+          TAG: ${{ steps.target.outputs.tag }}
+          MINOR: ${{ steps.target.outputs.minor }}
+          BRANCH: ${{ steps.target.outputs.branch }}
+          HEAD: ${{ steps.target.outputs.head }}
+        run: |
+          manual_steps() {
+            cat <<MSG
+          Backport to \`$BRANCH\` failed: $1
+
+          To backport it by hand:
+
+          \`\`\`sh
+          git fetch origin $BRANCH
+          git switch -c $HEAD origin/$BRANCH
+          git cherry-pick -x $MERGE_SHA
+          # fix any conflicts, then: git add <files> && git cherry-pick --continue
+          git push -u origin $HEAD
+          \`\`\`
+
+          Then open a pull request into \`$BRANCH\`.
+          MSG
+          }
+
+          if git ls-remote --exit-code --heads origin "refs/heads/$HEAD" > /dev/null; then
+            echo "Branch $HEAD already exists, nothing to do."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$HEAD" "origin/$BRANCH"
+
+          changelog_note=""
+          if ! git cherry-pick -x "$MERGE_SHA"; then
+            conflicts="$(git diff --name-only --diff-filter=U)"
+            if [ "$conflicts" = "CHANGELOG.md" ]; then
+              # Keep the release branch's changelog and list the entry for the release PR.
+              git checkout --ours CHANGELOG.md
+              git add CHANGELOG.md
+              GIT_EDITOR=true git cherry-pick --continue
+              added="$(git diff "$MERGE_SHA^" "$MERGE_SHA" -- CHANGELOG.md | sed -n 's/^+\([^+].*\)/\1/p')"
+              changelog_note="$(printf '\n### Changelog\n\nCHANGELOG.md did not apply cleanly, so this pull request leaves it out. Add this entry under `## [Unreleased]` here, or in the release pull request:\n\n```md\n%s\n```\n' "$added")"
+            else
+              git cherry-pick --abort
+              gh pr comment "$PR_NUMBER" --body "$(manual_steps "the cherry-pick conflicts in $(echo $conflicts | sed 's/ /, /g').")"
+              exit 1
+            fi
+          fi
+
+          if ! git push origin "$HEAD"; then
+            gh pr comment "$PR_NUMBER" --body "$(manual_steps "the workflow could not push the branch. GitHub Actions can't push changes to workflow files.")"
+            exit 1
+          fi
+
+          body="$(printf 'Backport of #%s to `%s`, for the next %s.x patch release after %s.\n\nCherry-picked from %s.\n%s\n' \
+            "$PR_NUMBER" "$BRANCH" "$MINOR" "$TAG" "$MERGE_SHA" "$changelog_note")"
+          url="$(gh pr create --base "$BRANCH" --head "$HEAD" --title "$PR_TITLE (backport $MINOR)" --body "$body")"
+          gh pr comment "$PR_NUMBER" --body "Backport pull request for \`$BRANCH\`: $url"

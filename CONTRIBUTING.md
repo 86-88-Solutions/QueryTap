@@ -76,6 +76,10 @@ npm test
   cargo test --all
   ```
 
+### Patch releases and backports
+
+Always open pull requests against `main`, including fixes for a released version. When a fix should also ship in a patch release (for example 0.1.1), a maintainer adds the `backport` label. A workflow then copies the change to the release branch of the latest release (for example `release/0.1`) and opens a pull request there. Don't open pull requests against `release/*` branches yourself unless a maintainer asks. See [RELEASING.md](RELEASING.md#patch-releases-and-backports).
+
 ### Changelog
 
 If your change affects users, add a line under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md) in the same PR, adding that heading above the latest release if it isn't there. Put it in the right group (Added, Changed, Deprecated, Removed, Fixed or Security), write it for users, link the docs page for the feature and add the PR number. For example:
