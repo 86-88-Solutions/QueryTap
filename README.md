@@ -5,40 +5,36 @@
 
 # QueryTap
 
-QueryTap is an open source desktop app that sits between your application and your database. It runs a transparent proxy in front of PostgreSQL and MySQL/MariaDB, records every query and response, and points out slow queries, N+1 patterns and other bad practices while you develop.
+QueryTap is an open source desktop app that sits between your application and your PostgreSQL database. It runs a transparent proxy, records every query your app sends, and points out slow queries, N+1 patterns and `SELECT *` without `LIMIT` while you develop.
 
 You point your app at a QueryTap listener instead of the database. QueryTap forwards the traffic unchanged and shows you what happened.
 
 **[Website](https://querytap.app)** · **[Documentation](https://querytap.app/docs/)** · **[Changelog](CHANGELOG.md)** · **[Releases](https://github.com/86-88-Solutions/QueryTap/releases)** · **[Discussions](https://github.com/86-88-Solutions/QueryTap/discussions)**
 
-> **Status: early development.** QueryTap is not ready for use yet. There are no releases, and the features below are plans, not promises. Watch or star the repository to follow progress.
+![The QueryTap query log with a slow query selected and its details beside the list](website/src/assets/screenshots/query-log/query-log.png)
 
-## Planned features
+## Features
 
-- **Transparent proxy** for PostgreSQL and MySQL/MariaDB wire protocols, with TLS support and an optional local CA. See [Listeners](https://querytap.app/docs/listeners/) and [TLS and the local CA](https://querytap.app/docs/tls/).
+- **Transparent proxy** for PostgreSQL. Add a listener, point your app at its local port, and QueryTap forwards every message unchanged. See [Listeners](https://querytap.app/docs/listeners/).
 - **Listeners configured in the app.** Add, start and stop listeners from the UI. No config files to edit.
-- **Query log** with timings, parameters, row counts and errors, grouped by session and connection.
-- **Issue detection** for slow queries, N+1 patterns, missing indexes (via `EXPLAIN`), `SELECT *`, unbounded queries and more, with rules you can tune. See [Detection rules](https://querytap.app/docs/detection-rules/).
-- **Query groups** that normalise similar queries so you see the costly patterns, not single calls.
-- **Sessions timeline** to follow what one request or job did against the database.
-- **Export and replay** of captured traffic.
-- **Masking and retention** controls so sensitive values stay out of captures. See [Settings](https://querytap.app/docs/settings/).
-- **Optional AI explain.** Off by default. Ask Anthropic, OpenAI or a local OpenAI-compatible model (such as Ollama) to explain a query plan. QueryTap sends query text with literals masked, the plan and the table schema. It never sends result rows, and it shows you the exact payload before the first send. See [AI explain](https://querytap.app/docs/ai-explain/).
+- **Query log** with timings, parameters, row counts and errors, live as your app runs, with search and filters. See [Query log](https://querytap.app/docs/query-log/).
+- **Detection rules** for slow queries, N+1 patterns and `SELECT *` without `LIMIT`, grouped by query shape on the Issues screen. See [Detection rules](https://querytap.app/docs/detection-rules/).
+- **Local storage** with a retention period and size cap. Passwords and sign-in messages are never stored. See [Settings](https://querytap.app/docs/settings/).
 - **System tray / menu bar app** that keeps listeners running when the window is closed.
 
 ## Platforms
 
-| Platform | Status  |
-| -------- | ------- |
-| Windows  | Planned |
-| macOS    | Planned |
-| Linux    | Planned |
+| Platform | Status    |
+| -------- | --------- |
+| Windows  | Available |
+| macOS    | Available |
+| Linux    | Available |
 
 QueryTap is built with [Rust](https://www.rust-lang.org/) and [Tauri](https://tauri.app/).
 
 ## Install
 
-There are no releases yet. When the first one ships, installers for Windows, macOS and Linux will be on the [Releases page](https://github.com/86-88-Solutions/QueryTap/releases), with SHA256 checksums. The [Getting started](https://querytap.app/docs/getting-started/) guide will walk you through setup.
+Download the installer for your platform from the [Releases page](https://github.com/86-88-Solutions/QueryTap/releases). Each release lists SHA256 checksums. The [Getting started](https://querytap.app/docs/getting-started/) guide walks you through setup, including the first-launch warning that macOS and Windows show for the unsigned 0.1 builds.
 
 ## What's new
 

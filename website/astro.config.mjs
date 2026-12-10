@@ -10,7 +10,7 @@ export default defineConfig({
     starlight({
       title: 'QueryTap',
       description:
-        'Open source desktop proxy for Postgres and MySQL that logs every query and flags slow queries, N+1s and risky SQL.',
+        'Open source desktop proxy for PostgreSQL that logs every query and flags slow queries, N+1 patterns and SELECT * without LIMIT.',
       logo: { light: './src/assets/logo-light.svg', dark: './src/assets/logo-dark.svg', alt: 'QueryTap' },
       favicon: '/favicon.svg',
       head: [
@@ -42,9 +42,8 @@ export default defineConfig({
           label: 'Using QueryTap',
           items: [
             { label: 'Listeners', slug: 'docs/listeners' },
-            { label: 'TLS and the local CA', slug: 'docs/tls' },
+            { label: 'Query log', slug: 'docs/query-log' },
             { label: 'Detection rules', slug: 'docs/detection-rules' },
-            { label: 'AI explain', slug: 'docs/ai-explain' },
             { label: 'Settings', slug: 'docs/settings' },
           ],
         },

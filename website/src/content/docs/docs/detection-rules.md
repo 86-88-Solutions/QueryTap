@@ -1,33 +1,30 @@
 ---
 title: Detection rules
-description: The checks QueryTap runs on captured traffic and how to tune them.
+description: The checks QueryTap runs on captured queries and how to tune them.
 ---
 
-:::note[Planned]
-The rule set and defaults below are the current plan and will change as the code lands.
-:::
+_Added in 0.1.0._
 
-QueryTap checks every captured statement against a set of rules. Matches show up in **Issues** and, if you turn on notifications, in the tray.
+QueryTap checks every query against a set of rules as it stores it. Matches show as amber flags in the [query log](/docs/query-log/) and are grouped in **Issues**.
 
 ## Built-in rules
 
-| Rule | Flags | Default threshold |
+| Rule | Flags | Default |
 | --- | --- | --- |
-| Slow query | Statements slower than a threshold. | 200 ms |
-| N+1 burst | The same query shape repeated on one connection in a short window. | 10 repeats in 250 ms |
-| `UPDATE` or `DELETE` without `WHERE` | Writes with no `WHERE` clause, or `WHERE 1=1`. | Always |
-| Long open transaction | Transactions open or idle in transaction past a limit. | Open 10 s, idle 5 s |
-| Unbounded result | `SELECT` without `LIMIT` that returns many rows or bytes. | 5,000 rows or 4 MB |
-| Leading wildcard `LIKE` | `LIKE` or `ILIKE` patterns that start with `%` or `_`. | Tables over 10,000 rows |
-| `LIMIT` without `ORDER BY` | Paging without a stable order. | Always |
-| `SELECT *` | Selecting every column instead of naming them. | Always |
-| Unknown or passthrough traffic | Decoder errors, or protocols QueryTap forwards without parsing, such as `COPY` or replication. | First error |
+| Slow query | Queries that take longer than a limit. | 200 ms |
+| N+1 pattern | The same `SELECT`, with only its values changed, run many times in a row on one connection. Usually a loop that should be one query. | 10 repeats within 1 s |
+| `SELECT *` without `LIMIT` | `SELECT *` with no `LIMIT` or `FETCH`. It reads every column of every matching row. | Always |
+
+## Issues
+
+**Issues** groups flagged queries by rule and query shape. A query shape is the query with its values replaced by `?`, so `where id = 7` and `where id = 9` count as one shape.
+
+![The Issues screen with slow query, N+1 and SELECT * groups](../../../assets/screenshots/detection-rules/issues.png)
+
+Each group shows how many queries matched, when it last happened, and why the latest one was flagged. Pick a rule at the top to see only its groups. **Show queries** opens the query log filtered to that rule and shape.
 
 ## Tuning
 
-- Turn each rule on or off and change its severity.
-- Set thresholds for all listeners, or override them per listener.
-- Mute a single query fingerprint from **Issues**.
-- Exclude tables from a rule, such as `schema_migrations`.
+Open **Settings** and choose **Detection rules**. Turn each rule on or off and set its limits. Changes apply to new queries.
 
-Changes apply to new traffic. To re-check stored captures, pick a time range in **Issues** and run the rules again.
+![The Detection rules settings with the slow query limit, N+1 repeats and window](../../../assets/screenshots/detection-rules/rules-settings.png)
