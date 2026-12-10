@@ -1,0 +1,51 @@
+import { mockIPC } from '@tauri-apps/api/mocks';
+import { fireEvent, render, screen } from '@testing-library/svelte';
+import { expect, test } from 'vitest';
+import Storage from './Storage.svelte';
+
+const GB = 1024 ** 3;
+
+function backend() {
+  const calls: { cmd: string; args: unknown }[] = [];
+  let retention = { maxAgeDays: 7, maxBytes: 10 * GB };
+  mockIPC((cmd, args) => {
+    calls.push({ cmd, args });
+    if (cmd === 'storage') {
+      return { path: '/data/app.querytap', retention, usage: { bytes: 2 * GB, queries: 1234 } };
+    }
+    if (cmd === 'set_retention') {
+      retention = (args as { retention: typeof retention }).retention;
+      return { queries: 5 };
+    }
+    if (cmd === 'prune_captures') return { queries: 0 };
+  });
+  return calls;
+}
+
+test('shows usage against the cap', async () => {
+  backend();
+  render(Storage);
+  expect(await screen.findByText('2.0 GB used of 10 GB, 1,234 queries')).toBeTruthy();
+});
+
+test('saves a new retention period', async () => {
+  const calls = backend();
+  render(Storage);
+  const select = await screen.findByLabelText('Keep queries for');
+  await fireEvent.change(select, { target: { selectedIndex: 2 } });
+  await screen.findByText('Removed 5 old queries.');
+  expect(calls).toContainEqual({
+    cmd: 'set_retention',
+    args: { retention: { maxAgeDays: 30, maxBytes: 10 * GB } },
+  });
+});
+
+test('asks before deleting all captures', async () => {
+  const calls = backend();
+  render(Storage);
+  await fireEvent.click(await screen.findByText('Delete all captures…'));
+  expect(calls.some((c) => c.cmd === 'clear_captures')).toBe(false);
+  await fireEvent.click(screen.getByText('Delete all captures'));
+  await screen.findByText('Deleted all captures.');
+  expect(calls.some((c) => c.cmd === 'clear_captures')).toBe(true);
+});

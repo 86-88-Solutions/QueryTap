@@ -46,15 +46,17 @@ There are no releases yet. When the first one ships, installers for Windows, mac
 
 ## Repository layout
 
-| Path           | What it holds                                           |
-| -------------- | ------------------------------------------------------- |
-| `src/`         | The app frontend (Svelte)                               |
-| `src-tauri/`   | The Tauri app: window, tray and commands                |
-| `crates/proxy` | The PostgreSQL proxy and wire protocol decoder          |
-| `website/`     | The querytap.app website and docs (Astro and Starlight) |
-| `.github/`     | Issue forms, labels and GitHub Actions workflows        |
-| `CHANGELOG.md` | Release history                                         |
-| `RELEASING.md` | How releases are built, signed and published            |
+| Path            | What it holds                                           |
+| --------------- | ------------------------------------------------------- |
+| `src/`          | The app frontend (Svelte)                               |
+| `src-tauri/`    | The Tauri app: window, tray and commands                |
+| `crates/proxy`  | The PostgreSQL proxy and wire protocol decoder          |
+| `crates/store`  | Local storage for captures and settings (SQLite)        |
+| `crates/detect` | Query fingerprints and detection rules                  |
+| `website/`      | The querytap.app website and docs (Astro and Starlight) |
+| `.github/`      | Issue forms, labels and GitHub Actions workflows        |
+| `CHANGELOG.md`  | Release history                                         |
+| `RELEASING.md`  | How releases are built, signed and published            |
 
 ## Getting help
 

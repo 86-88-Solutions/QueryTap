@@ -1,0 +1,52 @@
+import { mockIPC } from '@tauri-apps/api/mocks';
+import { fireEvent, render, screen } from '@testing-library/svelte';
+import { expect, test, vi } from 'vitest';
+import type { ListenerDef } from '../lib/api';
+import ListenerForm from './ListenerForm.svelte';
+
+const def: ListenerDef = {
+  id: 4,
+  name: 'orders-db',
+  bindHost: '127.0.0.1',
+  bindPort: 6543,
+  upstreamHost: 'localhost',
+  upstreamPort: 5432,
+  autoStart: false,
+};
+
+test('keeps the form open and shows a start error', async () => {
+  mockIPC((cmd, args) => {
+    if (cmd === 'save_listener') {
+      const saved = (args as { def: ListenerDef }).def;
+      return { ...saved, state: 'error', error: 'Port 6543 is already in use.', connections: 0 };
+    }
+  });
+  const onclose = vi.fn();
+  render(ListenerForm, { def, running: true, onclose });
+  await fireEvent.click(screen.getByRole('button', { name: 'Save and restart' }));
+  expect(await screen.findByRole('alert')).toHaveProperty(
+    'textContent',
+    'Port 6543 is already in use.',
+  );
+  expect(onclose).not.toHaveBeenCalled();
+});
+
+test('warns when binding to all interfaces', async () => {
+  render(ListenerForm, { def, running: false, onclose: () => {} });
+  await fireEvent.change(screen.getByLabelText('Bind address'), { target: { value: '0.0.0.0' } });
+  expect(screen.getByText('Other computers on your network can reach this listener.')).toBeTruthy();
+});
+
+test('confirms before deleting', async () => {
+  const deleted: unknown[] = [];
+  mockIPC((cmd, args) => {
+    if (cmd === 'delete_listener') deleted.push(args);
+  });
+  const onclose = vi.fn();
+  render(ListenerForm, { def, running: false, onclose });
+  await fireEvent.click(screen.getByRole('button', { name: 'Delete listener…' }));
+  expect(deleted).toEqual([]);
+  await fireEvent.click(screen.getByRole('button', { name: 'Delete orders-db' }));
+  await vi.waitFor(() => expect(onclose).toHaveBeenCalled());
+  expect(deleted).toEqual([{ id: 4 }]);
+});

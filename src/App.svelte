@@ -1,11 +1,21 @@
 <script lang="ts">
   import Mark from './lib/Mark.svelte';
+  import type { QueryFilter } from './lib/api';
+  import Issues from './views/Issues.svelte';
   import Listeners from './views/Listeners.svelte';
+  import QueryLog from './views/QueryLog.svelte';
+  import Settings from './views/Settings.svelte';
 
   type View = { id: string; label: string };
 
-  const views: View[] = [{ id: 'listeners', label: 'Listeners' }];
+  const views: View[] = [
+    { id: 'listeners', label: 'Listeners' },
+    { id: 'log', label: 'Query log' },
+    { id: 'issues', label: 'Issues' },
+    { id: 'settings', label: 'Settings' },
+  ];
   let current = $state('listeners');
+  let logFilter = $state<QueryFilter>({});
 </script>
 
 <div class="app">
@@ -25,6 +35,19 @@
   <main>
     {#if current === 'listeners'}
       <Listeners />
+    {:else if current === 'log'}
+      {#key logFilter}
+        <QueryLog initial={logFilter} />
+      {/key}
+    {:else if current === 'issues'}
+      <Issues
+        onshow={(g) => {
+          logFilter = { rule: g.rule, fingerprint: g.fingerprint };
+          current = 'log';
+        }}
+      />
+    {:else if current === 'settings'}
+      <Settings />
     {/if}
   </main>
 </div>

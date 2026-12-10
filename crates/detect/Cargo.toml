@@ -1,0 +1,19 @@
+[package]
+name = "querytap-detect"
+description = "Query fingerprints and detection rules for QueryTap"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+sqlparser = "0.64"
+
+[dev-dependencies]
+serde_json = "1"
+
+[lints]
+workspace = true
