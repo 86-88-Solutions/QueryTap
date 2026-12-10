@@ -1,0 +1,164 @@
+<script lang="ts">
+  import type { QueryRecord } from '../lib/api';
+  import { formatCount, formatDuration, formatTime } from '../lib/format';
+  import { ruleTitle } from '../lib/rules';
+  import { prettySql } from '../lib/sql';
+
+  let {
+    query,
+    listenerName,
+    onconnection,
+  }: { query: QueryRecord; listenerName: string; onconnection: (id: number) => void } = $props();
+
+  let copied = $state(false);
+  const sql = $derived(prettySql(query.sql));
+
+  async function copy() {
+    await navigator.clipboard.writeText(query.sql);
+    copied = true;
+    setTimeout(() => (copied = false), 1500);
+  }
+</script>
+
+<aside aria-label="Query detail">
+  <div class="meta">
+    <strong>{listenerName}</strong>
+    <span class="muted">conn #{query.connection} · {formatTime(query.startedAtMs)}</span>
+  </div>
+  <pre>{sql}</pre>
+  <dl>
+    <div>
+      <dt class="label">Duration</dt>
+      <dd>{formatDuration(query.durationUs)}</dd>
+    </div>
+    <div>
+      <dt class="label">Rows</dt>
+      <dd>{query.rows === null ? '–' : formatCount(query.rows)}</dd>
+    </div>
+    <div>
+      <dt class="label">Command</dt>
+      <dd>{query.command ?? '–'}</dd>
+    </div>
+    <div>
+      <dt class="label">Protocol</dt>
+      <dd>{query.protocol}</dd>
+    </div>
+  </dl>
+
+  {#each query.issues as issue (issue.rule)}
+    <div class="issue">
+      <span class="pill warn">{ruleTitle[issue.rule]}</span>
+      <p>{issue.detail}</p>
+    </div>
+  {/each}
+
+  {#if query.error}
+    <div class="error" role="alert">
+      <span class="pill err">{query.error.severity} {query.error.code}</span>
+      <p>{query.error.message}</p>
+    </div>
+  {/if}
+
+  {#if query.params.length}
+    <h2>Parameters</h2>
+    <table>
+      <tbody>
+        {#each query.params as value, i (i)}
+          <tr>
+            <th scope="row">${i + 1}</th>
+            <td class="mono">
+              {#if value === null}<span class="muted">NULL</span>{:else}{value}{/if}
+            </td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  {/if}
+
+  <div class="actions">
+    <button class="small" onclick={copy}>{copied ? 'Copied' : 'Copy SQL'}</button>
+    <button class="small" onclick={() => onconnection(query.connection)}>
+      Only this connection
+    </button>
+  </div>
+</aside>
+
+<style>
+  aside {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    flex: 0 0 380px;
+    padding: 16px;
+    overflow-y: auto;
+    border-left: 1px solid var(--rule);
+    background: var(--side);
+  }
+
+  .meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  pre {
+    margin: 0;
+    padding: 12px;
+    overflow-x: auto;
+    border: 1px solid var(--rule);
+    background: var(--bg);
+    color: var(--phosphor);
+    font: 12px/1.5 var(--font-mono);
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  dl {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin: 0;
+  }
+
+  dd {
+    margin: 2px 0 0;
+    font-family: var(--font-mono);
+  }
+
+  .error {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px;
+    border: 1px solid var(--red);
+    background: var(--red-bg);
+  }
+
+  .error p,
+  .issue p {
+    margin: 0;
+  }
+
+  .issue {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px;
+    border: 1px solid var(--amber);
+    background: var(--amber-bg);
+  }
+
+  table th {
+    width: 48px;
+    text-transform: none;
+  }
+
+  td {
+    word-break: break-all;
+  }
+
+  .actions {
+    display: flex;
+    gap: 8px;
+  }
+</style>

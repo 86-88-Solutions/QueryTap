@@ -1,7 +1,11 @@
 <script lang="ts">
+  import Rules from './settings/Rules.svelte';
   import Storage from './settings/Storage.svelte';
 
-  const sections = [{ id: 'storage', label: 'Storage and retention' }];
+  const sections = [
+    { id: 'storage', label: 'Storage and retention' },
+    { id: 'rules', label: 'Detection rules' },
+  ];
   let current = $state('storage');
 </script>
 
@@ -24,6 +28,8 @@
   <div class="content">
     {#if current === 'storage'}
       <Storage />
+    {:else if current === 'rules'}
+      <Rules />
     {/if}
   </div>
 </div>

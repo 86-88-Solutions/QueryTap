@@ -24,6 +24,10 @@ pub fn run() {
             commands::stop_listener,
             commands::start_all,
             commands::stop_all,
+            commands::queries,
+            commands::rules,
+            commands::set_rules,
+            commands::issue_groups,
         ])
         .setup(|app| {
             app.manage(state::AppState::new(app.handle())?);

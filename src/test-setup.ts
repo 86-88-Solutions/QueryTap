@@ -6,3 +6,9 @@ afterEach(() => {
   cleanup();
   clearMocks();
 });
+
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
