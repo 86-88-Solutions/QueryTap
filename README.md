@@ -28,17 +28,17 @@ You point your app at a QueryTap listener instead of the database. QueryTap forw
 
 ## Platforms
 
-| Platform | Status  |
-| -------- | ------- |
-| Windows  | Planned |
-| macOS    | Planned |
-| Linux    | Planned |
+| Platform | Status    |
+| -------- | --------- |
+| Windows  | Available |
+| macOS    | Available |
+| Linux    | Available |
 
 QueryTap is built with [Rust](https://www.rust-lang.org/) and [Tauri](https://tauri.app/).
 
 ## Install
 
-There are no releases yet. When the first one ships, installers for Windows, macOS and Linux will be on the [Releases page](https://github.com/86-88-Solutions/QueryTap/releases), with SHA256 checksums. The [Getting started](https://querytap.app/docs/getting-started/) guide will walk you through setup.
+Download the installer for your platform from the [Releases page](https://github.com/86-88-Solutions/QueryTap/releases). Each release lists SHA256 checksums. The [Getting started](https://querytap.app/docs/getting-started/) guide walks you through setup, including the first-launch warning that macOS and Windows show for the unsigned 0.1 builds.
 
 ## What's new
 

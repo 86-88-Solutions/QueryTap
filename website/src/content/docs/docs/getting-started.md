@@ -7,7 +7,27 @@ QueryTap 0.1 supports PostgreSQL over plain TCP. TLS and MySQL come in later rel
 
 ## Install
 
-Download the installer for Windows, macOS or Linux from the [GitHub releases page](https://github.com/86-88-Solutions/QueryTap/releases) and run it. QueryTap starts in the system tray or menu bar and opens its main window.
+Download the file for your platform from the [GitHub releases page](https://github.com/86-88-Solutions/QueryTap/releases):
+
+| Platform | File |
+| --- | --- |
+| Windows x64 | `.msi` or the `-setup.exe` installer |
+| macOS, Apple silicon | `.dmg` ending in `aarch64` |
+| macOS, Intel | `.dmg` ending in `x64` |
+| Linux x64 | `.AppImage`, `.deb` or `.rpm` |
+
+`SHA256SUMS.txt` on the same page lists a checksum for each file.
+
+QueryTap starts in the system tray or menu bar and opens its main window.
+
+### First launch on macOS and Windows
+
+The 0.1 builds are not code signed yet, so macOS and Windows warn you the first time you open QueryTap.
+
+- **macOS:** Gatekeeper says Apple could not check QueryTap for malicious software. Open the app once, then go to **System Settings > Privacy & Security**, scroll to the message about QueryTap and choose **Open Anyway**. Confirm with your password.
+- **Windows:** SmartScreen shows "Windows protected your PC". Choose **More info**, then **Run anyway**.
+
+You only need to do this once per install. Check the file against `SHA256SUMS.txt` first if you want to be sure it came from this project.
 
 ## Add your first listener
 
