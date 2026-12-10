@@ -21,19 +21,21 @@ Linux builds run on Ubuntu 22.04 so the AppImage and `.deb` work on older glibc 
    - updates the version links at the bottom of `CHANGELOG.md`
 
    Merge it to `main`.
-2. Tag the merge commit and push the tag. The tag must match the app version with a `v` prefix:
+2. Start the release from GitHub: open **Actions > Release > Run workflow**, keep the branch on `main`, enter the version without the `v` (for example `0.1.0`) and run it. The workflow checks the version and changelog, tags the latest commit on `main` as `v0.1.0`, and builds the release in the same run.
+
+   Or tag it yourself and push the tag. The tag must match the app version with a `v` prefix:
 
    ```sh
    git checkout main && git pull
-   git tag v0.1.0
+   git tag -a v0.1.0 -m "QueryTap 0.1.0"
    git push origin v0.1.0
    ```
 
    Tags with a suffix (for example `v0.1.0-rc.1`) become prereleases. They build the current app version, so tag `v0.1.0-rc.1` while the app is still `0.1.0`. This keeps the Windows MSI happy, since it only accepts numeric versions. A prerelease uses the `Unreleased` section of the changelog if it has no section of its own.
-3. Approve the `release` environment deployment in the workflow run.
+3. If the `release` environment has required reviewers, approve the deployment in the workflow run.
 4. When the run finishes, open the draft release, check the assets and notes, then publish it.
 
-The workflow stops early if `src-tauri/tauri.conf.json` is missing, the tag does not match the app version, or `CHANGELOG.md` has no section for the version.
+The workflow stops early if `src-tauri/tauri.conf.json` is missing, the tag does not match the app version, the tag already exists (Run workflow only), or `CHANGELOG.md` has no section for the version.
 
 ## Release notes and the changelog
 
