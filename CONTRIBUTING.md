@@ -78,7 +78,7 @@ npm test
 
 ### Changelog
 
-If your change affects users, add a line under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md) in the same PR. Put it in the right group (Added, Changed, Deprecated, Removed, Fixed or Security), write it for users, link the docs page for the feature and add the PR number. For example:
+If your change affects users, add a line under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md) in the same PR, adding that heading above the latest release if it isn't there. Put it in the right group (Added, Changed, Deprecated, Removed, Fixed or Security), write it for users, link the docs page for the feature and add the PR number. For example:
 
 ```md
 - Group similar queries in the query log. See [Query groups](https://querytap.app/docs/query-groups/). (#123)
