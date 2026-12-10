@@ -47,7 +47,7 @@ jobs:
             version=$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$APP_PATH/src-tauri/Cargo.toml" | head -n1)
           fi
           tag="${GITHUB_REF_NAME#v}"
-          if [ "$version" != "$tag" ]; then
+          if [ "$version" != "$tag" ] && [ "$version" != "${tag%%-*}" ]; then
             echo "::error::Tag $GITHUB_REF_NAME does not match app version $version."
             exit 1
           fi
