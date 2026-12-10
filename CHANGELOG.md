@@ -15,12 +15,11 @@ and link to the docs page for the feature. Link the pull request at the end.
 
   - Group similar queries in the query log so you can spot costly patterns. See [Query groups](https://querytap.app/docs/query-groups/). (#123)
 
+If there is no "Unreleased" section, add one above the latest release.
 At release time, rename "Unreleased" to the version and date, for example
-"## [0.1.0] - 2027-01-15", and start a new empty "Unreleased" section above it.
+"## [0.2.0] - 2027-01-15". Don't leave an empty "Unreleased" section behind.
 The release workflow uses that section as the GitHub release notes.
 -->
-
-## [Unreleased]
 
 ## [0.1.0] - 2026-12-10
 
@@ -35,5 +34,4 @@ The first release: a PostgreSQL proxy with a query log and detection rules, for 
 - Detection rules for slow queries, N+1 patterns and `SELECT *` without `LIMIT`, with an Issues screen that groups them by query shape. See [Detection rules](https://querytap.app/docs/detection-rules/). (#28)
 - Local capture storage with a retention period and size cap. See [Settings](https://querytap.app/docs/settings/). (#26)
 
-[Unreleased]: https://github.com/86-88-Solutions/QueryTap/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/86-88-Solutions/QueryTap/releases/tag/v0.1.0
