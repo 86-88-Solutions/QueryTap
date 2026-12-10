@@ -3,6 +3,8 @@ title: Settings
 description: Storage, retention and detection rule settings.
 ---
 
+_Added in 0.1.0._
+
 Settings save as you change them.
 
 ## Storage and retention

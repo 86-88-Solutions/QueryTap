@@ -12,7 +12,7 @@ import Logo from '../components/Logo.astro';
 const repo = 'https://github.com/86-88-Solutions/QueryTap';
 const title = 'QueryTap: see every query your app sends';
 const description =
-  'QueryTap is a free, open source desktop app that sits between your app and Postgres or MySQL. It logs each query and response and flags slow queries, N+1 patterns and risky SQL.';
+  'QueryTap is a free, open source desktop app that sits between your app and PostgreSQL. It logs each query and flags slow queries, N+1 patterns and SELECT * without LIMIT. MySQL support is planned.';
 
 const logRows = [
   { t: '12:04:31.118', ms: '0.4', sql: 'SELECT id, email FROM users WHERE id = $1', flag: null },
@@ -24,33 +24,39 @@ const logRows = [
 
 const features = [
   {
+    version: '0.1.0',
     title: 'Transparent proxy',
     body: 'Add a listener, point your app at a local port, and QueryTap forwards traffic to the real database. No code changes and no drivers to swap.',
   },
   {
-    title: 'Query and response log',
-    body: 'Every statement with its parameters, timing, row count and result, grouped by connection and session so you can follow what a request did.',
+    version: '0.1.0',
+    title: 'Query log',
+    body: 'Every query with its parameters, timing, row count and errors, live as your app runs. Search and filter by listener, connection, status and duration.',
   },
   {
+    version: '0.1.0',
     title: 'Detection rules',
-    body: 'Flags slow queries, N+1 bursts, UPDATE or DELETE without WHERE, long open transactions, unbounded results and more. Thresholds are yours to tune.',
+    body: 'Flags slow queries, N+1 patterns and SELECT * without LIMIT, grouped by query shape. Thresholds are yours to tune. More rules are planned.',
   },
   {
+    version: 'Planned',
     title: 'TLS that keeps working',
     body: 'Connects to upstream over TLS and can serve TLS to your app with certificates from a local CA that never leaves your computer.',
   },
   {
+    version: 'Planned',
     title: 'Optional AI explain',
     body: 'Off by default and opt in per listener. Sends only the masked query, the plan and the table schema to the provider you pick. Never result rows.',
   },
   {
+    version: '0.1.0',
     title: 'Lives in your tray',
     body: 'Runs in the background from the system tray or menu bar on Windows, macOS and Linux. Close the window and your listeners keep running.',
   },
 ];
 
 const steps = [
-  { n: '1', title: 'Add a listener', body: 'Pick the engine, the upstream host and a local port.' },
+  { n: '1', title: 'Add a listener', body: 'Pick a local port and your PostgreSQL host.' },
   { n: '2', title: 'Point your app at it', body: 'Change the host and port in your connection string. Nothing else.' },
   { n: '3', title: 'Watch the log', body: 'Queries stream in. Problems get flagged as they happen.' },
 ];
@@ -113,18 +119,18 @@ const appNav = [
     <main id="main">
       <section class="hero wrap">
         <div class="hero-copy">
-          <p class="status"><span class="led" aria-hidden="true"></span>Early development. No release yet.</p>
+          <p class="status"><span class="led" aria-hidden="true"></span>0.1.0 out now. PostgreSQL first, MySQL planned.</p>
           <h1>See every query your app sends.</h1>
           <p class="lede">
-            QueryTap is a free, open source desktop app that sits between your app and Postgres or
-            MySQL. It logs each query and response, and flags slow queries, N+1 patterns and risky
-            SQL while you work.
+            QueryTap is a free, open source desktop app that sits between your app and PostgreSQL,
+            with MySQL to follow. It logs each query and response, and flags slow queries, N+1
+            patterns and risky SQL while you work.
           </p>
           <div class="ctas">
-            <a class="btn primary" href="/docs/">Read the docs</a>
-            <a class="btn" href={repo}>Follow on GitHub</a>
+            <a class="btn primary" href={`${repo}/releases/latest`}>Download 0.1.0</a>
+            <a class="btn" href="/docs/">Read the docs</a>
           </div>
-          <p class="meta">Postgres · MySQL · MariaDB / Windows · macOS · Linux / MIT or Apache-2.0</p>
+          <p class="meta">PostgreSQL (MySQL and MariaDB planned) / Windows · macOS · Linux / MIT or Apache-2.0</p>
         </div>
         <figure class="scope" aria-label="Example of the QueryTap query log">
           <div class="app">
@@ -157,7 +163,7 @@ const appNav = [
                     }
                   </tbody>
                 </table>
-                <figcaption>Illustration of the planned interface.</figcaption>
+                <figcaption>Illustration of the interface. See the docs for screenshots of 0.1.0.</figcaption>
               </div>
             </div>
           </div>
@@ -192,6 +198,7 @@ postgres://app@localhost:6543/orders</code></pre>
             features.map((f, i) => (
               <article class="cell">
                 <span class="code" aria-hidden="true">F{String(i + 1).padStart(2, '0')}</span>
+                <span class={f.version === 'Planned' ? 'ver planned' : 'ver'}>{f.version === 'Planned' ? 'Planned' : `Since ${f.version}`}</span>
                 <h3>{f.title}</h3>
                 <p>{f.body}</p>
               </article>
@@ -203,17 +210,17 @@ postgres://app@localhost:6543/orders</code></pre>
         <div>
           <h2 id="local" class="rule-head">Your data stays on your computer</h2>
           <p>
-            Captures live in a local store with retention limits you set. Literals can be masked
-            before they are saved. Nothing leaves your machine unless you turn on AI explain for a
-            listener, and even then you see the exact payload before the first send.
+            Captures live in a local database with retention limits you set, and QueryTap never
+            stores passwords. Nothing leaves your machine. When AI explain arrives, it stays off
+            until you turn it on, and you see the exact payload before the first send.
           </p>
         </div>
         <div>
           <h2 id="open" class="rule-head">Built in the open</h2>
           <p>
-            QueryTap is written in Rust with Tauri and is free to use, with no paid tier. The
-            project is in early development: the design is settled and the code is starting now.
-            Watch the repository to follow along, or read the contributing guide to help.
+            QueryTap is written in Rust with Tauri and is free to use, with no paid tier. Version
+            0.1.0 is the first release. Watch the repository to follow what comes next, or read the
+            contributing guide to help.
           </p>
           <p><a class="caps-link" href="/docs/contributing/">How to contribute</a></p>
         </div>
@@ -298,6 +305,8 @@ postgres://app@localhost:6543/orders</code></pre>
   /* Hero */
   .hero { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 40px; padding-top: 56px; padding-bottom: 56px; align-items: start; }
   .hero-copy { display: flex; flex-direction: column; gap: 20px; }
+  .ver { float: right; font-family: var(--qt-font-mono); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--qt-link); }
+  .ver.planned { color: var(--qt-text-muted); }
   .status { margin: 0; display: flex; align-items: center; gap: 8px; font-family: var(--qt-font-mono); font-size: 12px; text-transform: uppercase; }
   .led { width: 10px; height: 10px; background: var(--qt-amber); border: 2px solid var(--qt-ink); }
   h1 { font-size: clamp(40px, 6vw, 62px); line-height: 1; letter-spacing: -0.01em; }

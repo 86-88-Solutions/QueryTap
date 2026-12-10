@@ -3,8 +3,8 @@ title: AI explain
 description: Optional plain-language explanations of query plans, and exactly what data they send.
 ---
 
-:::note[Planned]
-This page describes planned behaviour and will change as the code lands.
+:::caution[Planned]
+Not in QueryTap yet. This page describes planned behaviour for a later release and will change as the code lands.
 :::
 
 AI explain turns a query plan into a short explanation with suggestions, such as a missing index. It is optional.

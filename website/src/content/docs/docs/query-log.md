@@ -3,6 +3,8 @@ title: Query log
 description: Search, filter and inspect every query that went through a listener.
 ---
 
+_Added in 0.1.0._
+
 The query log lists every query that went through a listener, newest first. New queries appear as your app runs them.
 
 ![The Query log with a slow pg_sleep query selected and its details on the right](../../../assets/screenshots/query-log/query-log.png)

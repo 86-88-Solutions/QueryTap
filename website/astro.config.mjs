@@ -35,18 +35,18 @@ export default defineConfig({
           label: 'Start here',
           items: [
             { label: 'Introduction', slug: 'docs' },
-            { label: 'Getting started', slug: 'docs/getting-started' },
+            { label: 'Getting started', slug: 'docs/getting-started', badge: { text: '0.1.0', variant: 'success' } },
           ],
         },
         {
           label: 'Using QueryTap',
           items: [
-            { label: 'Listeners', slug: 'docs/listeners' },
-            { label: 'Query log', slug: 'docs/query-log' },
-            { label: 'TLS and the local CA', slug: 'docs/tls' },
-            { label: 'Detection rules', slug: 'docs/detection-rules' },
-            { label: 'AI explain', slug: 'docs/ai-explain' },
-            { label: 'Settings', slug: 'docs/settings' },
+            { label: 'Listeners', slug: 'docs/listeners', badge: { text: '0.1.0', variant: 'success' } },
+            { label: 'Query log', slug: 'docs/query-log', badge: { text: '0.1.0', variant: 'success' } },
+            { label: 'TLS and the local CA', slug: 'docs/tls', badge: { text: 'Planned', variant: 'caution' } },
+            { label: 'Detection rules', slug: 'docs/detection-rules', badge: { text: '0.1.0', variant: 'success' } },
+            { label: 'AI explain', slug: 'docs/ai-explain', badge: { text: 'Planned', variant: 'caution' } },
+            { label: 'Settings', slug: 'docs/settings', badge: { text: '0.1.0', variant: 'success' } },
           ],
         },
         {

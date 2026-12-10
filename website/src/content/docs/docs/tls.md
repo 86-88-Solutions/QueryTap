@@ -3,8 +3,8 @@ title: TLS and the local CA
 description: Connect to upstream databases over TLS and let your apps connect to QueryTap over TLS.
 ---
 
-:::note[Planned]
-This page describes planned behaviour and will change as the code lands.
+:::caution[Planned]
+Not in QueryTap yet. This page describes planned behaviour for a later release and will change as the code lands.
 :::
 
 QueryTap handles two separate TLS connections:

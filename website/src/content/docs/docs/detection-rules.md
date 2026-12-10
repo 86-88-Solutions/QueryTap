@@ -3,6 +3,8 @@ title: Detection rules
 description: The checks QueryTap runs on captured queries and how to tune them.
 ---
 
+_Added in 0.1.0._
+
 QueryTap checks every query against a set of rules as it stores it. Matches show as amber flags in the [query log](/docs/query-log/) and are grouped in **Issues**.
 
 ## Built-in rules

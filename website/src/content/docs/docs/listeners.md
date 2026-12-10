@@ -3,6 +3,8 @@ title: Listeners
 description: How QueryTap listeners accept connections and forward them to your database.
 ---
 
+_Added in 0.1.0._
+
 A listener is one local port that QueryTap accepts connections on, tied to one PostgreSQL server. Run several at once, for example one per service or one per database.
 
 ![The Listeners screen with two running listeners and their local and upstream addresses](../../../assets/screenshots/listeners/listeners.png)
