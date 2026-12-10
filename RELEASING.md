@@ -29,7 +29,7 @@ Linux builds run on Ubuntu 22.04 so the AppImage and `.deb` work on older glibc 
    git push origin v0.1.0
    ```
 
-   Tags with a suffix (for example `v0.1.0-beta.1`) become prereleases. A prerelease uses the `Unreleased` section of the changelog if it has no section of its own.
+   Tags with a suffix (for example `v0.1.0-rc.1`) become prereleases. They build the current app version, so tag `v0.1.0-rc.1` while the app is still `0.1.0`. This keeps the Windows MSI happy, since it only accepts numeric versions. A prerelease uses the `Unreleased` section of the changelog if it has no section of its own.
 3. Approve the `release` environment deployment in the workflow run.
 4. When the run finishes, open the draft release, check the assets and notes, then publish it.
 
