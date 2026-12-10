@@ -17,8 +17,48 @@ env:
   RUSTFLAGS: -D warnings
 
 jobs:
+  # Decides which jobs a pull request needs, from the files it changes.
+  # Pushes to main always run everything. A change to this file also runs everything.
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    outputs:
+      rust: ${{ steps.filter.outputs.rust }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@v6
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+
+      - id: filter
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # The checkout is the PR merge commit, so its first parent is the base branch.
+          files=$(git diff --name-only HEAD^1 HEAD)
+          printf 'Changed files:\n%s\n' "$files"
+
+          ci='^\.github/workflows/ci\.yml$'
+          rust="$ci|^Cargo\.(toml|lock)$|^src-tauri/|^crates/|^rust-toolchain|^\.cargo/|^(\.)?(rustfmt|clippy)\.toml$"
+          # The frontend runs for any file outside these paths, so new root config files are covered.
+          not_frontend='^(src-tauri|crates|website|assets|\.github)/|\.md$|^LICENSE|^Cargo\.(toml|lock)$'
+
+          echo "rust=$(grep -qE "$rust" <<< "$files" && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          if grep -qE "$ci" <<< "$files" || grep -vqE "$not_frontend" <<< "$files"; then
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "frontend=false" >> "$GITHUB_OUTPUT"
+          fi
+          cat "$GITHUB_OUTPUT"
+
   rust:
     name: Rust (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -54,6 +94,8 @@ jobs:
 
   frontend:
     name: Frontend
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -71,6 +113,8 @@ jobs:
 
   integration:
     name: Integration (PostgreSQL)
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-22.04
     services:
       postgres:
@@ -120,3 +164,18 @@ jobs:
       # Tests that need a database are marked #[ignore] so `cargo test` works without one.
       - name: Test against PostgreSQL
         run: cargo test --workspace --locked -- --ignored
+
+  # The one check to mark as required in the main ruleset. Skipped jobs count as passed,
+  # failed or cancelled jobs fail it.
+  result:
+    name: CI result
+    needs: [changes, rust, frontend, integration]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo '${{ toJSON(needs) }}'
+          if [ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" = true ]; then
+            echo "A required job failed or was cancelled."
+            exit 1
+          fi
