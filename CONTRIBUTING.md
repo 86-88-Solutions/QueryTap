@@ -66,6 +66,7 @@ npm test
 - **Link the issue** your PR addresses, for example `Fixes #123`.
 - **Add tests** for new behaviour and bug fixes where you can.
 - **Update the docs** when you change behaviour users see.
+- **Use a [Conventional Commits](#commit-messages-and-pr-titles) PR title**, for example `fix(proxy): Handle empty query strings`.
 - **Fill in the PR template** so reviewers know what changed and how you tested it.
 - **Pass CI.** Run formatting, lints and tests locally before you push:
 
@@ -85,11 +86,44 @@ If your change affects users, add a line under `## [Unreleased]` in [CHANGELOG.m
 
 Internal changes such as refactors, CI and tests don't need an entry.
 
-### Commit messages
+### Commit messages and PR titles
 
-Write commit messages in the imperative mood, with a short summary line (about 72 characters or fewer), for example `Add MySQL COM_STMT_EXECUTE parsing`. Add a body when the reason for the change is not obvious.
+We use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/). We squash merge pull requests, so the **PR title becomes the commit on `main`**. A CI check named `PR title` fails until the title follows the format:
 
-We squash merge pull requests, so the PR title becomes the commit on `main`. Make the PR title a clear summary of the change.
+```text
+<type>(<optional scope>): <summary>
+```
+
+For example:
+
+```text
+feat(proxy): Decode COPY messages
+fix(query-log): Keep the selected row after a refresh
+docs: Add a page on TLS listeners
+ci: Cache the pgJDBC jar
+feat(store)!: Change the capture file format
+```
+
+| Type       | Use it for                                          |
+| ---------- | --------------------------------------------------- |
+| `feat`     | A new feature users will see                        |
+| `fix`      | A bug fix                                           |
+| `docs`     | Documentation and the website only                  |
+| `style`    | Formatting with no change in behaviour              |
+| `refactor` | A code change that adds no feature and fixes no bug |
+| `perf`     | A performance improvement                           |
+| `test`     | Adding or fixing tests                              |
+| `build`    | Build setup, packaging and dependencies             |
+| `ci`       | GitHub Actions workflows and CI config              |
+| `chore`    | Other upkeep, such as repo config                   |
+| `revert`   | Reverting an earlier commit                         |
+
+- **Scope** is optional. Use lowercase, and prefer an area label name, such as `proxy`, `query-log`, `storage`, `ui`, `tray`, `website` or `ci`.
+- **Summary** is in the imperative mood (`Add`, not `Added`), with no full stop at the end. Keep the whole title to about 72 characters or fewer.
+- **Breaking changes** add `!` after the type or scope, and explain the change in the PR description under a `BREAKING CHANGE:` line.
+- **`feat` and `fix`** changes usually need a [changelog](#changelog) entry. Other types usually don't.
+
+Commits on your branch don't have to follow the format, since squash merging replaces them. Add a body to the PR description when the reason for the change is not obvious.
 
 ## Documentation and screenshots
 

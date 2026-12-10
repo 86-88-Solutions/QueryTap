@@ -1,6 +1,7 @@
 # Dependabot version updates.
 # Minor and patch updates are grouped into one PR per ecosystem to cut noise.
 # Major updates get their own PRs.
+# Commit prefixes give Conventional Commits titles, such as "build(deps): bump serde".
 # Add "/website" to the npm entry once the website lands in this repo.
 
 version: 2
@@ -13,7 +14,8 @@ updates:
     open-pull-requests-limit: 10
     labels: ["dependencies"]
     commit-message:
-      prefix: "deps(cargo)"
+      prefix: "build"
+      include: scope
     groups:
       cargo-minor-patch:
         update-types: ["minor", "patch"]
@@ -26,7 +28,8 @@ updates:
     open-pull-requests-limit: 10
     labels: ["dependencies"]
     commit-message:
-      prefix: "deps(npm)"
+      prefix: "build"
+      include: scope
     groups:
       npm-minor-patch:
         update-types: ["minor", "patch"]
@@ -38,7 +41,8 @@ updates:
       day: monday
     labels: ["dependencies", "area: ci"]
     commit-message:
-      prefix: "deps(actions)"
+      prefix: "ci"
+      include: scope
     groups:
       github-actions:
         patterns: ["*"]

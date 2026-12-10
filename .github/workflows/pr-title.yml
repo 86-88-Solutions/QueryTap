@@ -1,0 +1,31 @@
+name: PR title
+
+# We squash merge, so the PR title becomes the commit message on main.
+# This checks the title follows Conventional Commits: https://www.conventionalcommits.org/
+# Runs again when the title is edited. Mark "PR title" as a required check next to "CI result".
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions: {}
+
+jobs:
+  title:
+    name: PR title
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          types='feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert'
+          pattern="^($types)(\([a-z0-9][a-z0-9._/-]*\))?!?: [^ ].*[^.]$"
+          printf 'Title: %s\n' "$TITLE"
+          if ! grep -qE "$pattern" <<< "$TITLE"; then
+            echo "::error title=PR title::Use Conventional Commits: <type>(<optional scope>): <summary>. Types: ${types//|/, }. For example: feat(proxy): Decode COPY messages. The summary must not end with a full stop. See CONTRIBUTING.md."
+            exit 1
+          fi
+          # A warning, not a failure: Dependabot titles often run longer.
+          if [ "${#TITLE}" -gt 72 ]; then
+            echo "::warning title=PR title::Try to keep the title to 72 characters or fewer (it has ${#TITLE})."
+          fi
