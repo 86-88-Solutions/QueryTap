@@ -12,6 +12,10 @@ const def: ListenerDef = {
   upstreamHost: 'localhost',
   upstreamPort: 5432,
   autoStart: false,
+  tlsMode: 'off',
+  tlsCaFile: '',
+  tlsClientCert: '',
+  tlsClientKey: '',
 };
 
 test('keeps the form open and shows a start error', async () => {
@@ -49,4 +53,14 @@ test('confirms before deleting', async () => {
   await fireEvent.click(screen.getByRole('button', { name: 'Delete orders-db' }));
   await vi.waitFor(() => expect(onclose).toHaveBeenCalled());
   expect(deleted).toEqual([{ id: 4 }]);
+});
+
+test('shows the TLS fields for the selected mode', async () => {
+  render(ListenerForm, { def, running: false, onclose: vi.fn() });
+  expect(screen.queryByLabelText(/CA bundle/)).toBeNull();
+  await fireEvent.change(screen.getByLabelText('TLS mode'), { target: { value: 'verify' } });
+  expect(screen.getByLabelText(/CA bundle/)).toBeTruthy();
+  expect(screen.getByLabelText(/Client certificate/)).toBeTruthy();
+  await fireEvent.change(screen.getByLabelText('TLS mode'), { target: { value: 'no-verify' } });
+  expect(screen.queryByLabelText(/CA bundle/)).toBeNull();
 });

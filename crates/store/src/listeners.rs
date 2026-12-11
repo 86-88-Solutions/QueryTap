@@ -14,12 +14,19 @@ pub struct ListenerDef {
     pub upstream_host: String,
     pub upstream_port: u16,
     pub auto_start: bool,
+    /// `off`, `no-verify` or `verify`.
+    pub tls_mode: String,
+    /// Paths to PEM files. Empty when unset.
+    pub tls_ca_file: String,
+    pub tls_client_cert: String,
+    pub tls_client_key: String,
 }
 
 impl Store {
     pub fn listeners(&self) -> Result<Vec<ListenerDef>> {
         let mut stmt = self.conn.prepare_cached(
-            "select id, name, bind_host, bind_port, upstream_host, upstream_port, auto_start
+            "select id, name, bind_host, bind_port, upstream_host, upstream_port, auto_start,
+             tls_mode, tls_ca_file, tls_client_cert, tls_client_key
              from listeners order by name, id",
         )?;
         let rows = stmt.query_map([], |r| {
@@ -31,6 +38,10 @@ impl Store {
                 upstream_host: r.get(4)?,
                 upstream_port: r.get(5)?,
                 auto_start: r.get(6)?,
+                tls_mode: r.get(7)?,
+                tls_ca_file: r.get(8)?,
+                tls_client_cert: r.get(9)?,
+                tls_client_key: r.get(10)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -40,10 +51,12 @@ impl Store {
     pub fn save_listener(&self, def: &ListenerDef) -> Result<ListenerDef> {
         let id = self.conn.query_row(
             "insert into listeners
-             (id, name, bind_host, bind_port, upstream_host, upstream_port, auto_start)
-             values (nullif(?1, 0), ?2, ?3, ?4, ?5, ?6, ?7)
+             (id, name, bind_host, bind_port, upstream_host, upstream_port, auto_start,
+              tls_mode, tls_ca_file, tls_client_cert, tls_client_key)
+             values (nullif(?1, 0), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
              on conflict (id) do update set name = ?2, bind_host = ?3, bind_port = ?4,
-               upstream_host = ?5, upstream_port = ?6, auto_start = ?7
+               upstream_host = ?5, upstream_port = ?6, auto_start = ?7,
+               tls_mode = ?8, tls_ca_file = ?9, tls_client_cert = ?10, tls_client_key = ?11
              returning id",
             params![
                 def.id,
@@ -52,7 +65,11 @@ impl Store {
                 def.bind_port,
                 def.upstream_host,
                 def.upstream_port,
-                def.auto_start
+                def.auto_start,
+                def.tls_mode,
+                def.tls_ca_file,
+                def.tls_client_cert,
+                def.tls_client_key
             ],
             |r| r.get(0),
         )?;

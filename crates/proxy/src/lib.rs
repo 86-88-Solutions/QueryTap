@@ -4,6 +4,8 @@
 mod event;
 mod listener;
 pub mod pg;
+mod tls;
 
 pub use event::{ConnectionInfo, DbError, Event, EventSink, Protocol, QueryEvent, channel};
 pub use listener::{Listener, ListenerConfig};
+pub use tls::{TlsConfig, TlsMode};
