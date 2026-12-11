@@ -7,6 +7,7 @@
   import { onMount } from 'svelte';
   import { api, type Plan, type QueryRecord } from '../lib/api';
   import { formatDuration } from '../lib/format';
+  import AskAiButton from './AskAiButton.svelte';
   import PlanNodeRow from './PlanNodeRow.svelte';
 
   let {
@@ -124,6 +125,7 @@
           {#if plan.planningMs !== null}· planning {formatDuration(plan.planningMs * 1000)}{/if}
           {#if plan.executionMs !== null}· execution {formatDuration(plan.executionMs * 1000)}{/if}
         </p>
+        <p><AskAiButton request={{ queryId: query.id, plan }} label="Ask AI about this plan" /></p>
         <ul class="tree">
           <PlanNodeRow node={plan.root} total={plan.executionMs} />
         </ul>

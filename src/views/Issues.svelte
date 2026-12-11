@@ -3,6 +3,7 @@
   import { onDestroy, onMount } from 'svelte';
   import { api, type IssueGroup, type Rechecked, type Rule } from '../lib/api';
   import { formatCount, formatTime } from '../lib/format';
+  import AskAiButton from './AskAiButton.svelte';
   import { ruleLabel, ruleTitle } from '../lib/rules';
 
   let {
@@ -119,6 +120,12 @@
                   <button class="small" onclick={() => onburst(g)}>Show burst</button>
                 {/if}
                 <button class="small" onclick={() => onshow(g)}>Show queries</button>
+                <AskAiButton
+                  request={{
+                    queryId: g.latestQuery,
+                    findings: [{ rule: g.rule, detail: g.detail }],
+                  }}
+                />
                 <button class="small" onclick={() => mute(g.fingerprint)}>
                   Mute<span class="sr-only"> this query</span>
                 </button>

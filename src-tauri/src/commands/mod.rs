@@ -1,6 +1,7 @@
 //! Tauri commands, one module per feature. Add a feature's commands in its own file and list it
 //! here and in the handler list in `lib.rs`.
 
+pub mod askai;
 pub mod autoexplain;
 pub mod ca;
 pub mod explain;
