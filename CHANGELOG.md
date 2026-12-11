@@ -21,6 +21,12 @@ At release time, rename "Unreleased" to the version and date, for example
 The release workflow uses that section as the GitHub release notes.
 -->
 
+## Unreleased
+
+### Added
+
+- Choose what each listener keeps: statements only, statements and parameters, or statements, parameters and the first rows of each result. Values you list, such as `password` or `email` columns and card numbers, are masked before anything is stored. See [Settings](https://querytap.app/docs/settings/#capture-and-masking) and [Listeners](https://querytap.app/docs/listeners/#capture-levels). (#45)
+
 ## [0.1.0] - 2026-12-10
 
 The first release: a PostgreSQL proxy with a query log and detection rules, for Windows, macOS and Linux. Installers are not code signed yet. See [Getting started](https://querytap.app/docs/getting-started/) for the first-launch steps.

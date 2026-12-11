@@ -171,6 +171,7 @@ async fn reports_unreachable_upstream_to_the_client() {
         id: 1,
         bind: "127.0.0.1:0".parse().unwrap(),
         upstream,
+        capture: Default::default(),
     };
     let listener = querytap_proxy::Listener::start(config, sink).await.unwrap();
     let conf = format!(
@@ -182,4 +183,45 @@ async fn reports_unreachable_upstream_to_the_client() {
     };
     let message = err.as_db_error().expect("an ErrorResponse").message();
     assert!(message.starts_with("QueryTap could not reach"), "{message}");
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL"]
+async fn masks_values_in_both_protocols() {
+    use querytap_proxy::{Capture, CaptureLevel, MaskConfig};
+
+    let capture = Capture::new(CaptureLevel::Responses, &MaskConfig::default()).unwrap();
+    let mut proxy = common::start_with(1024, capture).await;
+    let client = proxy.client().await;
+
+    client
+        .batch_execute("create temp table users (name text, email text)")
+        .await
+        .unwrap();
+    let sql = "insert into users (name, email) values ('ann', 'ann@example.com')";
+    client.simple_query(sql).await.unwrap();
+    let q = proxy
+        .query("insert into users (name, email) values ('ann', '***')")
+        .await;
+    assert_eq!(q.protocol, Protocol::Simple);
+
+    let sql = "select name, email from users where email = 'ann@example.com'";
+    client.simple_query(sql).await.unwrap();
+    let q = proxy
+        .query("select name, email from users where email = '***'")
+        .await;
+    assert_eq!(
+        q.response.unwrap().rows,
+        vec![vec![Some("ann".into()), Some("***".into())]]
+    );
+
+    let sql = "select name, email from users where email = $1";
+    client.query(sql, &[&"ann@example.com"]).await.unwrap();
+    let q = proxy.query(sql).await;
+    assert_eq!(q.protocol, Protocol::Extended);
+    assert_eq!(q.params, vec![Some("***".to_string())]);
+    assert_eq!(
+        q.response.unwrap().rows,
+        vec![vec![Some("ann".into()), Some("***".into())]]
+    );
 }

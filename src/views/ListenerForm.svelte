@@ -98,6 +98,22 @@
     </section>
 
     <section class="panel">
+      <h2>Capture</h2>
+      <label class="field">
+        <span class="label">What to keep</span>
+        <select bind:value={form.capture}>
+          <option value="statements">Statements only</option>
+          <option value="parameters">Statements and parameters</option>
+          <option value="responses">Statements, parameters and responses</option>
+        </select>
+      </label>
+      <p class="muted">
+        Responses keep the first 100 rows of each result. Masking rules in Settings apply before
+        anything is saved.
+      </p>
+    </section>
+
+    <section class="panel">
       <label class="check">
         <input type="checkbox" bind:checked={form.autoStart} /> Start when QueryTap opens
       </label>

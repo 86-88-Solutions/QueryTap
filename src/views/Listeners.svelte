@@ -44,6 +44,7 @@
       upstreamHost: 'localhost',
       upstreamPort: 5432,
       autoStart: true,
+      capture: 'parameters',
     };
   }
 

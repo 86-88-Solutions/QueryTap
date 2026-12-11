@@ -43,9 +43,19 @@ pub struct QueryEvent {
     pub sql: Arc<str>,
     pub params: Vec<Option<String>>,
     pub rows: Option<u64>,
+    /// The first rows the server returned. Only set when the listener captures responses.
+    pub response: Option<Response>,
     pub command: Option<String>,
     pub error: Option<DbError>,
     pub protocol: Protocol,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Response {
+    pub columns: Vec<String>,
+    pub rows: Vec<Vec<Option<String>>>,
+    /// More rows came back than were kept.
+    pub truncated: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

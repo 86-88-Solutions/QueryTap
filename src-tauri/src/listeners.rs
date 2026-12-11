@@ -3,7 +3,7 @@ use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Mutex;
 
-use querytap_proxy::{EventSink, Listener, ListenerConfig};
+use querytap_proxy::{Capture, EventSink, Listener, ListenerConfig, MaskConfig};
 use querytap_store::ListenerDef;
 use serde::Serialize;
 
@@ -33,7 +33,12 @@ pub struct Listeners {
 }
 
 impl Listeners {
-    pub async fn start(&self, def: &ListenerDef, sink: EventSink) -> Result<(), String> {
+    pub async fn start(
+        &self,
+        def: &ListenerDef,
+        masking: &MaskConfig,
+        sink: EventSink,
+    ) -> Result<(), String> {
         self.stop(def.id).await;
         let result = async {
             let bind = bind_addr(def)?;
@@ -41,6 +46,7 @@ impl Listeners {
                 id: def.id,
                 bind,
                 upstream: upstream_addr(def),
+                capture: Capture::new(def.capture, masking)?,
             };
             Listener::start(config, sink)
                 .await
@@ -165,6 +171,7 @@ mod tests {
             upstream_host: "localhost".into(),
             upstream_port: 5432,
             auto_start: false,
+            capture: Default::default(),
         }
     }
 
@@ -212,7 +219,10 @@ mod tests {
         let (sink, _rx) = querytap_proxy::channel(8);
         let listeners = Listeners::default();
 
-        let err = listeners.start(&def(port), sink.clone()).await.unwrap_err();
+        let err = listeners
+            .start(&def(port), &Default::default(), sink.clone())
+            .await
+            .unwrap_err();
         assert_eq!(
             err,
             format!("Port {port} is already in use. Pick another local port.")
@@ -220,7 +230,10 @@ mod tests {
         assert_eq!(listeners.status(vec![def(port)])[0].state, State::Error);
 
         drop(taken);
-        listeners.start(&def(port), sink).await.unwrap();
+        listeners
+            .start(&def(port), &Default::default(), sink)
+            .await
+            .unwrap();
         let status = &listeners.status(vec![def(port)])[0];
         assert_eq!(
             (status.state, status.error.as_deref()),

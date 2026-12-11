@@ -8,6 +8,7 @@ mod writer;
 pub use issues::IssueGroup;
 pub use listeners::ListenerDef;
 pub use querytap_detect::{Issue, Rule, Rules};
+pub use querytap_proxy::{CaptureLevel, MaskConfig, MaskMode};
 pub use retention::{Pruned, Retention, Usage};
 pub use writer::spawn_writer;
 
@@ -15,7 +16,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use querytap_detect::{Analysis, Detector};
-use querytap_proxy::{DbError, Event, Protocol, QueryEvent};
+use querytap_proxy::{DbError, Event, Protocol, QueryEvent, Response};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use serde::de::DeserializeOwned;
@@ -82,6 +83,10 @@ const MIGRATIONS: &[&str] = &[
     create index issues_query on issues (query_id);
     create index issues_group on issues (rule, fingerprint);
 ",
+    r"
+    alter table queries add column response text;
+    alter table listeners add column capture text not null default 'parameters';
+",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -123,6 +128,7 @@ pub struct QueryRecord {
     pub sql: Arc<str>,
     pub params: Vec<Option<String>>,
     pub rows: Option<u64>,
+    pub response: Option<Response>,
     pub command: Option<String>,
     pub error: Option<DbError>,
     pub protocol: Protocol,
@@ -190,8 +196,8 @@ impl Store {
                 tx.prepare_cached("update connections set closed_at = ? where id = ?")?;
             let mut query = tx.prepare_cached(
                 "insert into queries
-                 (listener, connection, started_at, duration_us, sql, params, rows, command, error, protocol, fingerprint)
-                 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                 (listener, connection, started_at, duration_us, sql, params, rows, command, error, protocol, fingerprint, response)
+                 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )?;
             let mut issue = tx.prepare_cached(
                 "insert into issues (query_id, rule, detail, fingerprint, started_at)
@@ -236,6 +242,7 @@ impl Store {
                             q.error.as_ref().map(serde_json::to_string).transpose()?,
                             protocol_name(q.protocol),
                             analysis.fingerprint,
+                            q.response.as_ref().map(serde_json::to_string).transpose()?,
                         ])?;
                         let id = tx.last_insert_rowid();
                         for i in &analysis.issues {
@@ -263,7 +270,8 @@ impl Store {
             "select id, listener, connection, started_at, duration_us, sql, params, rows, command, error, protocol,
                fingerprint,
                (select json_group_array(json_object('rule', rule, 'detail', detail))
-                from issues where query_id = queries.id)
+                from issues where query_id = queries.id),
+               response
              from queries where id < ? and id > ?",
         );
         let mut args: Vec<Value> = vec![
@@ -329,6 +337,7 @@ impl Store {
                     sql: r.get::<_, String>(5)?.into(),
                     params: Vec::new(),
                     rows: r.get(7)?,
+                    response: None,
                     command: r.get(8)?,
                     error: None,
                     protocol: if r.get::<_, String>(10)? == "simple" {
@@ -342,10 +351,12 @@ impl Store {
                 r.get::<_, String>(6)?,
                 r.get::<_, Option<String>>(9)?,
                 r.get::<_, String>(12)?,
+                r.get::<_, Option<String>>(13)?,
             ))
         })?;
         rows.map(|row| {
-            let (mut record, params, error, issues) = row?;
+            let (mut record, params, error, issues, response) = row?;
+            record.response = response.as_deref().map(serde_json::from_str).transpose()?;
             record.params = serde_json::from_str(&params)?;
             record.error = error.as_deref().map(serde_json::from_str).transpose()?;
             record.issues = serde_json::from_str(&issues)?;
@@ -407,6 +418,7 @@ fn record(id: i64, connection: u64, q: &QueryEvent, analysis: Analysis) -> Query
         sql: q.sql.clone(),
         params: q.params.clone(),
         rows: q.rows,
+        response: q.response.clone(),
         command: q.command.clone(),
         error: q.error.clone(),
         protocol: q.protocol,

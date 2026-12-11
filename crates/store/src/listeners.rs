@@ -1,6 +1,8 @@
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
+use querytap_proxy::{CaptureLevel, MaskConfig};
+
 use crate::{Result, Store};
 
 /// A listener as the user configured it. `id` is 0 until it is first saved.
@@ -14,12 +16,14 @@ pub struct ListenerDef {
     pub upstream_host: String,
     pub upstream_port: u16,
     pub auto_start: bool,
+    #[serde(default)]
+    pub capture: CaptureLevel,
 }
 
 impl Store {
     pub fn listeners(&self) -> Result<Vec<ListenerDef>> {
         let mut stmt = self.conn.prepare_cached(
-            "select id, name, bind_host, bind_port, upstream_host, upstream_port, auto_start
+            "select id, name, bind_host, bind_port, upstream_host, upstream_port, auto_start, capture
              from listeners order by name, id",
         )?;
         let rows = stmt.query_map([], |r| {
@@ -31,6 +35,7 @@ impl Store {
                 upstream_host: r.get(4)?,
                 upstream_port: r.get(5)?,
                 auto_start: r.get(6)?,
+                capture: CaptureLevel::parse(&r.get::<_, String>(7)?).unwrap_or_default(),
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -40,10 +45,10 @@ impl Store {
     pub fn save_listener(&self, def: &ListenerDef) -> Result<ListenerDef> {
         let id = self.conn.query_row(
             "insert into listeners
-             (id, name, bind_host, bind_port, upstream_host, upstream_port, auto_start)
-             values (nullif(?1, 0), ?2, ?3, ?4, ?5, ?6, ?7)
+             (id, name, bind_host, bind_port, upstream_host, upstream_port, auto_start, capture)
+             values (nullif(?1, 0), ?2, ?3, ?4, ?5, ?6, ?7, ?8)
              on conflict (id) do update set name = ?2, bind_host = ?3, bind_port = ?4,
-               upstream_host = ?5, upstream_port = ?6, auto_start = ?7
+               upstream_host = ?5, upstream_port = ?6, auto_start = ?7, capture = ?8
              returning id",
             params![
                 def.id,
@@ -52,7 +57,8 @@ impl Store {
                 def.bind_port,
                 def.upstream_host,
                 def.upstream_port,
-                def.auto_start
+                def.auto_start,
+                def.capture.as_str()
             ],
             |r| r.get(0),
         )?;
@@ -64,5 +70,15 @@ impl Store {
         self.conn
             .execute("delete from listeners where id = ?", [id])?;
         Ok(())
+    }
+}
+
+impl Store {
+    pub fn masking(&self) -> Result<MaskConfig> {
+        self.setting("masking")
+    }
+
+    pub fn set_masking(&self, masking: &MaskConfig) -> Result<()> {
+        self.set_setting("masking", masking)
     }
 }

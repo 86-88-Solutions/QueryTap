@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::{Instant, SystemTime};
 
 use super::{DecodeError, Frame, Framer, Reader};
+use crate::capture::{Capture, CaptureLevel, MAX_RESPONSE_ROWS};
 use crate::event::{DbError, Event, Protocol, QueryEvent, now_ms, to_ms};
 
 const MAX_FRONTEND_BODY: usize = 8 << 20;
@@ -20,6 +21,19 @@ fn keep_backend(tag: u8) -> bool {
     matches!(tag, b'C' | b'E' | b't')
 }
 
+fn keep_backend_rows(tag: u8) -> bool {
+    matches!(tag, b'C' | b'E' | b't' | b'T' | b'D')
+}
+
+#[derive(Debug, Clone)]
+struct Column {
+    name: String,
+    oid: u32,
+    binary: bool,
+}
+
+type Columns = Arc<[Column]>;
+
 #[derive(Debug)]
 struct Exec {
     sql: Arc<str>,
@@ -28,6 +42,10 @@ struct Exec {
     started_at: SystemTime,
     started: Instant,
     data_rows: u64,
+    portal: String,
+    columns: Option<Columns>,
+    rows: Vec<Vec<Option<String>>>,
+    rows_truncated: bool,
     command: Option<String>,
     error: Option<DbError>,
 }
@@ -41,6 +59,10 @@ impl Exec {
             started_at: SystemTime::now(),
             started: Instant::now(),
             data_rows: 0,
+            portal: String::new(),
+            columns: None,
+            rows: Vec::new(),
+            rows_truncated: false,
             command: None,
             error: None,
         }
@@ -53,7 +75,10 @@ enum Pending {
     Parse(Arc<str>),
     Bind(Arc<str>),
     /// Describe of a prepared statement (with its name) or of a portal.
-    Describe(Option<String>),
+    Describe {
+        statement: bool,
+        name: String,
+    },
     Close,
     Execute(Exec),
     Query(Exec),
@@ -65,12 +90,15 @@ enum Pending {
 struct Statement {
     sql: Arc<str>,
     types: Vec<u32>,
+    columns: Option<Columns>,
 }
 
 #[derive(Debug, Clone)]
 struct Portal {
+    statement: String,
     sql: Arc<str>,
     params: Vec<Option<String>>,
+    columns: Option<Columns>,
 }
 
 /// Read-only decoder for one proxied connection. Feed it both directions in the order the
@@ -85,20 +113,32 @@ pub struct Session {
     pending: VecDeque<Pending>,
     statements: HashMap<String, Statement>,
     portals: HashMap<String, Portal>,
+    capture: Arc<Capture>,
+    responses: bool,
     failed: bool,
 }
 
 impl Session {
-    pub fn new(listener: u64, connection: u64) -> Self {
+    pub fn new(listener: u64, connection: u64, capture: Arc<Capture>) -> Self {
+        let responses = capture.level() == CaptureLevel::Responses;
         Self {
             listener,
             connection,
             frontend: Framer::new(keep_frontend, MAX_FRONTEND_BODY),
-            backend: Framer::new(keep_backend, 64 << 10),
+            backend: Framer::new(
+                if responses {
+                    keep_backend_rows
+                } else {
+                    keep_backend
+                },
+                64 << 10,
+            ),
             frames: Vec::new(),
             pending: VecDeque::new(),
             statements: HashMap::new(),
             portals: HashMap::new(),
+            capture,
+            responses,
             failed: false,
         }
     }
@@ -174,16 +214,18 @@ impl Session {
                     Statement {
                         sql: sql.clone(),
                         types,
+                        columns: None,
                     },
                 );
                 Pending::Parse(sql)
             }
             (b'B', Some(body)) => {
-                let (portal, statement, values) = parse_bind(body)?;
-                let (sql, types) = match self.statements.get(statement) {
-                    Some(s) => (s.sql.clone(), s.types.as_slice()),
-                    None => ("/* unknown statement */".into(), &[][..]),
+                let (portal, statement, values, result_formats) = parse_bind(body)?;
+                let (sql, types, columns) = match self.statements.get(statement) {
+                    Some(s) => (s.sql.clone(), s.types.as_slice(), s.columns.as_ref()),
+                    None => ("/* unknown statement */".into(), &[][..], None),
                 };
+                let columns = columns.map(|c| with_formats(c, &result_formats));
                 let params = values
                     .into_iter()
                     .enumerate()
@@ -192,8 +234,10 @@ impl Session {
                 self.portals.insert(
                     portal.to_owned(),
                     Portal {
+                        statement: statement.to_owned(),
                         sql: sql.clone(),
                         params,
+                        columns,
                     },
                 );
                 Pending::Bind(sql)
@@ -201,11 +245,21 @@ impl Session {
             (b'P' | b'B', None) => Pending::Parse("/* statement too large to capture */".into()),
             (b'E', Some(body)) => {
                 let portal = Reader::new(body).cstr()?;
-                let Portal { sql, params } = self.portals.get(portal).cloned().unwrap_or(Portal {
+                let Portal {
+                    sql,
+                    params,
+                    columns,
+                    ..
+                } = self.portals.get(portal).cloned().unwrap_or(Portal {
+                    statement: String::new(),
                     sql: "/* unknown portal */".into(),
                     params: Vec::new(),
+                    columns: None,
                 });
-                Pending::Execute(Exec::new(sql, params, Protocol::Extended))
+                let mut exec = Exec::new(sql, params, Protocol::Extended);
+                exec.columns = columns;
+                exec.portal = portal.to_owned();
+                Pending::Execute(exec)
             }
             (b'C', Some(body)) => {
                 let mut r = Reader::new(body);
@@ -222,7 +276,10 @@ impl Session {
                 let mut r = Reader::new(body);
                 let kind = r.u8()?;
                 let name = r.cstr()?;
-                Pending::Describe((kind == b'S').then(|| name.to_owned()))
+                Pending::Describe {
+                    statement: kind == b'S',
+                    name: name.to_owned(),
+                }
             }
             (b'S', _) => Pending::Sync,
             (b'F', _) => Pending::FunctionCall,
@@ -239,7 +296,10 @@ impl Session {
     ) -> Result<(), DecodeError> {
         match (frame.tag(), &frame) {
             (b't', Frame::Message { body, .. }) => {
-                if let Some(Pending::Describe(Some(name))) = self.pending.front()
+                if let Some(Pending::Describe {
+                    statement: true,
+                    name,
+                }) = self.pending.front()
                     && let Some(statement) = self.statements.get_mut(name)
                 {
                     let mut r = Reader::new(body);
@@ -252,15 +312,51 @@ impl Session {
                 self.pending.pop_front();
             }
             (b'T' | b'n', _) => {
-                if matches!(self.pending.front(), Some(Pending::Describe(_))) {
-                    self.pending.pop_front();
+                let columns = match &frame {
+                    Frame::Message { tag: b'T', body } if self.responses => {
+                        Some(parse_columns(body)?)
+                    }
+                    _ => None,
+                };
+                match self.pending.front_mut() {
+                    Some(Pending::Describe { statement, name }) => {
+                        if let Some(columns) = columns {
+                            if *statement {
+                                if let Some(s) = self.statements.get_mut(name.as_str()) {
+                                    s.columns = Some(columns);
+                                }
+                            } else if let Some(p) = self.portals.get_mut(name.as_str()) {
+                                if let Some(s) = self.statements.get_mut(&p.statement)
+                                    && s.columns.is_none()
+                                {
+                                    s.columns = Some(with_formats(&columns, &[0]));
+                                }
+                                p.columns = Some(columns);
+                            }
+                        }
+                        self.pending.pop_front();
+                    }
+                    Some(Pending::Query(exec)) => exec.columns = columns,
+                    _ => {}
                 }
             }
             (b'D', _) => {
+                let described = match self.pending.front() {
+                    Some(Pending::Execute(exec)) if self.responses && exec.columns.is_none() => {
+                        self.portals
+                            .get(&exec.portal)
+                            .and_then(|p| p.columns.clone())
+                    }
+                    _ => None,
+                };
                 if let Some(Pending::Execute(exec) | Pending::Query(exec)) =
                     self.pending.front_mut()
                 {
                     exec.data_rows += 1;
+                    if self.responses {
+                        exec.columns = exec.columns.take().or(described);
+                        exec.add_row(&frame);
+                    }
                 }
             }
             (b'C', Frame::Message { body, .. }) => {
@@ -334,25 +430,103 @@ impl Session {
         }
     }
 
-    fn finish(&self, exec: Exec) -> Event {
+    fn finish(&self, mut exec: Exec) -> Event {
         let rows = exec
             .command
             .as_deref()
             .and_then(rows_from_tag)
             .or((exec.data_rows > 0).then_some(exec.data_rows));
+        let response =
+            (self.responses && (exec.columns.is_some() || !exec.rows.is_empty())).then(|| {
+                let names = exec
+                    .columns
+                    .as_ref()
+                    .map(|c| c.iter().map(|c| c.name.clone()).collect());
+                self.capture
+                    .response(names, std::mem::take(&mut exec.rows), exec.rows_truncated)
+            });
+        let (sql, params) = self.capture.query(exec.sql, exec.params);
         Event::Query(QueryEvent {
             listener: self.listener,
             connection: self.connection,
             started_at_ms: to_ms(exec.started_at),
             duration_us: exec.started.elapsed().as_micros() as u64,
-            sql: exec.sql,
-            params: exec.params,
+            sql,
+            params,
             rows,
+            response,
             command: exec.command,
             error: exec.error,
             protocol: exec.protocol,
         })
     }
+}
+
+impl Exec {
+    fn add_row(&mut self, frame: &Frame) {
+        if self.rows.len() >= MAX_RESPONSE_ROWS {
+            self.rows_truncated = true;
+            return;
+        }
+        let row = match frame {
+            Frame::Message { body, .. } => parse_row(body, self.columns.as_deref().unwrap_or(&[])),
+            Frame::Skipped { .. } => Err(DecodeError::new("row too large to capture")),
+        };
+        match row {
+            Ok(row) => self.rows.push(row),
+            Err(_) => self.rows_truncated = true,
+        }
+    }
+}
+
+fn parse_columns(body: &[u8]) -> Result<Columns, DecodeError> {
+    let mut r = Reader::new(body);
+    (0..r.i16()?)
+        .map(|_| {
+            let name = r.cstr()?.to_owned();
+            r.bytes(6)?;
+            let oid = r.i32()? as u32;
+            r.bytes(6)?;
+            Ok(Column {
+                name,
+                oid,
+                binary: r.i16()? == 1,
+            })
+        })
+        .collect()
+}
+
+/// Applies the result format codes from Bind: none means text, one applies to all columns.
+fn with_formats(columns: &Columns, formats: &[i16]) -> Columns {
+    columns
+        .iter()
+        .enumerate()
+        .map(|(i, c)| Column {
+            binary: match formats {
+                [] => c.binary,
+                [format] => *format == 1,
+                formats => formats.get(i) == Some(&1),
+            },
+            ..c.clone()
+        })
+        .collect()
+}
+
+fn parse_row(body: &[u8], columns: &[Column]) -> Result<Vec<Option<String>>, DecodeError> {
+    let mut r = Reader::new(body);
+    (0..r.i16()? as usize)
+        .map(|i| {
+            let len = r.i32()?;
+            if len < 0 {
+                return Ok(None);
+            }
+            let value = r.bytes(len as usize)?;
+            Ok(Some(match columns.get(i) {
+                Some(c) if c.binary => binary(value, c.oid).unwrap_or_else(|| hex(value)),
+                _ => text(value),
+            }))
+        })
+        .collect()
 }
 
 enum Value<'a> {
@@ -369,7 +543,7 @@ impl Value<'_> {
     }
 }
 
-type BindValues<'a> = (&'a str, &'a str, Vec<Option<Value<'a>>>);
+type BindValues<'a> = (&'a str, &'a str, Vec<Option<Value<'a>>>, Vec<i16>);
 
 fn parse_bind(body: &[u8]) -> Result<BindValues<'_>, DecodeError> {
     let mut r = Reader::new(body);
@@ -398,7 +572,8 @@ fn parse_bind(body: &[u8]) -> Result<BindValues<'_>, DecodeError> {
             Value::Text(value)
         }));
     }
-    Ok((portal, statement, values))
+    let result_formats = (0..r.i16()?).map(|_| r.i16()).collect::<Result<_, _>>()?;
+    Ok((portal, statement, values, result_formats))
 }
 
 /// Renders common binary-format parameters as text. Other types fall back to hex.

@@ -12,6 +12,7 @@ const def: ListenerDef = {
   upstreamHost: 'localhost',
   upstreamPort: 5432,
   autoStart: false,
+  capture: 'parameters',
 };
 
 test('keeps the form open and shows a start error', async () => {
@@ -49,4 +50,19 @@ test('confirms before deleting', async () => {
   await fireEvent.click(screen.getByRole('button', { name: 'Delete orders-db' }));
   await vi.waitFor(() => expect(onclose).toHaveBeenCalled());
   expect(deleted).toEqual([{ id: 4 }]);
+});
+
+test('saves the capture level', async () => {
+  const saved: ListenerDef[] = [];
+  mockIPC((cmd, args) => {
+    if (cmd === 'save_listener') {
+      const listener = (args as { def: ListenerDef }).def;
+      saved.push(listener);
+      return { ...listener, state: 'running', error: null, connections: 0 };
+    }
+  });
+  render(ListenerForm, { def, running: false, onclose: () => {} });
+  await fireEvent.change(screen.getByLabelText('What to keep'), { target: { value: 'responses' } });
+  await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await vi.waitFor(() => expect(saved[0]?.capture).toBe('responses'));
 });

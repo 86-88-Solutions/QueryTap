@@ -12,6 +12,7 @@ const orders: ListenerStatus = {
   upstreamHost: 'localhost',
   upstreamPort: 5432,
   autoStart: true,
+  capture: 'parameters',
   state: 'running',
   error: null,
   connections: 3,
@@ -77,6 +78,7 @@ test('adds a listener on the next free port', async () => {
         upstreamHost: 'localhost',
         upstreamPort: 5432,
         autoStart: true,
+        capture: 'parameters',
       },
     },
   });

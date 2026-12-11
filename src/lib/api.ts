@@ -5,6 +5,10 @@ export type Usage = { bytes: number; queries: number };
 export type Storage = { path: string; retention: Retention; usage: Usage };
 export type Pruned = { queries: number };
 
+export type CaptureLevel = 'statements' | 'parameters' | 'responses';
+export type MaskMode = 'off' | 'rules' | 'all';
+export type MaskConfig = { mode: MaskMode; columns: string[]; patterns: string[] };
+
 export type ListenerDef = {
   id: number;
   name: string;
@@ -13,6 +17,7 @@ export type ListenerDef = {
   upstreamHost: string;
   upstreamPort: number;
   autoStart: boolean;
+  capture: CaptureLevel;
 };
 export type ListenerState = 'running' | 'stopped' | 'error';
 export type ListenerStatus = ListenerDef & {
@@ -40,6 +45,11 @@ export type Rules = {
   selectStar: boolean;
 };
 export type DbError = { severity: string; code: string; message: string };
+export type QueryResponse = {
+  columns: string[];
+  rows: (string | null)[][];
+  truncated: boolean;
+};
 export type QueryRecord = {
   id: number;
   listener: number;
@@ -49,6 +59,7 @@ export type QueryRecord = {
   sql: string;
   params: (string | null)[];
   rows: number | null;
+  response: QueryResponse | null;
   command: string | null;
   error: DbError | null;
   protocol: 'simple' | 'extended';
@@ -84,5 +95,7 @@ export const api = {
   queries: (filter: QueryFilter) => invoke<QueryRecord[]>('queries', { filter }),
   rules: () => invoke<Rules>('rules'),
   setRules: (rules: Rules) => invoke<void>('set_rules', { rules }),
+  masking: () => invoke<MaskConfig>('masking'),
+  setMasking: (masking: MaskConfig) => invoke<void>('set_masking', { masking }),
   issueGroups: () => invoke<IssueGroup[]>('issue_groups'),
 };

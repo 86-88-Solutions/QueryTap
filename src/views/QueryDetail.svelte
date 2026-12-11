@@ -75,6 +75,33 @@
     </table>
   {/if}
 
+  {#if query.response}
+    <h2>Response</h2>
+    <div class="scroll">
+      <table class="rows">
+        <thead>
+          <tr>
+            {#each query.response.columns as column, i (i)}<th scope="col">{column}</th>{/each}
+          </tr>
+        </thead>
+        <tbody>
+          {#each query.response.rows as row, r (r)}
+            <tr>
+              {#each row as value, c (c)}
+                <td class="mono">
+                  {#if value === null}<span class="muted">NULL</span>{:else}{value}{/if}
+                </td>
+              {/each}
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+    {#if query.response.truncated}
+      <p class="muted">Showing the first {query.response.rows.length} rows.</p>
+    {/if}
+  {/if}
+
   <div class="actions">
     <button class="small" onclick={copy}>{copied ? 'Copied' : 'Copy SQL'}</button>
     <button class="small" onclick={() => onconnection(query.connection)}>
@@ -84,6 +111,15 @@
 </aside>
 
 <style>
+  .scroll {
+    overflow-x: auto;
+  }
+
+  .rows th {
+    text-align: left;
+    white-space: nowrap;
+  }
+
   aside {
     display: flex;
     flex-direction: column;
