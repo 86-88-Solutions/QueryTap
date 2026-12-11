@@ -96,7 +96,7 @@ jobs:
         if: runner.os == 'macOS'
         timeout-minutes: 4
         run: |
-          set -x
+          set +e -x
           openssl req -x509 -newkey rsa:2048 -nodes -keyout /tmp/k.pem -out /tmp/c.pem -subj "/CN=QueryTap local CA" -days 2 -addext basicConstraints=critical,CA:TRUE
           t() { perl -e 'alarm 30; exec @ARGV' "$@" </dev/null; echo "exit $?"; }
           t security verify-cert -c /tmp/c.pem
