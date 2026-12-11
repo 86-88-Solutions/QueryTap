@@ -28,6 +28,8 @@ pub enum Rule {
     WriteWithoutWhere,
     LeadingWildcardLike,
     LimitWithoutOrder,
+    FullScan,
+    BadEstimate,
 }
 
 impl Rule {
@@ -42,6 +44,8 @@ impl Rule {
             Rule::WriteWithoutWhere => "write_without_where",
             Rule::LeadingWildcardLike => "leading_wildcard_like",
             Rule::LimitWithoutOrder => "limit_without_order",
+            Rule::FullScan => "full_scan",
+            Rule::BadEstimate => "bad_estimate",
         }
     }
 
@@ -56,6 +60,8 @@ impl Rule {
             Rule::WriteWithoutWhere,
             Rule::LeadingWildcardLike,
             Rule::LimitWithoutOrder,
+            Rule::FullScan,
+            Rule::BadEstimate,
         ]
         .into_iter()
         .find(|r| r.as_str() == s)

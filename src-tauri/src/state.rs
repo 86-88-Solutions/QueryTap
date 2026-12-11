@@ -27,7 +27,9 @@ impl AppState {
         let store = Arc::new(Mutex::new(store));
         let (sink, events) = querytap_proxy::channel(EVENT_CAPACITY);
         let app = app.clone();
+        let auto = store.clone();
         querytap_store::spawn_writer(store.clone(), events, move |records| {
+            crate::autoexplain::schedule(&auto, &records);
             let _ = app.emit(QUERIES_EVENT, records);
         });
         Ok(Self {

@@ -84,6 +84,8 @@ pub fn hint(rule: Rule) -> &'static str {
             "A pattern starting with % cannot use an index. Use full-text search or a trigram index."
         }
         Rule::LimitWithoutOrder => "Add an ORDER BY so the rows returned are predictable.",
+        Rule::FullScan => "Add an index on the columns the query filters or joins on.",
+        Rule::BadEstimate => "Run ANALYZE on the table so the planner has current statistics.",
     }
 }
 

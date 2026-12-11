@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AutoExplain from './settings/AutoExplain.svelte';
   import Capture from './settings/Capture.svelte';
   import Rules from './settings/Rules.svelte';
   import TlsCa from './settings/TlsCa.svelte';
@@ -9,6 +10,7 @@
     { id: 'storage', label: 'Storage and retention' },
     { id: 'capture', label: 'Capture and masking' },
     { id: 'rules', label: 'Detection rules' },
+    { id: 'autoexplain', label: 'Auto-EXPLAIN' },
     { id: 'tls', label: 'TLS and local CA' },
     { id: 'updates', label: 'Updates' },
   ];
@@ -38,6 +40,8 @@
       <Capture />
     {:else if current === 'rules'}
       <Rules />
+    {:else if current === 'autoexplain'}
+      <AutoExplain />
     {:else if current === 'tls'}
       <TlsCa />
     {:else if current === 'updates'}

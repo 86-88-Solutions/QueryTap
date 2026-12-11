@@ -9,7 +9,9 @@ export type Rule =
   | 'unknown_traffic'
   | 'write_without_where'
   | 'leading_wildcard_like'
-  | 'limit_without_order';
+  | 'limit_without_order'
+  | 'full_scan'
+  | 'bad_estimate';
 
 export type Issue = { rule: Rule; detail: string };
 

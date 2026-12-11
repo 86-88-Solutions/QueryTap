@@ -1,3 +1,4 @@
+import { autoExplainApi } from './api/autoexplain';
 import { caApi } from './api/ca';
 import { explainApi } from './api/explain';
 import { exportApi } from './api/export';
@@ -8,6 +9,7 @@ import { rulesApi } from './api/rules';
 import { statsApi } from './api/stats';
 import { storageApi } from './api/storage';
 import { tuningApi } from './api/tuning';
+export * from './api/autoexplain';
 export * from './api/ca';
 export * from './api/explain';
 export * from './api/export';
@@ -32,4 +34,5 @@ export const api = {
   ...exportApi,
   ...explainApi,
   ...statsApi,
+  ...autoExplainApi,
 };

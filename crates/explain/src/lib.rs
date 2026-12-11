@@ -2,6 +2,7 @@
 //! engine-neutral tree. Each engine lives in its own module with the same shape as `postgres`.
 
 mod classify;
+mod findings;
 mod plan;
 mod postgres;
 mod tls;
@@ -10,7 +11,8 @@ use std::fmt;
 
 use querytap_proxy::Upstream;
 
-pub use classify::writes;
+pub use classify::{explainable, writes};
+pub use findings::{Finding, Kind, findings};
 pub use plan::{Detail, Plan, PlanNode};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

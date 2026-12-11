@@ -10,6 +10,8 @@ export const ruleLabel: Record<Rule, string> = {
   write_without_where: 'No WHERE',
   leading_wildcard_like: 'LIKE %',
   limit_without_order: 'No ORDER BY',
+  full_scan: 'Full scan',
+  bad_estimate: 'Estimate',
 };
 
 export const ruleTitle: Record<Rule, string> = {
@@ -22,4 +24,6 @@ export const ruleTitle: Record<Rule, string> = {
   write_without_where: 'UPDATE or DELETE without WHERE',
   leading_wildcard_like: 'LIKE with a leading wildcard',
   limit_without_order: 'LIMIT without ORDER BY',
+  full_scan: 'Full scan of a big table',
+  bad_estimate: 'Row estimate far off',
 };

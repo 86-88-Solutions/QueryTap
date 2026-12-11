@@ -1,5 +1,6 @@
 //! Local storage for captured queries and settings, in one SQLite file.
 
+mod autoexplain;
 mod export;
 mod issues;
 mod listeners;
@@ -11,6 +12,7 @@ mod stats;
 mod tuning;
 mod writer;
 
+pub use autoexplain::AutoExplain;
 pub use export::{Exporter, Format, export_queries, inline_params, iso_time};
 pub use issues::{IssueGroup, Rechecked};
 pub use listeners::ListenerDef;
@@ -113,6 +115,12 @@ const MIGRATIONS: &[&str] = &[
     alter table listeners add column client_tls_source text not null default 'local';
     alter table listeners add column client_tls_cert text not null default '';
     alter table listeners add column client_tls_key text not null default '';
+",
+    r"
+    create table plans (
+        query_id integer primary key references queries (id) on delete cascade,
+        plan text not null
+    );
 ",
 ];
 
