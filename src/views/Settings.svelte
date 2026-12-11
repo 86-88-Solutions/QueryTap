@@ -1,10 +1,12 @@
 <script lang="ts">
+  import Capture from './settings/Capture.svelte';
   import Rules from './settings/Rules.svelte';
   import TlsCa from './settings/TlsCa.svelte';
   import Storage from './settings/Storage.svelte';
 
   const sections = [
     { id: 'storage', label: 'Storage and retention' },
+    { id: 'capture', label: 'Capture and masking' },
     { id: 'rules', label: 'Detection rules' },
     { id: 'tls', label: 'TLS and local CA' },
   ];
@@ -30,6 +32,8 @@
   <div class="content">
     {#if current === 'storage'}
       <Storage />
+    {:else if current === 'capture'}
+      <Capture />
     {:else if current === 'rules'}
       <Rules />
     {:else if current === 'tls'}

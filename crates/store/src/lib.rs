@@ -5,9 +5,10 @@ mod listeners;
 mod retention;
 mod writer;
 
-pub use issues::IssueGroup;
+pub use issues::{IssueGroup, Rechecked};
 pub use listeners::ListenerDef;
-pub use querytap_detect::{Issue, Rule, Rules};
+pub use querytap_detect::{Exclusion, Issue, Rule, Rules, RulesOverride, Tuning};
+pub use querytap_proxy::{CaptureLevel, MaskConfig, MaskMode};
 pub use retention::{Pruned, Retention, Usage};
 pub use writer::spawn_writer;
 
@@ -16,7 +17,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use querytap_detect::{Analysis, Detector, Runtime};
-use querytap_proxy::{DbError, Event, Protocol, QueryEvent};
+use querytap_proxy::{DbError, Event, Protocol, QueryEvent, Response};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use serde::de::DeserializeOwned;
@@ -84,6 +85,8 @@ const MIGRATIONS: &[&str] = &[
     create index issues_group on issues (rule, fingerprint);
 ",
     r"
+    alter table queries add column response text;
+    alter table listeners add column capture text not null default 'parameters';
     alter table listeners add column tls_mode text not null default 'off';
     alter table listeners add column tls_ca_file text not null default '';
     alter table listeners add column tls_client_cert text not null default '';
@@ -133,6 +136,7 @@ pub struct QueryRecord {
     pub sql: Arc<str>,
     pub params: Vec<Option<String>>,
     pub rows: Option<u64>,
+    pub response: Option<Response>,
     pub command: Option<String>,
     pub error: Option<DbError>,
     pub protocol: Protocol,
@@ -181,6 +185,8 @@ impl Store {
             detector: Detector::default(),
         };
         store.detector.rules = store.rules()?;
+        let tuning = store.tuning()?;
+        store.detector.set_tuning(tuning);
         Ok(store)
     }
 
@@ -200,8 +206,8 @@ impl Store {
                 tx.prepare_cached("update connections set closed_at = ? where id = ?")?;
             let mut query = tx.prepare_cached(
                 "insert into queries
-                 (listener, connection, started_at, duration_us, sql, params, rows, command, error, protocol, fingerprint)
-                 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                 (listener, connection, started_at, duration_us, sql, params, rows, command, error, protocol, fingerprint, response)
+                 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )?;
             let mut issue = tx.prepare_cached(
                 "insert into issues (query_id, rule, detail, fingerprint, started_at)
@@ -234,6 +240,7 @@ impl Store {
                                     idle_in_txn_ms: q.idle_in_txn_ms,
                                     rows: q.rows,
                                     bytes: q.bytes,
+                                    listener: q.listener,
                                 };
                                 let analysis = self.detector.check_with(
                                     q.connection,
@@ -294,6 +301,7 @@ impl Store {
                             q.error.as_ref().map(serde_json::to_string).transpose()?,
                             protocol_name(q.protocol),
                             analysis.fingerprint,
+                            q.response.as_ref().map(serde_json::to_string).transpose()?,
                         ])?;
                         let id = tx.last_insert_rowid();
                         for i in &analysis.issues {
@@ -320,10 +328,14 @@ impl Store {
             "select id, listener, connection, started_at, duration_us, sql, params, rows, command, error, protocol,
                fingerprint,
                (select json_group_array(json_object('rule', rule, 'detail', detail))
-                from issues where query_id = queries.id)
+                from issues where query_id = queries.id
+                 and fingerprint not in (select value from json_each(?))),
+               response
              from queries where id < ? and id > ?",
         );
+        let muted = serde_json::to_string(&self.tuning()?.muted)?;
         let mut args: Vec<Value> = vec![
+            muted.clone().into(),
             filter.before.unwrap_or(i64::MAX).into(),
             filter.after.unwrap_or(0).into(),
         ];
@@ -349,7 +361,11 @@ impl Store {
             None => {}
         }
         if filter.issues_only || filter.rule.is_some() {
-            sql.push_str(" and exists (select 1 from issues where query_id = queries.id");
+            sql.push_str(
+                " and exists (select 1 from issues where query_id = queries.id
+                  and fingerprint not in (select value from json_each(?))",
+            );
+            args.push(muted.into());
             if let Some(rule) = filter.rule {
                 sql.push_str(" and rule = ?");
                 args.push(rule.as_str().to_owned().into());
@@ -386,6 +402,7 @@ impl Store {
                     sql: r.get::<_, String>(5)?.into(),
                     params: Vec::new(),
                     rows: r.get(7)?,
+                    response: None,
                     command: r.get(8)?,
                     error: None,
                     protocol: if r.get::<_, String>(10)? == "simple" {
@@ -399,10 +416,12 @@ impl Store {
                 r.get::<_, String>(6)?,
                 r.get::<_, Option<String>>(9)?,
                 r.get::<_, String>(12)?,
+                r.get::<_, Option<String>>(13)?,
             ))
         })?;
         rows.map(|row| {
-            let (mut record, params, error, issues) = row?;
+            let (mut record, params, error, issues, response) = row?;
+            record.response = response.as_deref().map(serde_json::from_str).transpose()?;
             record.params = serde_json::from_str(&params)?;
             record.error = error.as_deref().map(serde_json::from_str).transpose()?;
             record.issues = serde_json::from_str(&issues)?;
@@ -464,6 +483,7 @@ fn record(id: i64, connection: u64, q: &QueryEvent, analysis: Analysis) -> Query
         sql: q.sql.clone(),
         params: q.params.clone(),
         rows: q.rows,
+        response: q.response.clone(),
         command: q.command.clone(),
         error: q.error.clone(),
         protocol: q.protocol,
@@ -490,6 +510,7 @@ fn unknown_traffic(
         sql,
         params: Vec::new(),
         rows: None,
+        response: None,
         command: None,
         error: None,
         protocol: Protocol::Simple,

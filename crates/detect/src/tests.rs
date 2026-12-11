@@ -329,3 +329,136 @@ fn shape_rules_report_issues_and_respect_switches() {
         Some(Rule::LimitWithoutOrder)
     );
 }
+
+fn tuned(tuning: Tuning) -> Detector {
+    let mut detector = Detector::new(Rules::default());
+    detector.set_tuning(tuning);
+    detector
+}
+
+fn over(json: &str) -> RulesOverride {
+    serde_json::from_str(json).unwrap()
+}
+
+fn listener(id: u64) -> Runtime {
+    Runtime {
+        listener: id,
+        ..Runtime::default()
+    }
+}
+
+#[test]
+fn listener_overrides_fall_back_to_global_rules() {
+    let mut detector = tuned(Tuning {
+        listeners: [(2, over(r#"{"slowQueryMs": 1000, "selectStar": false}"#))].into(),
+        ..Tuning::default()
+    });
+    let slow = |d: &mut Detector, id| {
+        d.check_with(
+            1,
+            0,
+            500_000,
+            "select id from t order by id limit 1",
+            &listener(id),
+        )
+        .issues
+        .len()
+    };
+    assert_eq!(slow(&mut detector, 1), 1);
+    assert_eq!(slow(&mut detector, 2), 0);
+
+    let star = |d: &mut Detector, id| {
+        d.check_with(1, 0, 0, "select * from t", &listener(id))
+            .issues
+            .len()
+    };
+    assert_eq!(star(&mut detector, 1), 1);
+    assert_eq!(star(&mut detector, 2), 0);
+
+    // A listener setting follows later changes to the global rules it does not override.
+    detector.set_rules(Rules {
+        slow_query_ms: 100,
+        ..Rules::default()
+    });
+    assert_eq!(slow(&mut detector, 1), 1);
+    assert_eq!(
+        detector
+            .rules
+            .with_override(&over(r#"{"slowQueryMs": "x", "nope": 1}"#)),
+        detector.rules
+    );
+}
+
+#[test]
+fn muted_queries_are_not_flagged() {
+    let sql = "select * from orders where id = 7";
+    let mut detector = tuned(Tuning {
+        muted: vec![fingerprint(sql)],
+        ..Tuning::default()
+    });
+    assert!(detector.check(1, 0, 0, sql).issues.is_empty());
+    assert!(detector.check(1, 0, 0, "select * from other").issues.len() == 1);
+}
+
+#[test]
+fn excluded_tables_are_not_flagged_for_that_rule_only() {
+    let mut detector = tuned(Tuning {
+        exclusions: vec![
+            Exclusion {
+                rule: Rule::SelectStar,
+                table: "Schema_Migrations".into(),
+            },
+            Exclusion {
+                rule: Rule::SlowQuery,
+                table: "audit.events".into(),
+            },
+        ],
+        ..Tuning::default()
+    });
+    let rules = |d: &mut Detector, us, sql| {
+        d.check(1, 0, us, sql)
+            .issues
+            .iter()
+            .map(|i| i.rule)
+            .collect::<Vec<_>>()
+    };
+    assert!(rules(&mut detector, 0, "select * from public.schema_migrations").is_empty());
+    // A query that touches an excluded table is not flagged, even if it joins others.
+    assert!(
+        rules(
+            &mut detector,
+            0,
+            "select * from orders o join schema_migrations m on true"
+        )
+        .is_empty()
+    );
+    assert_eq!(
+        rules(&mut detector, 0, "select * from orders"),
+        [Rule::SelectStar]
+    );
+    // A schema-qualified exclusion does not match the same table in another schema.
+    assert!(
+        rules(
+            &mut detector,
+            500_000,
+            "select 1 from audit.events order by 1 limit 1"
+        )
+        .is_empty()
+    );
+    assert_eq!(
+        rules(
+            &mut detector,
+            500_000,
+            "select 1 from public.events order by 1 limit 1"
+        ),
+        [Rule::SlowQuery]
+    );
+}
+
+#[test]
+fn tables_lists_every_relation() {
+    assert_eq!(
+        tables("with a as (select 1 from \"Foo\") select * from s.bar b join baz on true"),
+        ["foo", "s.bar", "baz"]
+    );
+}

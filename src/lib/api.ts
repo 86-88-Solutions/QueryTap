@@ -5,6 +5,10 @@ export type Usage = { bytes: number; queries: number };
 export type Storage = { path: string; retention: Retention; usage: Usage };
 export type Pruned = { queries: number };
 
+export type CaptureLevel = 'statements' | 'parameters' | 'responses';
+export type MaskMode = 'off' | 'rules' | 'all';
+export type MaskConfig = { mode: MaskMode; columns: string[]; patterns: string[] };
+
 export type ListenerDef = {
   id: number;
   name: string;
@@ -13,6 +17,7 @@ export type ListenerDef = {
   upstreamHost: string;
   upstreamPort: number;
   autoStart: boolean;
+  capture: CaptureLevel;
   tlsMode: 'off' | 'no-verify' | 'verify';
   tlsCaFile: string;
   tlsClientCert: string;
@@ -54,6 +59,14 @@ export type IssueGroup = {
   latestQuery: number;
   detail: string;
 };
+export type RulesOverride = Partial<Record<keyof Rules, boolean | number>>;
+export type Exclusion = { rule: Rule; table: string };
+export type Tuning = {
+  listeners: Record<number, RulesOverride>;
+  muted: string[];
+  exclusions: Exclusion[];
+};
+export type Rechecked = { queries: number; issues: number };
 export type Rules = {
   slowQuery: boolean;
   slowQueryMs: number;
@@ -73,6 +86,11 @@ export type Rules = {
   limitWithoutOrder: boolean;
 };
 export type DbError = { severity: string; code: string; message: string };
+export type QueryResponse = {
+  columns: string[];
+  rows: (string | null)[][];
+  truncated: boolean;
+};
 export type QueryRecord = {
   id: number;
   listener: number;
@@ -82,6 +100,7 @@ export type QueryRecord = {
   sql: string;
   params: (string | null)[];
   rows: number | null;
+  response: QueryResponse | null;
   command: string | null;
   error: DbError | null;
   protocol: 'simple' | 'extended';
@@ -121,5 +140,12 @@ export const api = {
   regenerateCa: () => invoke<CaStatus>('regenerate_ca'),
   exportCa: (format: 'pem' | 'jks') => invoke<CaExport>('export_ca', { format }),
   trustCa: () => invoke<void>('trust_ca'),
+  tuning: () => invoke<Tuning>('tuning'),
+  setTuning: (tuning: Tuning) => invoke<void>('set_tuning', { tuning }),
+  muteQuery: (fingerprint: string) => invoke<void>('mute_query', { fingerprint }),
+  unmuteQuery: (fingerprint: string) => invoke<void>('unmute_query', { fingerprint }),
+  recheck: (fromMs: number, toMs: number) => invoke<Rechecked>('recheck', { fromMs, toMs }),
+  masking: () => invoke<MaskConfig>('masking'),
+  setMasking: (masking: MaskConfig) => invoke<void>('set_masking', { masking }),
   issueGroups: () => invoke<IssueGroup[]>('issue_groups'),
 };

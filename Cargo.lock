@@ -3157,6 +3157,7 @@ dependencies = [
  "bytes",
  "futures-util",
  "querytap-ca",
+ "regex",
  "rustls",
  "rustls-native-certs",
  "rustls-pki-types",

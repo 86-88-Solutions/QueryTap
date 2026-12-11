@@ -24,7 +24,7 @@ async fn tls_proxy() -> (common::Proxy, String) {
     let path = std::env::temp_dir().join(name);
     std::fs::write(&path, ca.cert_pem()).unwrap();
     (
-        common::start_with(1024, Some(tls)).await,
+        common::start_with(1024, Default::default(), Some(tls)).await,
         path.display().to_string(),
     )
 }

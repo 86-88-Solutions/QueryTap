@@ -24,6 +24,7 @@ async fn start(mode: ClientTlsMode, upstream: &str) -> (Listener, Ca) {
         id: 1,
         bind: "127.0.0.1:0".parse().unwrap(),
         upstream: upstream.into(),
+        capture: Default::default(),
         tls: common::off(),
         client_tls: Some(ClientTls::new(mode, leaf.cert, leaf.key).unwrap()),
     };
@@ -141,6 +142,7 @@ async fn captures_queries_over_tls() {
         id: 1,
         bind: "127.0.0.1:0".parse().unwrap(),
         upstream: format!("{}:{}", u.host, u.port),
+        capture: Default::default(),
         tls: common::off(),
         client_tls: Some(ClientTls::new(ClientTlsMode::Require, leaf.cert, leaf.key).unwrap()),
     };

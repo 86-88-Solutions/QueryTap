@@ -1,8 +1,9 @@
 #![allow(dead_code)]
 
+use std::sync::Arc;
 use std::time::Duration;
 
-use querytap_proxy::{Event, EventSink, Listener, ListenerConfig, QueryEvent, channel};
+use querytap_proxy::{Capture, Event, EventSink, Listener, ListenerConfig, QueryEvent, channel};
 use tokio::sync::mpsc::Receiver;
 
 pub struct Proxy {
@@ -47,16 +48,21 @@ pub fn off() -> querytap_proxy::TlsConfig {
 }
 
 pub async fn start(capacity: usize) -> Proxy {
-    start_with(capacity, None).await
+    start_with(capacity, Arc::default(), None).await
 }
 
-pub async fn start_with(capacity: usize, client_tls: Option<querytap_proxy::ClientTls>) -> Proxy {
+pub async fn start_with(
+    capacity: usize,
+    capture: Arc<Capture>,
+    client_tls: Option<querytap_proxy::ClientTls>,
+) -> Proxy {
     let upstream = upstream();
     let (sink, events) = channel(capacity);
     let config = ListenerConfig {
         id: 1,
         bind: "127.0.0.1:0".parse().unwrap(),
         upstream: format!("{}:{}", upstream.host, upstream.port),
+        capture,
         tls: off(),
         client_tls,
     };

@@ -28,11 +28,18 @@ pub fn run() {
             commands::queries,
             commands::rules,
             commands::set_rules,
+            commands::tuning,
+            commands::set_tuning,
+            commands::mute_query,
+            commands::unmute_query,
+            commands::recheck,
             commands::issue_groups,
             commands::ca_status,
             commands::regenerate_ca,
             commands::export_ca,
             commands::trust_ca,
+            commands::masking,
+            commands::set_masking,
         ])
         .setup(|app| {
             app.manage(state::AppState::new(app.handle())?);

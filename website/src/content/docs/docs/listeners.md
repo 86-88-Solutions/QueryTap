@@ -3,7 +3,7 @@ title: Listeners
 description: How QueryTap listeners accept connections and forward them to your database.
 ---
 
-_Added in 0.1.0._
+_Added in 0.1.0. Capture levels were added in 0.2.0._
 
 A listener is one local port that QueryTap accepts connections on, tied to one PostgreSQL server. Run several at once, for example one per service or one per database.
 
@@ -13,7 +13,7 @@ A listener is one local port that QueryTap accepts connections on, tied to one P
 
 Choose **Add listener**, or **Edit** on an existing one. You set up listeners in the app. There are no config files to edit.
 
-![The Add listener form](../../../assets/screenshots/listeners/add-listener.png)
+![The Edit listener form with the capture level set to statements, parameters and responses](../../../assets/screenshots/listeners/edit-listener.png)
 
 | Setting | What it does |
 | --- | --- |
@@ -22,11 +22,24 @@ Choose **Add listener**, or **Edit** on an existing one. You set up listeners in
 | Local port | The port your app connects to, such as `6543`. |
 | Client TLS | Whether apps may or must use TLS to reach this listener. See [Client TLS](/docs/tls/). Off by default. |
 | Upstream host and port | Your PostgreSQL server. |
+| What to keep | How much of each query the listener captures. See [Capture levels](#capture-levels). |
 | Start when QueryTap opens | Starts the listener each time QueryTap launches. On by default. |
 
 The panel on the right shows the connection string your app needs. Saving a running listener restarts it with the new settings.
 
 If the local port is already in use, the listener shows an error with the reason. Pick another port and save again.
+
+## Capture levels
+
+Each listener has its own capture level. Choose it under **What to keep**.
+
+| Level | Stored for each query |
+| --- | --- |
+| Statements only | The SQL, timing, row count and any error. |
+| Statements and parameters | Everything above, plus the bound parameters. This is the default. |
+| Statements, parameters and responses | Everything above, plus the first 100 rows of the result. |
+
+[Masking](/docs/settings/#capture-and-masking) runs before anything is stored, whatever the level. A response keeps at most 100 rows and 4,096 characters per value. The query log marks a cut-off result.
 
 ## How traffic flows
 

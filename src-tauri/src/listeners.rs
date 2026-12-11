@@ -4,7 +4,8 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::Mutex;
 
 use querytap_proxy::{
-    ClientTls, ClientTlsMode, EventSink, Listener, ListenerConfig, TlsConfig, TlsMode,
+    Capture, ClientTls, ClientTlsMode, EventSink, Listener, ListenerConfig, MaskConfig, TlsConfig,
+    TlsMode,
 };
 use querytap_store::ListenerDef;
 use serde::Serialize;
@@ -38,6 +39,7 @@ impl Listeners {
     pub async fn start(
         &self,
         def: &ListenerDef,
+        masking: &MaskConfig,
         sink: EventSink,
         client_tls: Result<Option<ClientTls>, String>,
     ) -> Result<(), String> {
@@ -48,6 +50,7 @@ impl Listeners {
                 id: def.id,
                 bind,
                 upstream: upstream_addr(def),
+                capture: Capture::new(def.capture, masking)?,
                 tls: tls_config(def)?,
                 client_tls: client_tls?,
             };
@@ -210,6 +213,7 @@ mod tests {
             tls_ca_file: String::new(),
             tls_client_cert: String::new(),
             tls_client_key: String::new(),
+            capture: Default::default(),
             client_tls: "off".into(),
         }
     }
@@ -275,7 +279,7 @@ mod tests {
         let listeners = Listeners::default();
 
         let err = listeners
-            .start(&def(port), sink.clone(), Ok(None))
+            .start(&def(port), &Default::default(), sink.clone(), Ok(None))
             .await
             .unwrap_err();
         assert_eq!(
@@ -285,7 +289,10 @@ mod tests {
         assert_eq!(listeners.status(vec![def(port)])[0].state, State::Error);
 
         drop(taken);
-        listeners.start(&def(port), sink, Ok(None)).await.unwrap();
+        listeners
+            .start(&def(port), &Default::default(), sink, Ok(None))
+            .await
+            .unwrap();
         let status = &listeners.status(vec![def(port)])[0];
         assert_eq!(
             (status.state, status.error.as_deref()),
