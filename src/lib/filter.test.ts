@@ -11,6 +11,7 @@ const q: QueryRecord = {
   sql: 'SELECT * FROM orders',
   params: [],
   rows: 3,
+  response: null,
   command: 'SELECT 3',
   error: null,
   protocol: 'simple',

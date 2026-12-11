@@ -26,11 +26,14 @@ Select a row to open its details:
 
 - The SQL, formatted for reading.
 - Duration, rows, command tag and protocol (simple or extended).
-- Bound parameters, with `NULL` shown as such.
+- Bound parameters, with `NULL` shown as such. Listeners set to keep statements only leave these out.
+- The first 100 rows of the result, for listeners set to keep responses.
 - The error severity, code and message, if the query failed.
 - The issues it raised, with the reason.
 
-**Copy SQL** copies the original text. **Only this connection** filters the log to the queries from the same connection.
+![The details of a query on a listener that keeps responses, with the email column masked](../../../assets/screenshots/query-log/response.png)
+
+Values hidden by [masking](/docs/settings/#capture-and-masking) show as `***`. **Copy SQL** copies the stored text. **Only this connection** filters the log to the queries from the same connection.
 
 ## Search and filter
 

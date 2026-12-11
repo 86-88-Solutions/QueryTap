@@ -15,6 +15,7 @@ function record(id: number, sql: string, extra: Partial<QueryRecord> = {}): Quer
     sql,
     params: [],
     rows: 1,
+    response: null,
     command: 'SELECT 1',
     error: null,
     protocol: 'extended',

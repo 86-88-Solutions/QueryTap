@@ -28,6 +28,8 @@ pub fn run() {
             commands::rules,
             commands::set_rules,
             commands::issue_groups,
+            commands::masking,
+            commands::set_masking,
         ])
         .setup(|app| {
             app.manage(state::AppState::new(app.handle())?);
