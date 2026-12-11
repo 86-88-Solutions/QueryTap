@@ -47,8 +47,8 @@ pub struct TlsConfig {
 /// Ready to use upstream TLS settings, built once when a listener starts.
 #[derive(Clone)]
 pub struct Upstream {
-    pub(crate) connector: TlsConnector,
-    pub(crate) server_name: ServerName<'static>,
+    pub connector: TlsConnector,
+    pub server_name: ServerName<'static>,
 }
 
 impl fmt::Debug for Upstream {

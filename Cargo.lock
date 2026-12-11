@@ -3163,6 +3163,8 @@ dependencies = [
  "bytes",
  "fallible-iterator 0.2.0",
  "postgres-protocol",
+ "serde_core",
+ "serde_json",
 ]
 
 [[package]]
@@ -3227,6 +3229,7 @@ dependencies = [
  "getrandom 0.3.4",
  "keyring",
  "querytap-ca",
+ "querytap-explain",
  "querytap-proxy",
  "querytap-store",
  "rustls-native-certs",
@@ -3274,6 +3277,18 @@ dependencies = [
  "serde",
  "serde_json",
  "sqlparser",
+]
+
+[[package]]
+name = "querytap-explain"
+version = "0.2.0"
+dependencies = [
+ "querytap-proxy",
+ "serde",
+ "serde_json",
+ "sqlparser",
+ "tokio",
+ "tokio-postgres",
 ]
 
 [[package]]

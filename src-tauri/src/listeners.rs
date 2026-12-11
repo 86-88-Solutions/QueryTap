@@ -137,7 +137,7 @@ pub fn client_tls_mode(def: &ListenerDef) -> Result<ClientTlsMode, String> {
     }
 }
 
-fn tls_config(def: &ListenerDef) -> Result<TlsConfig, String> {
+pub(crate) fn tls_config(def: &ListenerDef) -> Result<TlsConfig, String> {
     let mode = match def.tls_mode.as_str() {
         "off" => TlsMode::Off,
         "no-verify" => TlsMode::NoVerify,

@@ -8,7 +8,13 @@
     query,
     listenerName,
     onconnection,
-  }: { query: QueryRecord; listenerName: string; onconnection: (id: number) => void } = $props();
+    onexplain,
+  }: {
+    query: QueryRecord;
+    listenerName: string;
+    onconnection: (id: number) => void;
+    onexplain: () => void;
+  } = $props();
 
   let copied = $state(false);
   let copiedInlined = $state(false);
@@ -116,6 +122,7 @@
         {copiedInlined ? 'Copied' : 'Copy with parameters'}
       </button>
     {/if}
+    <button class="small" onclick={onexplain}>Explain</button>
     <button class="small" onclick={() => onconnection(query.connection)}>
       Only this connection
     </button>

@@ -41,6 +41,7 @@ npm run tauri dev
 | `crates/proxy/`  | The PostgreSQL proxy and wire decoder          |
 | `crates/store/`  | Local SQLite storage for captures and settings |
 | `crates/detect/` | Query fingerprints and detection rules         |
+| `crates/explain/` | EXPLAIN and EXPLAIN ANALYZE against the upstream |
 
 Tests that need a database are marked `#[ignore]`. Run them against a local PostgreSQL:
 

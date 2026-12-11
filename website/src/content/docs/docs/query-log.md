@@ -33,7 +33,7 @@ Select a row to open its details:
 
 ![The details of a query on a listener that keeps responses, with the email column masked](../../../assets/screenshots/query-log/response.png)
 
-Values hidden by [masking](/docs/settings/#capture-and-masking) show as `***`. **Copy SQL** copies the stored text. **Only this connection** filters the log to the queries from the same connection.
+Values hidden by [masking](/docs/settings/#capture-and-masking) show as `***`. **Copy SQL** copies the stored text. **Only this connection** filters the log to the queries from the same connection. **Explain** opens the query in an editor where you can [run EXPLAIN on it](/docs/explain/).
 
 ## Search and filter
 
