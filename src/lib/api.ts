@@ -17,12 +17,20 @@ export type ListenerDef = {
   tlsCaFile: string;
   tlsClientCert: string;
   tlsClientKey: string;
+  clientTls: 'off' | 'allow' | 'require';
 };
 export type ListenerState = 'running' | 'stopped' | 'error';
 export type ListenerStatus = ListenerDef & {
   state: ListenerState;
   error: string | null;
   connections: number;
+};
+
+export type CaStatus = {
+  name: string;
+  fingerprint: string;
+  expires: number;
+  certPath: string;
 };
 
 export type Rule =
@@ -107,5 +115,9 @@ export const api = {
   queries: (filter: QueryFilter) => invoke<QueryRecord[]>('queries', { filter }),
   rules: () => invoke<Rules>('rules'),
   setRules: (rules: Rules) => invoke<void>('set_rules', { rules }),
+  caStatus: () => invoke<CaStatus | null>('ca_status'),
+  regenerateCa: () => invoke<CaStatus>('regenerate_ca'),
+  exportCa: (format: 'pem' | 'jks') => invoke<string>('export_ca', { format }),
+  trustCa: () => invoke<void>('trust_ca'),
   issueGroups: () => invoke<IssueGroup[]>('issue_groups'),
 };

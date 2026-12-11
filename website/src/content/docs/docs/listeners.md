@@ -20,6 +20,7 @@ Choose **Add listener**, or **Edit** on an existing one. You set up listeners in
 | Name | A label you see in the query log and the tray menu. |
 | Bind address | Where your app connects. `127.0.0.1` or `::1` accept connections from this computer only. `0.0.0.0` accepts them from your network too. The default is `127.0.0.1`. |
 | Local port | The port your app connects to, such as `6543`. |
+| Client TLS | Whether apps may or must use TLS to reach this listener. See [Client TLS](/docs/tls/). Off by default. |
 | Upstream host and port | Your PostgreSQL server. |
 | Start when QueryTap opens | Starts the listener each time QueryTap launches. On by default. |
 
@@ -37,7 +38,7 @@ your app  ──▶  QueryTap listener (127.0.0.1:6543)  ──▶  PostgreSQL (
 
 QueryTap reads the wire protocol as it forwards each message unchanged. It never stores sign-in messages or passwords. If the capture store falls behind, QueryTap drops captures rather than slow down your traffic.
 
-QueryTap connects to the server without TLS. If a client asks for TLS, QueryTap declines, and clients that allow plain connections carry on without it. Clients set to require TLS, such as `sslmode=require`, can't connect through QueryTap yet.
+Apps can connect to a listener over TLS when you turn on [client TLS](/docs/tls/). By default a listener declines TLS requests and apps carry on in plain text.
 
 ## Start, stop and the tray
 

@@ -1,3 +1,4 @@
+mod ca;
 mod commands;
 mod listeners;
 mod state;
@@ -28,6 +29,10 @@ pub fn run() {
             commands::rules,
             commands::set_rules,
             commands::issue_groups,
+            commands::ca_status,
+            commands::regenerate_ca,
+            commands::export_ca,
+            commands::trust_ca,
         ])
         .setup(|app| {
             app.manage(state::AppState::new(app.handle())?);

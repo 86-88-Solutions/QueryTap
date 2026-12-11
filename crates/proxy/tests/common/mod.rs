@@ -47,6 +47,10 @@ pub fn off() -> querytap_proxy::TlsConfig {
 }
 
 pub async fn start(capacity: usize) -> Proxy {
+    start_with(capacity, None).await
+}
+
+pub async fn start_with(capacity: usize, client_tls: Option<querytap_proxy::ClientTls>) -> Proxy {
     let upstream = upstream();
     let (sink, events) = channel(capacity);
     let config = ListenerConfig {
@@ -54,6 +58,7 @@ pub async fn start(capacity: usize) -> Proxy {
         bind: "127.0.0.1:0".parse().unwrap(),
         upstream: format!("{}:{}", upstream.host, upstream.port),
         tls: off(),
+        client_tls,
     };
     let listener = Listener::start(config, sink.clone()).await.unwrap();
     Proxy {

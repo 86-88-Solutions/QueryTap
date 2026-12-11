@@ -1,10 +1,12 @@
 <script lang="ts">
   import Rules from './settings/Rules.svelte';
+  import TlsCa from './settings/TlsCa.svelte';
   import Storage from './settings/Storage.svelte';
 
   const sections = [
     { id: 'storage', label: 'Storage and retention' },
     { id: 'rules', label: 'Detection rules' },
+    { id: 'tls', label: 'TLS and local CA' },
   ];
   let current = $state('storage');
 </script>
@@ -30,6 +32,8 @@
       <Storage />
     {:else if current === 'rules'}
       <Rules />
+    {:else if current === 'tls'}
+      <TlsCa />
     {/if}
   </div>
 </div>

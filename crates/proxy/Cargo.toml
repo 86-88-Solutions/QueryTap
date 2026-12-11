@@ -24,6 +24,7 @@ serde_json = "1"
 tokio = { version = "1", features = ["full"] }
 tokio-postgres = "0.7"
 futures-util = { version = "0.3", features = ["sink"] }
+querytap-ca = { path = "../ca" }
 bytes = "1"
 
 [lints]

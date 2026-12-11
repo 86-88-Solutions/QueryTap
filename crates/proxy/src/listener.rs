@@ -12,7 +12,7 @@ use tracing::{debug, warn};
 use crate::event::{ConnectionInfo, Event, EventSink, now_ms};
 use crate::pg::Session;
 use crate::pg::startup::{self, Startup};
-use crate::tls::{TlsConfig, Upstream};
+use crate::tls::{ClientTls, ClientTlsMode, TlsConfig, Upstream};
 
 const BUFFER: usize = 64 << 10;
 
@@ -25,6 +25,7 @@ pub struct ListenerConfig {
     /// `host:port` of the real database.
     pub upstream: String,
     pub tls: TlsConfig,
+    pub client_tls: Option<ClientTls>,
 }
 
 /// A running listener. Dropping it stops the listener and closes its connections.
@@ -123,18 +124,49 @@ async fn accept_loop(socket: TcpListener, shared: Arc<Shared>, token: Cancellati
     }
 }
 
-async fn handle(mut client: TcpStream, peer: SocketAddr, shared: &Shared) -> io::Result<()> {
+async fn handle(client: TcpStream, peer: SocketAddr, shared: &Shared) -> io::Result<()> {
     client.set_nodelay(true)?;
+    let tls = shared
+        .config
+        .client_tls
+        .as_ref()
+        .filter(|t| t.mode != ClientTlsMode::Off);
+    let mut secure = false;
+    let mut client: Box<dyn Io> = match tls {
+        Some(tls) if is_client_hello(&client).await? => {
+            secure = true;
+            Box::new(accept(tls, client).await?)
+        }
+        _ => Box::new(client),
+    };
     let (packet, params) = loop {
         let packet = read_startup_packet(&mut client).await?;
         match startup::parse(&packet[4..]) {
-            Ok(Startup::EncryptionRequest) => client.write_all(b"N").await?,
+            Ok(Startup::SslRequest) => match tls {
+                Some(tls) if !secure => {
+                    client.write_all(b"S").await?;
+                    client = Box::new(accept(tls, client).await?);
+                    secure = true;
+                }
+                _ => client.write_all(b"N").await?,
+            },
+            Ok(Startup::GssRequest) => client.write_all(b"N").await?,
             Ok(Startup::Cancel) => {
                 let mut server = connect_upstream(shared).await?;
                 server.write_all(&packet).await?;
                 return server.shutdown().await;
             }
-            Ok(Startup::Startup(params)) => break (packet, params),
+            Ok(Startup::Startup(params)) => {
+                if tls.is_some_and(|t| t.mode == ClientTlsMode::Require) && !secure {
+                    let message =
+                        "QueryTap requires TLS on this listener. Connect with sslmode=require";
+                    client
+                        .write_all(&startup::error_response("28000", message))
+                        .await?;
+                    return Err(io::Error::other("client did not use TLS"));
+                }
+                break (packet, params);
+            }
             Err(err) => return Err(io::Error::new(io::ErrorKind::InvalidData, err)),
         }
     };
@@ -181,7 +213,7 @@ async fn handle(mut client: TcpStream, peer: SocketAddr, shared: &Shared) -> io:
         }
     };
 
-    let (client_read, mut client_write) = client.into_split();
+    let (client_read, mut client_write) = tokio::io::split(client);
     let (mut server_read, server_write) = tokio::io::split(server);
     let first = if shared.tls.is_some() {
         hide_channel_binding(&mut server_read, &mut client_write, |data| {
@@ -291,7 +323,26 @@ async fn hide_channel_binding(
     client.write_all(&msg).await
 }
 
-async fn read_startup_packet(client: &mut TcpStream) -> io::Result<Vec<u8>> {
+/// A TLS record starts with 0x16. A startup packet starts with a length, whose first byte is 0.
+async fn is_client_hello(client: &TcpStream) -> io::Result<bool> {
+    let mut first = [0u8];
+    if client.peek(&mut first).await? == 0 {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    Ok(first[0] == 0x16)
+}
+
+async fn accept<S: Io>(
+    tls: &ClientTls,
+    stream: S,
+) -> io::Result<tokio_rustls::server::TlsStream<S>> {
+    tls.acceptor
+        .accept(stream)
+        .await
+        .map_err(|err| io::Error::other(format!("client TLS handshake failed: {err}")))
+}
+
+async fn read_startup_packet(client: &mut (impl AsyncRead + Unpin)) -> io::Result<Vec<u8>> {
     let len = client.read_u32().await? as usize;
     if !(8..=startup::MAX_LEN).contains(&len) {
         return Err(io::Error::new(

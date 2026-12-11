@@ -89,6 +89,9 @@ const MIGRATIONS: &[&str] = &[
     alter table listeners add column tls_client_cert text not null default '';
     alter table listeners add column tls_client_key text not null default '';
 ",
+    r"
+    alter table listeners add column client_tls text not null default 'off';
+",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]

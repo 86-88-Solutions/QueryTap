@@ -48,6 +48,7 @@
       tlsCaFile: '',
       tlsClientCert: '',
       tlsClientKey: '',
+      clientTls: 'off',
     };
   }
 

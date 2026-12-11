@@ -1,6 +1,6 @@
 ---
 title: Settings
-description: Storage, retention and detection rule settings.
+description: Storage, retention, detection rule and TLS settings.
 ---
 
 _Added in 0.1.0._
@@ -23,3 +23,7 @@ QueryTap removes expired queries every minute. At the size cap it removes the ol
 ## Detection rules
 
 Turn rules on or off and set their limits. See [Detection rules](/docs/detection-rules/).
+
+## TLS and local CA
+
+Create, trust, export and regenerate the certificate authority behind client TLS. See [Client TLS and the local CA](/docs/tls/).

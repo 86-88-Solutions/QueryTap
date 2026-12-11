@@ -20,13 +20,15 @@ pub struct ListenerDef {
     pub tls_ca_file: String,
     pub tls_client_cert: String,
     pub tls_client_key: String,
+    /// `off`, `allow` or `require`: whether clients may use TLS to reach this listener.
+    pub client_tls: String,
 }
 
 impl Store {
     pub fn listeners(&self) -> Result<Vec<ListenerDef>> {
         let mut stmt = self.conn.prepare_cached(
             "select id, name, bind_host, bind_port, upstream_host, upstream_port, auto_start,
-             tls_mode, tls_ca_file, tls_client_cert, tls_client_key
+             tls_mode, tls_ca_file, tls_client_cert, tls_client_key, client_tls
              from listeners order by name, id",
         )?;
         let rows = stmt.query_map([], |r| {
@@ -42,6 +44,7 @@ impl Store {
                 tls_ca_file: r.get(8)?,
                 tls_client_cert: r.get(9)?,
                 tls_client_key: r.get(10)?,
+                client_tls: r.get(11)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -52,11 +55,12 @@ impl Store {
         let id = self.conn.query_row(
             "insert into listeners
              (id, name, bind_host, bind_port, upstream_host, upstream_port, auto_start,
-              tls_mode, tls_ca_file, tls_client_cert, tls_client_key)
-             values (nullif(?1, 0), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+              tls_mode, tls_ca_file, tls_client_cert, tls_client_key, client_tls)
+             values (nullif(?1, 0), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
              on conflict (id) do update set name = ?2, bind_host = ?3, bind_port = ?4,
                upstream_host = ?5, upstream_port = ?6, auto_start = ?7,
-               tls_mode = ?8, tls_ca_file = ?9, tls_client_cert = ?10, tls_client_key = ?11
+               tls_mode = ?8, tls_ca_file = ?9, tls_client_cert = ?10, tls_client_key = ?11,
+               client_tls = ?12
              returning id",
             params![
                 def.id,
@@ -69,7 +73,8 @@ impl Store {
                 def.tls_mode,
                 def.tls_ca_file,
                 def.tls_client_cert,
-                def.tls_client_key
+                def.tls_client_key,
+                def.client_tls
             ],
             |r| r.get(0),
         )?;
