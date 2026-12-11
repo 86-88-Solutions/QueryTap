@@ -11,11 +11,13 @@ fn config() -> Config {
 
 fn target() -> Target {
     let c = config();
-    let Host::Tcp(host) = &c.get_hosts()[0] else {
-        panic!("tcp host")
+    let host = match &c.get_hosts()[0] {
+        Host::Tcp(host) => host.clone(),
+        #[cfg(unix)]
+        Host::Unix(_) => panic!("use a tcp host"),
     };
     Target {
-        host: host.clone(),
+        host,
         port: c.get_ports()[0],
         user: c.get_user().unwrap().into(),
         database: c.get_dbname().unwrap().into(),
