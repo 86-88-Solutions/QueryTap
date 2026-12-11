@@ -189,17 +189,21 @@ jobs:
       - name: Test against PostgreSQL
         run: cargo test --workspace --locked -- --ignored
 
-  # The one check to mark as required in the main ruleset. Skipped jobs count as passed,
-  # failed or cancelled jobs fail it.
+  # The one check to mark as required in the main ruleset. Skipped jobs count as passed.
+  # Any other result fails it, including "abandoned": a job that never got a runner,
+  # which GitHub reports when the hosted macOS pool runs out of machines.
+  # ci-retry.yml re-runs those jobs automatically.
   result:
     name: CI result
     needs: [changes, rust, frontend, integration]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - run: |
-          echo '${{ toJSON(needs) }}'
-          if [ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" = true ]; then
-            echo "A required job failed or was cancelled."
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          if ! echo "$NEEDS" | jq -e 'all(.[]; .result == "success" or .result == "skipped")' > /dev/null; then
+            echo "A required job did not pass."
             exit 1
           fi
