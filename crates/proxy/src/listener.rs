@@ -13,6 +13,7 @@ use crate::capture::Capture;
 use crate::event::{ConnectionInfo, Event, EventSink, now_ms};
 use crate::pg::Session;
 use crate::pg::startup::{self, Startup};
+use crate::tls::{TlsConfig, Upstream};
 
 const BUFFER: usize = 64 << 10;
 
@@ -25,6 +26,7 @@ pub struct ListenerConfig {
     /// `host:port` of the real database.
     pub upstream: String,
     pub capture: Arc<Capture>,
+    pub tls: TlsConfig,
 }
 
 /// A running listener. Dropping it stops the listener and closes its connections.
@@ -38,12 +40,15 @@ pub struct Listener {
 
 impl Listener {
     pub async fn start(config: ListenerConfig, sink: EventSink) -> io::Result<Self> {
+        let host = config.upstream.rsplit_once(':').map_or("", |(h, _)| h);
+        let tls = Upstream::new(host.trim_matches(['[', ']']), &config.tls)?;
         let socket = TcpListener::bind(config.bind).await?;
         let local_addr = socket.local_addr()?;
         let token = CancellationToken::new();
         let connections = Arc::new(AtomicUsize::new(0));
         let shared = Arc::new(Shared {
             config,
+            tls,
             sink,
             connections: connections.clone(),
         });
@@ -86,6 +91,7 @@ impl Drop for Listener {
 #[derive(Debug)]
 struct Shared {
     config: ListenerConfig,
+    tls: Option<Upstream>,
     sink: EventSink,
     connections: Arc<AtomicUsize>,
 }
@@ -126,7 +132,7 @@ async fn handle(mut client: TcpStream, peer: SocketAddr, shared: &Shared) -> io:
         match startup::parse(&packet[4..]) {
             Ok(Startup::EncryptionRequest) => client.write_all(b"N").await?,
             Ok(Startup::Cancel) => {
-                let mut server = TcpStream::connect(&shared.config.upstream).await?;
+                let mut server = connect_upstream(shared).await?;
                 server.write_all(&packet).await?;
                 return server.shutdown().await;
             }
@@ -135,17 +141,17 @@ async fn handle(mut client: TcpStream, peer: SocketAddr, shared: &Shared) -> io:
         }
     };
 
-    let mut server = match TcpStream::connect(&shared.config.upstream).await {
+    let mut server = match connect_upstream(shared).await {
         Ok(server) => server,
         Err(err) => {
             let message = format!("QueryTap could not reach {}: {err}", shared.config.upstream);
+            warn!(%peer, "{message}");
             client
                 .write_all(&startup::error_response("08001", &message))
                 .await?;
             return Err(err);
         }
     };
-    server.set_nodelay(true)?;
     server.write_all(&packet).await?;
 
     let listener = shared.config.id;
@@ -181,11 +187,24 @@ async fn handle(mut client: TcpStream, peer: SocketAddr, shared: &Shared) -> io:
         }
     };
 
-    let (client_read, client_write) = client.into_split();
-    let (server_read, server_write) = server.into_split();
-    let up = relay(client_read, server_write, |data| decode(true, data));
-    let down = relay(server_read, client_write, |data| decode(false, data));
-    let result = both(up, down).await;
+    let (client_read, mut client_write) = client.into_split();
+    let (mut server_read, server_write) = tokio::io::split(server);
+    let first = if shared.tls.is_some() {
+        hide_channel_binding(&mut server_read, &mut client_write, |data| {
+            decode(false, data)
+        })
+        .await
+    } else {
+        Ok(())
+    };
+    let result = match first {
+        Ok(()) => {
+            let up = relay(client_read, server_write, |data| decode(true, data));
+            let down = relay(server_read, client_write, |data| decode(false, data));
+            both(up, down).await
+        }
+        Err(err) => Err(err),
+    };
 
     shared.sink.send(Event::ConnectionClosed {
         listener,
@@ -193,6 +212,89 @@ async fn handle(mut client: TcpStream, peer: SocketAddr, shared: &Shared) -> io:
         at_ms: now_ms(),
     });
     result
+}
+
+trait Io: AsyncRead + AsyncWrite + Unpin + Send {}
+impl<T: AsyncRead + AsyncWrite + Unpin + Send> Io for T {}
+
+const SSL_REQUEST: [u8; 8] = [0, 0, 0, 8, 4, 210, 22, 47];
+const PLUS: &[u8] = b"SCRAM-SHA-256-PLUS\0";
+
+/// Connects to the database and, unless TLS is off, upgrades the connection to TLS.
+async fn connect_upstream(shared: &Shared) -> io::Result<Box<dyn Io>> {
+    let tcp = TcpStream::connect(&shared.config.upstream).await?;
+    tcp.set_nodelay(true)?;
+    let Some(tls) = &shared.tls else {
+        return Ok(Box::new(tcp));
+    };
+    let mut tcp = tcp;
+    tcp.write_all(&SSL_REQUEST).await?;
+    match tcp.read_u8().await? {
+        b'S' => {}
+        b'N' => {
+            return Err(io::Error::other(
+                "the server does not accept TLS. Turn TLS off for this listener or enable ssl on the server",
+            ));
+        }
+        _ => {
+            return Err(io::Error::other(
+                "the server answered the TLS request with an error",
+            ));
+        }
+    }
+    let stream = tls
+        .connector
+        .connect(tls.server_name.clone(), tcp)
+        .await
+        .map_err(|err| io::Error::other(format!("TLS handshake failed: {}", describe_tls(&err))))?;
+    Ok(Box::new(stream))
+}
+
+fn describe_tls(err: &io::Error) -> String {
+    let Some(rustls::Error::InvalidCertificate(cert)) = err
+        .get_ref()
+        .and_then(|e| e.downcast_ref::<rustls::Error>())
+    else {
+        return err.to_string();
+    };
+    use rustls::CertificateError as C;
+    match cert {
+        C::UnknownIssuer => "the server certificate is not signed by a trusted CA. Add its CA bundle to the listener".into(),
+        C::NotValidForName | C::NotValidForNameContext { .. } => {
+            "the server certificate does not match the upstream host name".into()
+        }
+        C::Expired | C::ExpiredContext { .. } => "the server certificate has expired".into(),
+        other => format!("the server certificate was rejected ({other:?})"),
+    }
+}
+
+/// Reads the server's first reply and, when it offers `SCRAM-SHA-256-PLUS`, removes that
+/// mechanism. Channel binding cannot hold across two separate TLS connections.
+async fn hide_channel_binding(
+    server: &mut (impl AsyncRead + Unpin),
+    client: &mut (impl AsyncWrite + Unpin),
+    mut inspect: impl FnMut(&[u8]),
+) -> io::Result<()> {
+    let tag = server.read_u8().await?;
+    let len = server.read_u32().await? as usize;
+    if tag != b'R' || !(8..=1024).contains(&len) {
+        let mut msg = vec![tag];
+        msg.extend_from_slice(&(len as u32).to_be_bytes());
+        inspect(&msg);
+        return client.write_all(&msg).await;
+    }
+    let mut body = vec![0; len - 4];
+    server.read_exact(&mut body).await?;
+    if body[..4] == [0, 0, 0, 10]
+        && let Some(at) = body.windows(PLUS.len()).position(|w| w == PLUS)
+    {
+        body.drain(at..at + PLUS.len());
+    }
+    let mut msg = vec![tag];
+    msg.extend_from_slice(&(body.len() as u32 + 4).to_be_bytes());
+    msg.extend(body);
+    inspect(&msg);
+    client.write_all(&msg).await
 }
 
 async fn read_startup_packet(client: &mut TcpStream) -> io::Result<Vec<u8>> {
@@ -235,5 +337,47 @@ async fn both(
     tokio::select! {
         r = &mut up => { r?; down.await }
         r = &mut down => { r?; up.await }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sasl(mechanisms: &[&str]) -> Vec<u8> {
+        let mut body = 10u32.to_be_bytes().to_vec();
+        for m in mechanisms {
+            body.extend_from_slice(m.as_bytes());
+            body.push(0);
+        }
+        body.push(0);
+        let mut msg = vec![b'R'];
+        msg.extend_from_slice(&(body.len() as u32 + 4).to_be_bytes());
+        msg.extend(body);
+        msg
+    }
+
+    async fn filter(input: Vec<u8>) -> Vec<u8> {
+        let mut out = Vec::new();
+        hide_channel_binding(&mut input.as_slice(), &mut out, |_| {})
+            .await
+            .unwrap();
+        out
+    }
+
+    #[tokio::test]
+    async fn removes_the_channel_binding_mechanism() {
+        let both = sasl(&["SCRAM-SHA-256-PLUS", "SCRAM-SHA-256"]);
+        assert_eq!(filter(both).await, sasl(&["SCRAM-SHA-256"]));
+    }
+
+    #[tokio::test]
+    async fn leaves_other_replies_alone() {
+        let plain = sasl(&["SCRAM-SHA-256"]);
+        assert_eq!(filter(plain.clone()).await, plain);
+        let ok = vec![b'R', 0, 0, 0, 8, 0, 0, 0, 0];
+        assert_eq!(filter(ok.clone()).await, ok);
+        let error = vec![b'E', 0, 0, 0, 5, 0];
+        assert_eq!(filter(error.clone()).await[..5], error[..5]);
     }
 }

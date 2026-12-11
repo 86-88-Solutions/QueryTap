@@ -212,6 +212,10 @@ fn saves_updates_and_deletes_listeners() {
         upstream_host: "localhost".into(),
         upstream_port: 5432,
         auto_start: true,
+        tls_mode: "verify".into(),
+        tls_ca_file: "/etc/ca.pem".into(),
+        tls_client_cert: String::new(),
+        tls_client_key: String::new(),
         capture: CaptureLevel::Responses,
     };
     let saved = store.save_listener(&def).unwrap();

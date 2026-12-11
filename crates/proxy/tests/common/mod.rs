@@ -40,6 +40,13 @@ pub fn upstream() -> Url {
     }
 }
 
+pub fn off() -> querytap_proxy::TlsConfig {
+    querytap_proxy::TlsConfig {
+        mode: querytap_proxy::TlsMode::Off,
+        ..Default::default()
+    }
+}
+
 pub async fn start(capacity: usize) -> Proxy {
     start_with(capacity, Arc::default()).await
 }
@@ -52,6 +59,7 @@ pub async fn start_with(capacity: usize, capture: Arc<Capture>) -> Proxy {
         bind: "127.0.0.1:0".parse().unwrap(),
         upstream: format!("{}:{}", upstream.host, upstream.port),
         capture,
+        tls: off(),
     };
     let listener = Listener::start(config, sink.clone()).await.unwrap();
     Proxy {

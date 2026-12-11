@@ -171,6 +171,7 @@ async fn reports_unreachable_upstream_to_the_client() {
         id: 1,
         bind: "127.0.0.1:0".parse().unwrap(),
         upstream,
+        tls: common::off(),
         capture: Default::default(),
     };
     let listener = querytap_proxy::Listener::start(config, sink).await.unwrap();

@@ -87,6 +87,10 @@ const MIGRATIONS: &[&str] = &[
     r"
     alter table queries add column response text;
     alter table listeners add column capture text not null default 'parameters';
+    alter table listeners add column tls_mode text not null default 'off';
+    alter table listeners add column tls_ca_file text not null default '';
+    alter table listeners add column tls_client_cert text not null default '';
+    alter table listeners add column tls_client_key text not null default '';
 ",
 ];
 

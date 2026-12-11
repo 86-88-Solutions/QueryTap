@@ -45,6 +45,10 @@
       upstreamPort: 5432,
       autoStart: true,
       capture: 'parameters',
+      tlsMode: 'verify',
+      tlsCaFile: '',
+      tlsClientCert: '',
+      tlsClientKey: '',
     };
   }
 

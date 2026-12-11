@@ -1,0 +1,190 @@
+use std::fmt;
+use std::io;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::crypto::{CryptoProvider, ring};
+use rustls::pki_types::pem::PemObject;
+use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
+use rustls::{ClientConfig, DigitallySignedStruct, RootCertStore, SignatureScheme};
+use serde::{Deserialize, Serialize};
+use tokio_rustls::TlsConnector;
+
+/// How QueryTap connects to the database, named after the matching libpq `sslmode`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TlsMode {
+    /// `disable`: plain TCP.
+    Off,
+    /// `require`: encrypted, certificate not checked.
+    NoVerify,
+    /// `verify-full`: encrypted, certificate and host name checked.
+    #[default]
+    Verify,
+}
+
+impl TlsMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::NoVerify => "no-verify",
+            Self::Verify => "verify",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct TlsConfig {
+    pub mode: TlsMode,
+    /// PEM file with extra trusted CA certificates, added to the system trust store.
+    pub ca_file: Option<PathBuf>,
+    /// PEM files for mutual TLS.
+    pub client_cert: Option<PathBuf>,
+    pub client_key: Option<PathBuf>,
+}
+
+/// Ready to use upstream TLS settings, built once when a listener starts.
+#[derive(Clone)]
+pub struct Upstream {
+    pub(crate) connector: TlsConnector,
+    pub(crate) server_name: ServerName<'static>,
+}
+
+impl fmt::Debug for Upstream {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Upstream").finish_non_exhaustive()
+    }
+}
+
+fn invalid(message: impl Into<String>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, message.into())
+}
+
+fn read_certs(path: &PathBuf) -> io::Result<Vec<CertificateDer<'static>>> {
+    CertificateDer::pem_file_iter(path)
+        .and_then(|it| it.collect::<Result<Vec<_>, _>>())
+        .map_err(|e| {
+            invalid(format!(
+                "Could not read certificates from {}: {e}",
+                path.display()
+            ))
+        })
+}
+
+impl Upstream {
+    /// Returns `None` when TLS is off.
+    pub fn new(host: &str, config: &TlsConfig) -> io::Result<Option<Self>> {
+        if config.mode == TlsMode::Off {
+            return Ok(None);
+        }
+        #[allow(deprecated)]
+        // the only deprecation is the missing post-quantum groups, which Postgres servers do not offer
+        let provider = Arc::new(ring::default_provider());
+        let builder = ClientConfig::builder_with_provider(provider.clone())
+            .with_safe_default_protocol_versions()
+            .map_err(|e| invalid(e.to_string()))?;
+        let builder = if config.mode == TlsMode::Verify {
+            builder.with_root_certificates(roots(config)?)
+        } else {
+            builder
+                .dangerous()
+                .with_custom_certificate_verifier(Arc::new(NoVerify(provider)))
+        };
+        let client = match (&config.client_cert, &config.client_key) {
+            (Some(cert), Some(key)) => {
+                let key = PrivateKeyDer::from_pem_file(key).map_err(|e| {
+                    invalid(format!(
+                        "Could not read the client key {}: {e}",
+                        key.display()
+                    ))
+                })?;
+                builder
+                    .with_client_auth_cert(read_certs(cert)?, key)
+                    .map_err(|e| {
+                        invalid(format!("The client certificate and key do not match: {e}"))
+                    })?
+            }
+            (None, None) => builder.with_no_client_auth(),
+            _ => {
+                return Err(invalid(
+                    "Set both the client certificate and the client key.",
+                ));
+            }
+        };
+        let server_name = ServerName::try_from(host.to_owned())
+            .map_err(|_| invalid(format!("{host} is not a valid server name.")))?;
+        Ok(Some(Self {
+            connector: TlsConnector::from(Arc::new(client)),
+            server_name,
+        }))
+    }
+}
+
+fn roots(config: &TlsConfig) -> io::Result<RootCertStore> {
+    let mut store = RootCertStore::empty();
+    store.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
+    if let Some(path) = &config.ca_file {
+        let certs = read_certs(path)?;
+        if certs.is_empty() {
+            return Err(invalid(format!(
+                "{} holds no certificates.",
+                path.display()
+            )));
+        }
+        for cert in certs {
+            store
+                .add(cert)
+                .map_err(|e| invalid(format!("Bad certificate in {}: {e}", path.display())))?;
+        }
+    }
+    Ok(store)
+}
+
+#[derive(Debug)]
+struct NoVerify(Arc<CryptoProvider>);
+
+impl ServerCertVerifier for NoVerify {
+    fn verify_server_cert(
+        &self,
+        _: &CertificateDer<'_>,
+        _: &[CertificateDer<'_>],
+        _: &ServerName<'_>,
+        _: &[u8],
+        _: UnixTime,
+    ) -> Result<ServerCertVerified, rustls::Error> {
+        Ok(ServerCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls12_signature(
+            message,
+            cert,
+            dss,
+            &self.0.signature_verification_algorithms,
+        )
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls13_signature(
+            message,
+            cert,
+            dss,
+            &self.0.signature_verification_algorithms,
+        )
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.0.signature_verification_algorithms.supported_schemes()
+    }
+}

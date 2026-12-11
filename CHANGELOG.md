@@ -25,9 +25,9 @@ The release workflow uses that section as the GitHub release notes.
 
 ### Added
 
+- Connect to PostgreSQL servers over TLS, such as Amazon RDS, Supabase and Neon, which refuse plain connections. Each listener has a TLS mode (verify, no verify or off), an optional CA bundle and an optional client certificate for mutual TLS. New listeners verify the server certificate by default; existing listeners keep their plain connection. SCRAM-SHA-256 logins keep working. (#50)
 - Three more detection rules flag risky query shapes: `UPDATE` or `DELETE` without `WHERE`, `LIKE` with a leading wildcard, and `LIMIT` without `ORDER BY`. Turn each on or off in Settings. See [Detection rules](https://querytap.app/docs/detection-rules/). (#42)
 - Detection rules for long open transactions, idle connections inside a transaction, unbounded `SELECT` results and traffic QueryTap cannot decode or only forwards, with limits you can edit in Settings. See [Detection rules](https://querytap.app/docs/detection-rules/). (#49)
-- Choose what each listener keeps: statements only, statements and parameters, or statements, parameters and the first rows of each result. Values you list, such as `password` or `email` columns and card numbers, are masked before anything is stored. See [Settings](https://querytap.app/docs/settings/#capture-and-masking) and [Listeners](https://querytap.app/docs/listeners/#capture-levels). (#45)
 
 ## [0.1.0] - 2026-12-10
 

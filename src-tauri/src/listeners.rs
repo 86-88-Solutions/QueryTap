@@ -3,7 +3,9 @@ use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Mutex;
 
-use querytap_proxy::{Capture, EventSink, Listener, ListenerConfig, MaskConfig};
+use querytap_proxy::{
+    Capture, EventSink, Listener, ListenerConfig, MaskConfig, TlsConfig, TlsMode,
+};
 use querytap_store::ListenerDef;
 use serde::Serialize;
 
@@ -47,6 +49,7 @@ impl Listeners {
                 bind,
                 upstream: upstream_addr(def),
                 capture: Capture::new(def.capture, masking)?,
+                tls: tls_config(def)?,
             };
             Listener::start(config, sink)
                 .await
@@ -111,6 +114,7 @@ pub fn validate(def: &ListenerDef) -> Result<(), String> {
         return Err("Give the listener a name.".into());
     }
     bind_addr(def)?;
+    tls_config(def)?;
     if def.upstream_host.trim().is_empty() {
         return Err("Enter the upstream host.".into());
     }
@@ -118,6 +122,26 @@ pub fn validate(def: &ListenerDef) -> Result<(), String> {
         return Err("Ports must be between 1 and 65535.".into());
     }
     Ok(())
+}
+
+fn tls_config(def: &ListenerDef) -> Result<TlsConfig, String> {
+    let mode = match def.tls_mode.as_str() {
+        "off" => TlsMode::Off,
+        "no-verify" => TlsMode::NoVerify,
+        "verify" => TlsMode::Verify,
+        other => return Err(format!("{other} is not a TLS mode.")),
+    };
+    let path = |p: &str| (!p.trim().is_empty()).then(|| p.trim().into());
+    let (cert, key) = (path(&def.tls_client_cert), path(&def.tls_client_key));
+    if cert.is_some() != key.is_some() {
+        return Err("Set both the client certificate and the client key.".into());
+    }
+    Ok(TlsConfig {
+        mode,
+        ca_file: path(&def.tls_ca_file),
+        client_cert: cert,
+        client_key: key,
+    })
 }
 
 fn bind_addr(def: &ListenerDef) -> Result<SocketAddr, String> {
@@ -154,6 +178,7 @@ fn describe(err: &io::Error, bind: SocketAddr) -> String {
                 bind.port()
             )
         }
+        io::ErrorKind::InvalidInput => err.to_string(),
         _ => format!("Could not listen on {bind}: {err}"),
     }
 }
@@ -171,6 +196,10 @@ mod tests {
             upstream_host: "localhost".into(),
             upstream_port: 5432,
             auto_start: false,
+            tls_mode: "off".into(),
+            tls_ca_file: String::new(),
+            tls_client_cert: String::new(),
+            tls_client_key: String::new(),
             capture: Default::default(),
         }
     }
@@ -200,6 +229,15 @@ mod tests {
             .is_err()
         );
         assert!(validate(&def(0)).is_err());
+        let tls = |mode: &str, cert: &str, key: &str| ListenerDef {
+            tls_mode: mode.into(),
+            tls_client_cert: cert.into(),
+            tls_client_key: key.into(),
+            ..def(6543)
+        };
+        assert!(validate(&tls("verify", "c.pem", "k.pem")).is_ok());
+        assert!(validate(&tls("verify", "c.pem", "")).is_err());
+        assert!(validate(&tls("strict", "", "")).is_err());
     }
 
     #[test]

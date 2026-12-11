@@ -13,6 +13,10 @@ const def: ListenerDef = {
   upstreamPort: 5432,
   autoStart: false,
   capture: 'parameters',
+  tlsMode: 'off',
+  tlsCaFile: '',
+  tlsClientCert: '',
+  tlsClientKey: '',
 };
 
 test('keeps the form open and shows a start error', async () => {
@@ -65,4 +69,14 @@ test('saves the capture level', async () => {
   await fireEvent.change(screen.getByLabelText('What to keep'), { target: { value: 'responses' } });
   await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await vi.waitFor(() => expect(saved[0]?.capture).toBe('responses'));
+});
+
+test('shows the TLS fields for the selected mode', async () => {
+  render(ListenerForm, { def, running: false, onclose: vi.fn() });
+  expect(screen.queryByLabelText(/CA bundle/)).toBeNull();
+  await fireEvent.change(screen.getByLabelText('TLS mode'), { target: { value: 'verify' } });
+  expect(screen.getByLabelText(/CA bundle/)).toBeTruthy();
+  expect(screen.getByLabelText(/Client certificate/)).toBeTruthy();
+  await fireEvent.change(screen.getByLabelText('TLS mode'), { target: { value: 'no-verify' } });
+  expect(screen.queryByLabelText(/CA bundle/)).toBeNull();
 });
