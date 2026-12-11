@@ -253,30 +253,22 @@ mod store {
         elevate(script, how)
     }
 
+    /// Removes the trust setting. Deleting the certificate itself makes `security` wait for a
+    /// keychain prompt, so it stays in the keychain, untrusted.
     pub fn untrust(cert: &Path, _: &str, how: Elevation) -> Command {
-        let script = format!(
-            "security remove-trusted-cert -d {}; security delete-certificate -c 'QueryTap local CA' {KEYCHAIN}",
-            quote(cert)
-        );
-        elevate(script, how)
+        elevate(
+            format!("security remove-trusted-cert -d {}", quote(cert)),
+            how,
+        )
     }
 
     pub fn is_trusted(cert: &Path, _: &str) -> bool {
-        let squash = |s: &str| s.split_whitespace().collect::<String>();
-        let Ok(ours) = std::fs::read_to_string(cert) else {
-            return false;
-        };
         Command::new("security")
-            .args([
-                "find-certificate",
-                "-a",
-                "-c",
-                "QueryTap local CA",
-                "-p",
-                KEYCHAIN,
-            ])
+            .arg("verify-cert")
+            .arg("-c")
+            .arg(cert)
             .output()
-            .is_ok_and(|o| squash(&String::from_utf8_lossy(&o.stdout)).contains(&squash(&ours)))
+            .is_ok_and(|o| o.status.success())
     }
 }
 

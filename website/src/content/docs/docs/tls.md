@@ -46,7 +46,7 @@ If the button fails, or you prefer to do it yourself, export the PEM and add it 
 
 | System | Add | Remove |
 | --- | --- | --- |
-| macOS | `sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain querytap-local-ca.pem` | Open Keychain Access, find QueryTap local CA in System and delete it. |
+| macOS | `sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain querytap-local-ca.pem` | `sudo security remove-trusted-cert -d querytap-local-ca.pem`. The certificate stays in Keychain Access, untrusted. Delete it there if you want it gone. |
 | Windows | `certutil -addstore -f Root querytap-local-ca.pem` | `certutil -delstore Root "QueryTap local CA"` |
 | Debian and Ubuntu | `sudo cp querytap-local-ca.pem /usr/local/share/ca-certificates/querytap-local-ca.crt && sudo update-ca-certificates` | `sudo rm /usr/local/share/ca-certificates/querytap-local-ca.crt && sudo update-ca-certificates --fresh` |
 | Fedora and RHEL | `sudo cp querytap-local-ca.pem /etc/pki/ca-trust/source/anchors/ && sudo update-ca-trust` | `sudo rm /etc/pki/ca-trust/source/anchors/querytap-local-ca.pem && sudo update-ca-trust` |
