@@ -506,12 +506,12 @@ fn masked_values_never_reach_the_store() {
     );
     let store = capture_and_store(CaptureLevel::Responses, &simple, &reply);
     let stored = everything_stored(&store);
-    assert!(stored.contains("password = '***'"), "{stored}");
+    assert!(
+        stored.contains("password = '***'"),
+        "password was not masked"
+    );
     for secret in ["hunter2", "4111", "ann@example.com"] {
-        assert!(
-            !stored.contains(secret),
-            "{secret} reached the store: {stored}"
-        );
+        assert!(!stored.contains(secret), "a secret reached the store");
     }
     assert!(stored.contains("ann"));
 
@@ -526,10 +526,7 @@ fn masked_values_never_reach_the_store() {
     let store = capture_and_store(CaptureLevel::Responses, &client, &extended_reply);
     let stored = everything_stored(&store);
     for secret in ["tok-123", "ann@example.com"] {
-        assert!(
-            !stored.contains(secret),
-            "{secret} reached the store: {stored}"
-        );
+        assert!(!stored.contains(secret), "a secret reached the store");
     }
     let record = &store.queries(&latest(1)).unwrap()[0];
     assert_eq!(record.params, vec![Some("***".to_string())]);
