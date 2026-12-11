@@ -87,38 +87,6 @@ fn slow_query_rule() {
 }
 
 #[test]
-fn n_plus_one_rule() {
-    let mut d = Detector::new(rules(|r| r.n_plus_one_count = 3));
-    let run = |d: &mut Detector, conn, at, id: u32| {
-        flagged(&d.check(
-            conn,
-            at,
-            100,
-            &format!("select * from users where id = {id} order by id limit 1"),
-        ))
-    };
-    assert_eq!(run(&mut d, 1, 0, 1), []);
-    assert_eq!(run(&mut d, 1, 10, 2), []);
-    assert_eq!(run(&mut d, 2, 20, 3), [], "other connections do not count");
-    assert_eq!(run(&mut d, 1, 30, 3), [Rule::NPlusOne]);
-    assert_eq!(run(&mut d, 1, 2000, 4), [], "outside the window");
-    d.forget(1);
-    assert!(d.recent.keys().all(|(c, _)| *c != 1));
-}
-
-#[test]
-fn n_plus_one_ignores_writes_and_different_shapes() {
-    let mut d = Detector::new(rules(|r| r.n_plus_one_count = 2));
-    for i in 0..5 {
-        assert!(
-            flagged(&d.check(1, i, 100, &format!("update t set a = {i} where id = 1"))).is_empty()
-        );
-    }
-    assert!(flagged(&d.check(1, 10, 100, "select a from t")).is_empty());
-    assert!(flagged(&d.check(1, 11, 100, "select b from t")).is_empty());
-}
-
-#[test]
 fn select_star_rule_in_detector() {
     let mut d = Detector::new(Rules::default());
     let a = d.check(1, 0, 100, "select * from orders where status = 'paid'");

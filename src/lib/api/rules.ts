@@ -20,6 +20,8 @@ export type IssueGroup = {
   lastSeenMs: number;
   latestQuery: number;
   detail: string;
+  firstQuery: number | null;
+  lastQuery: number | null;
 };
 
 export type Rechecked = { queries: number; issues: number };

@@ -47,6 +47,14 @@
           logFilter = { rule: g.rule, fingerprint: g.fingerprint };
           current = 'log';
         }}
+        onburst={(g) => {
+          logFilter = {
+            fingerprint: g.fingerprint,
+            after: (g.firstQuery ?? 1) - 1,
+            before: (g.lastQuery ?? 0) + 1,
+          };
+          current = 'log';
+        }}
       />
     {:else if current === 'settings'}
       <Settings />

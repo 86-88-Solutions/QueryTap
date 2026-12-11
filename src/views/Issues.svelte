@@ -5,7 +5,10 @@
   import { formatCount, formatTime } from '../lib/format';
   import { ruleLabel, ruleTitle } from '../lib/rules';
 
-  let { onshow }: { onshow: (group: IssueGroup) => void } = $props();
+  let {
+    onshow,
+    onburst,
+  }: { onshow: (group: IssueGroup) => void; onburst: (group: IssueGroup) => void } = $props();
 
   let groups = $state<IssueGroup[]>([]);
   let rule = $state<Rule>();
@@ -112,6 +115,9 @@
               <td class="mono num">{formatCount(g.count)}</td>
               <td class="mono muted">{formatTime(g.lastSeenMs)}</td>
               <td class="actions">
+                {#if g.firstQuery && g.lastQuery}
+                  <button class="small" onclick={() => onburst(g)}>Show burst</button>
+                {/if}
                 <button class="small" onclick={() => onshow(g)}>Show queries</button>
                 <button class="small" onclick={() => mute(g.fingerprint)}>
                   Mute<span class="sr-only"> this query</span>

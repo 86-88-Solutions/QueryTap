@@ -10,6 +10,7 @@ mod export;
 mod issues;
 mod listeners;
 mod masking;
+mod nplusone;
 mod queries;
 mod retention;
 mod tuning;

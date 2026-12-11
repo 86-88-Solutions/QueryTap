@@ -3,7 +3,7 @@ title: Detection rules
 description: The checks QueryTap runs on captured queries and how to tune them.
 ---
 
-_Added in 0.1.0._
+_Added in 0.1.0. N+1 bursts added in 0.3.0._
 
 QueryTap checks every query against a set of rules as it stores it. Matches show as amber flags in the [query log](/docs/query-log/) and are grouped in **Issues**.
 
@@ -12,7 +12,7 @@ QueryTap checks every query against a set of rules as it stores it. Matches show
 | Rule | Flags | Default |
 | --- | --- | --- |
 | Slow query | Queries that take longer than a limit. | 200 ms |
-| N+1 pattern | The same `SELECT`, with only its values changed, run many times in a row on one connection. Usually a loop that should be one query. | 10 repeats within 1 s |
+| N+1 pattern | The same `SELECT`, with only its values changed, run many times in a row on one connection. Usually a loop that should be one query. One issue per burst. | 10 repeats within 500 ms |
 | `SELECT *` without `LIMIT` | `SELECT *` with no `LIMIT` or `FETCH`. It reads every column of every matching row. | Always |
 | Long open transaction | A transaction open past a limit, or a connection idle inside one past a shorter limit. Flagged once per transaction. | 10 s open, 5 s idle |
 | Unbounded result | A `SELECT` with no `LIMIT` or `FETCH` that returns many rows or a lot of data. | Over 5,000 rows or 4 MB |
@@ -28,6 +28,16 @@ QueryTap checks every query against a set of rules as it stores it. Matches show
 ![The Issues screen with flagged groups, Mute buttons, the re-check range and a muted query](../../../assets/screenshots/detection-rules/issues.png)
 
 Each group shows how many queries matched, when it last happened, and why the latest one was flagged. Pick a rule at the top to see only its groups. **Show queries** opens the query log filtered to that rule and shape.
+
+### N+1 bursts
+
+QueryTap counts queries per connection and query shape. When the same `SELECT` shape starts at least the set number of times, each within the window of the one before, it raises one issue for the whole burst. The issue grows as the burst continues, so it shows how many times the query ran, over how long, and the total time the database spent on it. A pause longer than the window ends the burst, and the next one raises a new issue. Queries on other connections never count toward it, and the rule works the same for every database engine QueryTap supports.
+
+On **Issues**, **Show burst** opens the query log with only the queries from the first to the last of the latest burst. A join, an `IN` list or a batch load replaces the loop with one query.
+
+![The query log showing the 14 queries of one N+1 burst, with the N+1 flag on the query that crossed the threshold](../../../assets/screenshots/detection-rules/n-plus-one-burst.png)
+
+Set **Repeats** and **Within (ms)** under **Settings** and **Detection rules**. They can differ per listener. Muting a query shape and excluding a table stop its bursts from being flagged. A re-check rebuilds bursts from stored queries.
 
 ## Tuning
 
