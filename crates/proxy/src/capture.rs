@@ -138,6 +138,7 @@ impl Capture {
             return (sql, if keep_params { params } else { Vec::new() });
         };
         let (sql, masked) = masker.sql(&sql);
+        let sql = crate::tags::mask_tags(&sql, |v| masker.all || masker.matches(v), "***");
         let params = if keep_params {
             params
                 .into_iter()
