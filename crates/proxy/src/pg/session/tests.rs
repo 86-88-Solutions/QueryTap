@@ -206,6 +206,8 @@ fn named_statement_is_reused_across_syncs() {
     assert_eq!(q[0].rows, Some(3));
     assert_eq!(q[1].rows, Some(0));
     assert_eq!(q[1].params, vec![Some("2".into())]);
+    assert_eq!((q[0].parsed, q[1].parsed), (true, false));
+    assert_ne!(q[0].params_hash, q[1].params_hash);
 }
 
 #[test]

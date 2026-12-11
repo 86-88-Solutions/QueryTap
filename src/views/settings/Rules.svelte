@@ -4,6 +4,81 @@
   import RuntimeRules from './RuntimeRules.svelte';
   import Tuning from './Tuning.svelte';
 
+  type Keys<T> = { [K in keyof Rules]: Rules[K] extends T ? K : never }[keyof Rules];
+  const shapeRules: {
+    toggle: Keys<boolean>;
+    title: string;
+    text: string;
+    limits: { key: Keys<number>; label: string }[];
+  }[] = [
+    {
+      toggle: 'deepOffset',
+      title: 'Deep OFFSET pagination',
+      text: 'Flags a large OFFSET. The database reads and discards every skipped row, so each page is slower than the last. Page with a keyset instead.',
+      limits: [{ key: 'deepOffsetRows', label: 'OFFSET at least (rows)' }],
+    },
+    {
+      toggle: 'largeInList',
+      title: 'Huge IN list or too many parameters',
+      text: 'Flags IN lists with many values and statements with many bind parameters. They slow parsing and planning, and drivers cap the parameter count.',
+      limits: [
+        { key: 'largeInListItems', label: 'IN list items' },
+        { key: 'largeInListParams', label: 'Bind parameters' },
+      ],
+    },
+    {
+      toggle: 'orderByRandom',
+      title: 'ORDER BY random()',
+      text: 'Flags ORDER BY random() and rand(). The database sorts every matching row to return a few.',
+      limits: [],
+    },
+    {
+      toggle: 'cartesianJoin',
+      title: 'Join without a condition',
+      text: 'Flags a join with no ON or USING, and tables listed with commas and no WHERE. Every row pairs with every row.',
+      limits: [],
+    },
+    {
+      toggle: 'notInSubquery',
+      title: 'NOT IN with a subquery',
+      text: 'Flags NOT IN with a subquery. It returns no rows at all when the subquery yields a NULL. NOT EXISTS does not have that trap.',
+      limits: [],
+    },
+    {
+      toggle: 'inlinedLiterals',
+      title: 'Literals instead of parameters',
+      text: 'Flags columns compared with a number or string written into the SQL. The database cannot reuse the plan, and unescaped input allows SQL injection. Off by default, because queries typed by hand match it.',
+      limits: [],
+    },
+    {
+      toggle: 'repeatedQuery',
+      title: 'Same query repeated',
+      text: 'Flags the same SELECT with the same values run again and again on one connection. The result is a good candidate for a cache.',
+      limits: [
+        { key: 'repeatedQueryCount', label: 'Repeats' },
+        { key: 'repeatedQueryWindowMs', label: 'Within (ms)' },
+      ],
+    },
+    {
+      toggle: 'repeatedPrepare',
+      title: 'Statement prepared again and again',
+      text: 'Flags the same statement parsed over and over on one connection. Reuse the prepared statement or turn on the driver statement cache.',
+      limits: [
+        { key: 'repeatedPrepareCount', label: 'Prepares' },
+        { key: 'repeatedPrepareWindowMs', label: 'Within (ms)' },
+      ],
+    },
+    {
+      toggle: 'repeatedCount',
+      title: 'Repeated COUNT(*) on one table',
+      text: 'Flags COUNT(*) with no filter on the same table, again and again. Count once and reuse the number.',
+      limits: [
+        { key: 'repeatedCountTimes', label: 'Counts' },
+        { key: 'repeatedCountWindowMs', label: 'Within (ms)' },
+      ],
+    },
+  ];
+
   let rules = $state<Rules>();
   onMount(async () => (rules = await api.rules()));
 
@@ -111,6 +186,32 @@
       of rows.
     </p>
   </section>
+
+  {#each shapeRules as r (r.toggle)}
+    <section class="panel">
+      <label class="check">
+        <input type="checkbox" bind:checked={rules[r.toggle]} onchange={save} />
+        <h2>{r.title}</h2>
+      </label>
+      <p class="muted">{r.text}</p>
+      {#if r.limits.length}
+        <div class="row">
+          {#each r.limits as l (l.key)}
+            <label class="field">
+              <span class="label">{l.label}</span>
+              <input
+                type="number"
+                min="1"
+                bind:value={rules[l.key]}
+                onchange={save}
+                disabled={!rules[r.toggle]}
+              />
+            </label>
+          {/each}
+        </div>
+      {/if}
+    </section>
+  {/each}
 
   <section class="panel">
     <label class="check">

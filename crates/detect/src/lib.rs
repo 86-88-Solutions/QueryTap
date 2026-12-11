@@ -4,7 +4,9 @@ mod connections;
 mod errors;
 mod fingerprint;
 mod nplusone;
+mod repeats;
 mod shape;
+mod shape_rules;
 mod tuning;
 mod txn;
 mod window;
@@ -19,6 +21,7 @@ use std::collections::{HashMap, HashSet};
 use connections::Connections;
 use errors::{Errors, lock_conflict};
 use nplusone::Bursts;
+use repeats::Repeats;
 use txn::{Chatty, idle_in_transaction};
 
 use serde::{Deserialize, Serialize};
@@ -35,6 +38,15 @@ pub enum Rule {
     WriteWithoutWhere,
     LeadingWildcardLike,
     LimitWithoutOrder,
+    DeepOffset,
+    LargeInList,
+    OrderByRandom,
+    CartesianJoin,
+    NotInSubquery,
+    InlinedLiterals,
+    RepeatedQuery,
+    RepeatedPrepare,
+    RepeatedCount,
     FullScan,
     BadEstimate,
     IdleInTransaction,
@@ -46,6 +58,35 @@ pub enum Rule {
 }
 
 impl Rule {
+    pub const ALL: [Rule; 26] = [
+        Rule::SlowQuery,
+        Rule::NPlusOne,
+        Rule::SelectStar,
+        Rule::LongTransaction,
+        Rule::UnboundedResult,
+        Rule::UnknownTraffic,
+        Rule::WriteWithoutWhere,
+        Rule::LeadingWildcardLike,
+        Rule::LimitWithoutOrder,
+        Rule::DeepOffset,
+        Rule::LargeInList,
+        Rule::OrderByRandom,
+        Rule::CartesianJoin,
+        Rule::NotInSubquery,
+        Rule::InlinedLiterals,
+        Rule::RepeatedQuery,
+        Rule::RepeatedPrepare,
+        Rule::RepeatedCount,
+        Rule::FullScan,
+        Rule::BadEstimate,
+        Rule::IdleInTransaction,
+        Rule::ChattyTransaction,
+        Rule::ConnectionChurn,
+        Rule::TooManyConnections,
+        Rule::ErrorSpike,
+        Rule::LockConflict,
+    ];
+
     pub fn as_str(self) -> &'static str {
         match self {
             Rule::SlowQuery => "slow_query",
@@ -57,6 +98,15 @@ impl Rule {
             Rule::WriteWithoutWhere => "write_without_where",
             Rule::LeadingWildcardLike => "leading_wildcard_like",
             Rule::LimitWithoutOrder => "limit_without_order",
+            Rule::DeepOffset => "deep_offset",
+            Rule::LargeInList => "large_in_list",
+            Rule::OrderByRandom => "order_by_random",
+            Rule::CartesianJoin => "cartesian_join",
+            Rule::NotInSubquery => "not_in_subquery",
+            Rule::InlinedLiterals => "inlined_literals",
+            Rule::RepeatedQuery => "repeated_query",
+            Rule::RepeatedPrepare => "repeated_prepare",
+            Rule::RepeatedCount => "repeated_count",
             Rule::FullScan => "full_scan",
             Rule::BadEstimate => "bad_estimate",
             Rule::IdleInTransaction => "idle_in_transaction",
@@ -69,27 +119,7 @@ impl Rule {
     }
 
     pub fn parse(s: &str) -> Option<Self> {
-        [
-            Rule::SlowQuery,
-            Rule::NPlusOne,
-            Rule::SelectStar,
-            Rule::LongTransaction,
-            Rule::UnboundedResult,
-            Rule::UnknownTraffic,
-            Rule::WriteWithoutWhere,
-            Rule::LeadingWildcardLike,
-            Rule::LimitWithoutOrder,
-            Rule::FullScan,
-            Rule::BadEstimate,
-            Rule::IdleInTransaction,
-            Rule::ChattyTransaction,
-            Rule::ConnectionChurn,
-            Rule::TooManyConnections,
-            Rule::ErrorSpike,
-            Rule::LockConflict,
-        ]
-        .into_iter()
-        .find(|r| r.as_str() == s)
+        Self::ALL.into_iter().find(|r| r.as_str() == s)
     }
 }
 
@@ -118,6 +148,24 @@ pub struct Rules {
     pub write_without_where: bool,
     pub leading_wildcard_like: bool,
     pub limit_without_order: bool,
+    pub deep_offset: bool,
+    pub deep_offset_rows: u64,
+    pub large_in_list: bool,
+    pub large_in_list_items: usize,
+    pub large_in_list_params: usize,
+    pub order_by_random: bool,
+    pub cartesian_join: bool,
+    pub not_in_subquery: bool,
+    pub inlined_literals: bool,
+    pub repeated_query: bool,
+    pub repeated_query_count: usize,
+    pub repeated_query_window_ms: u64,
+    pub repeated_prepare: bool,
+    pub repeated_prepare_count: usize,
+    pub repeated_prepare_window_ms: u64,
+    pub repeated_count: bool,
+    pub repeated_count_times: usize,
+    pub repeated_count_window_ms: u64,
     pub idle_in_transaction: bool,
     pub chatty_transaction: bool,
     pub chatty_transaction_statements: usize,
@@ -153,6 +201,24 @@ impl Default for Rules {
             write_without_where: true,
             leading_wildcard_like: true,
             limit_without_order: true,
+            deep_offset: true,
+            deep_offset_rows: 10_000,
+            large_in_list: true,
+            large_in_list_items: 200,
+            large_in_list_params: 1_000,
+            order_by_random: true,
+            cartesian_join: true,
+            not_in_subquery: true,
+            inlined_literals: false,
+            repeated_query: true,
+            repeated_query_count: 3,
+            repeated_query_window_ms: 1_000,
+            repeated_prepare: true,
+            repeated_prepare_count: 5,
+            repeated_prepare_window_ms: 1_000,
+            repeated_count: true,
+            repeated_count_times: 3,
+            repeated_count_window_ms: 10_000,
             idle_in_transaction: true,
             chatty_transaction: true,
             chatty_transaction_statements: 100,
@@ -181,6 +247,10 @@ pub struct Runtime {
     pub bytes: u64,
     /// The listener the query came through, for per-listener rule settings.
     pub listener: u64,
+    /// Hash of the parameter values, to tell equal executions apart.
+    pub params_hash: u64,
+    /// The statement was parsed just before this execution.
+    pub parsed: bool,
     /// The SQLSTATE of the error the server answered with, if it failed.
     pub error_code: Option<String>,
 }
@@ -205,6 +275,7 @@ pub struct Detector {
     /// Rules with the per-listener settings applied.
     listener_rules: HashMap<u64, Rules>,
     bursts: Bursts,
+    repeats: Repeats,
     select_star: HashMap<String, bool>,
     unbounded: HashMap<String, bool>,
     flagged_txn: HashMap<u64, u64>,
@@ -329,7 +400,7 @@ impl Detector {
             &mut issues,
         );
         self.check_unbounded(&rules, &fingerprint, sql, runtime, &mut issues);
-        if rules.write_without_where || rules.leading_wildcard_like || rules.limit_without_order {
+        if shape_rules::wanted(&rules) {
             let found = shapes(sql);
             let hits = [
                 (
@@ -356,7 +427,17 @@ impl Detector {
                     });
                 }
             }
+            issues.extend(shape_rules::check(&rules, &found));
         }
+        issues.extend(self.repeats.check(
+            &rules,
+            connection,
+            started_at_ms,
+            duration_us,
+            sql,
+            runtime,
+            is_read(&fingerprint),
+        ));
 
         if issues.iter().any(|i| self.tuning.excludes(i.rule))
             || (burst.is_some() && self.tuning.excludes(Rule::NPlusOne))
@@ -508,6 +589,7 @@ impl Detector {
     /// Drops the history of a closed connection.
     pub fn forget(&mut self, connection: u64) {
         self.bursts.forget(connection);
+        self.repeats.forget(connection);
         self.flagged_txn.remove(&connection);
         self.unknown.remove(&connection);
         self.chatty.forget(connection);
@@ -518,6 +600,8 @@ fn is_read(fingerprint: &str) -> bool {
     fingerprint.starts_with("select") || fingerprint.starts_with("with")
 }
 
+#[cfg(test)]
+mod query_rules_tests;
 #[cfg(test)]
 mod runtime_tests;
 #[cfg(test)]

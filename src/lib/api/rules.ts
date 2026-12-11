@@ -10,6 +10,15 @@ export type Rule =
   | 'write_without_where'
   | 'leading_wildcard_like'
   | 'limit_without_order'
+  | 'deep_offset'
+  | 'large_in_list'
+  | 'order_by_random'
+  | 'cartesian_join'
+  | 'not_in_subquery'
+  | 'inlined_literals'
+  | 'repeated_query'
+  | 'repeated_prepare'
+  | 'repeated_count'
   | 'full_scan'
   | 'bad_estimate'
   | 'idle_in_transaction'
@@ -51,6 +60,24 @@ export type Rules = {
   writeWithoutWhere: boolean;
   leadingWildcardLike: boolean;
   limitWithoutOrder: boolean;
+  deepOffset: boolean;
+  deepOffsetRows: number;
+  largeInList: boolean;
+  largeInListItems: number;
+  largeInListParams: number;
+  orderByRandom: boolean;
+  cartesianJoin: boolean;
+  notInSubquery: boolean;
+  inlinedLiterals: boolean;
+  repeatedQuery: boolean;
+  repeatedQueryCount: number;
+  repeatedQueryWindowMs: number;
+  repeatedPrepare: boolean;
+  repeatedPrepareCount: number;
+  repeatedPrepareWindowMs: number;
+  repeatedCount: boolean;
+  repeatedCountTimes: number;
+  repeatedCountWindowMs: number;
   idleInTransaction: boolean;
   chattyTransaction: boolean;
   chattyTransactionStatements: number;

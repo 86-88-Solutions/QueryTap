@@ -7,7 +7,11 @@ fn rules(f: impl FnOnce(&mut Rules)) -> Rules {
 }
 
 fn rules_of(a: &Analysis) -> Vec<Rule> {
-    a.issues.iter().map(|i| i.rule).collect()
+    a.issues
+        .iter()
+        .map(|i| i.rule)
+        .filter(|r| *r != Rule::RepeatedQuery)
+        .collect()
 }
 
 fn failed(code: &str) -> Runtime {

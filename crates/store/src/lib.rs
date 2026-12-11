@@ -294,6 +294,8 @@ impl Store {
                                     rows: q.rows,
                                     bytes: q.bytes,
                                     listener: q.listener,
+                                    params_hash: q.params_hash,
+                                    parsed: q.parsed,
                                     error_code: q.error.as_ref().map(|e| e.code.clone()),
                                 };
                                 let analysis = self.detector.check_with(
@@ -576,6 +578,8 @@ fn marker(
         bytes: 0,
         txn_started_at_ms: None,
         idle_in_txn_ms: None,
+        params_hash: 0,
+        parsed: false,
     };
     let analysis = Analysis {
         fingerprint: fingerprint.into(),

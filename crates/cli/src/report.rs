@@ -84,6 +84,17 @@ pub fn hint(rule: Rule) -> &'static str {
             "A pattern starting with % cannot use an index. Use full-text search or a trigram index."
         }
         Rule::LimitWithoutOrder => "Add an ORDER BY so the rows returned are predictable.",
+        Rule::DeepOffset => "Page with a keyset (WHERE id > last seen id) instead of OFFSET.",
+        Rule::LargeInList => "Use = ANY(array) or join against a temporary table.",
+        Rule::OrderByRandom => "Pick a random id in application code or sample with TABLESAMPLE.",
+        Rule::CartesianJoin => "Add the join condition, or use CROSS JOIN only when you mean it.",
+        Rule::NotInSubquery => "Use NOT EXISTS, which handles NULL as expected.",
+        Rule::InlinedLiterals => "Pass the values as bound parameters.",
+        Rule::RepeatedQuery => "Cache the result or load it once per request.",
+        Rule::RepeatedPrepare => {
+            "Reuse the prepared statement or enable the driver's statement cache."
+        }
+        Rule::RepeatedCount => "Count once and reuse it, or keep a counter or estimate.",
         Rule::FullScan => "Add an index on the columns the query filters or joins on.",
         Rule::BadEstimate => "Run ANALYZE on the table so the planner has current statistics.",
         Rule::IdleInTransaction => "Commit or roll back right after the last statement.",
@@ -167,6 +178,8 @@ impl Collector {
                     rows: q.rows,
                     bytes: q.bytes,
                     listener: q.listener,
+                    params_hash: q.params_hash,
+                    parsed: q.parsed,
                     error_code: q.error.as_ref().map(|e| e.code.clone()),
                 };
                 let analysis = self.detector.check_with(
@@ -294,6 +307,8 @@ mod tests {
             bytes: 0,
             txn_started_at_ms: None,
             idle_in_txn_ms: None,
+            params_hash: 0,
+            parsed: false,
         })
     }
 

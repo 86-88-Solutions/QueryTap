@@ -25,6 +25,24 @@ test('saves rule changes', async () => {
         writeWithoutWhere: true,
         leadingWildcardLike: true,
         limitWithoutOrder: true,
+        deepOffset: true,
+        deepOffsetRows: 10000,
+        largeInList: true,
+        largeInListItems: 200,
+        largeInListParams: 1000,
+        orderByRandom: true,
+        cartesianJoin: true,
+        notInSubquery: true,
+        inlinedLiterals: false,
+        repeatedQuery: true,
+        repeatedQueryCount: 3,
+        repeatedQueryWindowMs: 1000,
+        repeatedPrepare: true,
+        repeatedPrepareCount: 5,
+        repeatedPrepareWindowMs: 1000,
+        repeatedCount: true,
+        repeatedCountTimes: 3,
+        repeatedCountWindowMs: 10000,
         idleInTransaction: true,
         chattyTransaction: true,
         chattyTransactionStatements: 100,
@@ -48,8 +66,14 @@ test('saves rule changes', async () => {
   await fireEvent.change(limit);
   await fireEvent.click(screen.getByRole('checkbox', { name: 'SELECT * without LIMIT' }));
   await fireEvent.click(screen.getByRole('checkbox', { name: 'LIMIT without ORDER BY' }));
+  await fireEvent.click(screen.getByRole('checkbox', { name: 'ORDER BY random()' }));
+  const offset = screen.getByLabelText('OFFSET at least (rows)');
+  await fireEvent.input(offset, { target: { value: '500' } });
+  await fireEvent.change(offset);
   await waitFor(() =>
     expect(saved.at(-1)).toMatchObject({
+      orderByRandom: false,
+      deepOffsetRows: 500,
       slowQueryMs: 50,
       selectStar: false,
       limitWithoutOrder: false,

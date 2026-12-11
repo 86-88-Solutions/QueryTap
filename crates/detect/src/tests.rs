@@ -71,7 +71,12 @@ fn rules(f: impl FnOnce(&mut Rules)) -> Rules {
 }
 
 fn flagged(analysis: &Analysis) -> Vec<Rule> {
-    analysis.issues.iter().map(|i| i.rule).collect()
+    analysis
+        .issues
+        .iter()
+        .map(|i| i.rule)
+        .filter(|r| *r != Rule::RepeatedQuery)
+        .collect()
 }
 
 #[test]
@@ -330,7 +335,9 @@ fn listener_overrides_fall_back_to_global_rules() {
             &listener(id),
         )
         .issues
-        .len()
+        .iter()
+        .filter(|i| i.rule != Rule::RepeatedQuery)
+        .count()
     };
     assert_eq!(slow(&mut detector, 1), 1);
     assert_eq!(slow(&mut detector, 2), 0);
@@ -338,7 +345,9 @@ fn listener_overrides_fall_back_to_global_rules() {
     let star = |d: &mut Detector, id| {
         d.check_with(1, 0, 0, "select * from t", &listener(id))
             .issues
-            .len()
+            .iter()
+            .filter(|i| i.rule != Rule::RepeatedQuery)
+            .count()
     };
     assert_eq!(star(&mut detector, 1), 1);
     assert_eq!(star(&mut detector, 2), 0);

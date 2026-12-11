@@ -3,7 +3,7 @@ title: Detection rules
 description: The checks QueryTap runs on captured queries and how to tune them.
 ---
 
-_Added in 0.1.0. N+1 bursts, transaction, connection and error rules added in 0.3.0._
+_Added in 0.1.0. N+1 bursts, query shape, repetition, transaction, connection and error rules added in 0.3.0._
 
 QueryTap checks every query against a set of rules as it stores it. Matches show as amber flags in the [query log](/docs/query-log/) and are grouped in **Issues**.
 
@@ -20,6 +20,15 @@ QueryTap checks every query against a set of rules as it stores it. Matches show
 | `UPDATE` or `DELETE` without `WHERE` | A write with no `WHERE`, or a `WHERE` that is always true such as `1 = 1`. It changes every row. | Always |
 | `LIKE` with a leading wildcard | A `LIKE` or `ILIKE` pattern that starts with `%` or `_`. An index cannot serve it, so the database scans the table. Patterns passed as bound parameters are not checked. | Always |
 | `LIMIT` without `ORDER BY` | A `LIMIT` with no `ORDER BY`. The database returns an arbitrary set of rows. | Always |
+| Deep `OFFSET` | A literal `OFFSET` that makes the database read and discard many rows. Page with a keyset (`WHERE id > last_seen`) instead. | `OFFSET` 10,000 or more |
+| Huge `IN` list or too many parameters | An `IN (...)` list with many values, or a statement with many bind parameters. Both slow parsing and planning. | 200 items, 1,000 parameters |
+| `ORDER BY random()` | Sorting by `random()` or `rand()`. The database sorts every matching row to return a few. | Always |
+| Join without a condition | A `JOIN` with no `ON` or `USING`, a `CROSS JOIN` of two tables, or tables listed with commas and no `WHERE`. Every row pairs with every row. | Always |
+| `NOT IN` with a subquery | `NOT IN (SELECT ...)` returns no rows when the subquery yields a `NULL`. `NOT EXISTS` does not have that trap. | Always |
+| Literals instead of parameters | A column compared with a number or string written into the SQL. The database cannot reuse the plan, and unescaped input allows SQL injection. | Off |
+| Same query repeated | The same `SELECT` with the same values, run again and again on one connection. A good candidate for a cache. | 3 times within 1 s |
+| Statement prepared again and again | The same statement parsed repeatedly on one connection. Reuse the prepared statement or turn on the driver's statement cache. | 5 times within 1 s |
+| Repeated `COUNT(*)` | `SELECT count(*) FROM table` with no filter, on the same table, repeatedly on one connection. | 3 times within 10 s |
 | Full scan of a big table | A sequential scan over a big table in the plan of a slow query. Needs [Auto-EXPLAIN](/docs/explain/#auto-explain). | Cost of 500 or more |
 | Row estimate far off | A plan step that returned ten times more rows than the database estimated. Needs Auto-EXPLAIN with `EXPLAIN ANALYZE`. | 10 times |
 | Idle in transaction | A statement that arrives after the connection sat idle inside a transaction. The transaction held its locks the whole time. | Idle over 5 s |
@@ -28,6 +37,16 @@ QueryTap checks every query against a set of rules as it stores it. Matches show
 | Too many connections | A client address that holds many connections open at once. Flagged once until the count drops back under the limit. | 50 per client |
 | Error spike | A query that fails again and again, or a listener where many statements fail in a short time. | 10 errors within 10 s |
 | Deadlock or lock conflict | Deadlocks (`40P01`), lock timeouts (`55P03`) and serialization failures (`40001`), read from the error code the server returns. | Always |
+
+### Query shape and repetition rules
+
+The shape rules read the SQL text, so they also see queries inside subqueries and CTEs. Values passed as bound parameters are not known from the SQL text, so a bound `OFFSET $1` or `LIKE $1` is not checked. **Literals instead of parameters** is off by default because queries typed by hand match it. Turn it on when you want to find application code that builds SQL by joining strings.
+
+The repetition rules count per connection. **Same query repeated** compares the SQL together with the parameter values, so `where id = $1` with different ids is not a repeat. It ignores writes. **Statement prepared again and again** counts executions that came right after a new `Parse` message. A statement prepared once and executed many times is fine. **Repeated `COUNT(*)`** counts unfiltered counts per table, ignoring the schema prefix. Each of these raises one issue when a run reaches the limit, and the next run after a pause raises a new one.
+
+![The Detection rules settings with the deep OFFSET, IN list and ORDER BY random() rules and their limits](../../../assets/screenshots/detection-rules/query-shape-settings.png)
+
+![The Issues screen with repeated query, COUNT(*), NOT IN, join, ORDER BY random(), IN list and OFFSET flags](../../../assets/screenshots/detection-rules/query-shape-issues.png)
 
 ### Transaction, connection and error rules
 
@@ -82,4 +101,4 @@ In **Issues**, choose **Mute** on a group to stop flagging that query shape for 
 
 ### Check stored queries again
 
-Rule changes apply to new queries. To apply them to queries you already captured, open **Issues**, set a **From** and **To** time under **Check stored queries again**, and choose **Check again**. QueryTap runs the slow query, N+1, `SELECT *`, `UPDATE` or `DELETE` without `WHERE`, `LIKE` and `LIMIT` rules on the queries in that range and replaces their issues. Error spike and deadlock or lock conflict also run again, using the error code stored with each query. Long open transaction, idle in transaction, chatty transaction, connection churn, too many connections, unbounded result and unknown traffic need live connection data that QueryTap does not store, so a re-check keeps what they found.
+Rule changes apply to new queries. To apply them to queries you already captured, open **Issues**, set a **From** and **To** time under **Check stored queries again**, and choose **Check again**. QueryTap runs the slow query, N+1, `SELECT *`, `UPDATE` or `DELETE` without `WHERE`, `LIKE`, `LIMIT`, query shape and repeated `COUNT(*)` rules on the queries in that range and replaces their issues. Error spike and deadlock or lock conflict also run again, using the error code stored with each query. Long open transaction, idle in transaction, chatty transaction, connection churn, too many connections, unbounded result, unknown traffic, same query repeated and statement prepared again and again need live connection data that QueryTap does not store, so a re-check keeps what they found.

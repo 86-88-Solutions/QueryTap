@@ -9,13 +9,20 @@ const KEY: &str = "rules";
 
 /// Rules a re-check can run again, because they need only what is stored with a query. The
 /// others need live connection data, so a re-check leaves their issues as they were.
-const RECHECKED: [Rule; 8] = [
+const RECHECKED: [Rule; 15] = [
     Rule::SlowQuery,
     Rule::NPlusOne,
     Rule::SelectStar,
     Rule::WriteWithoutWhere,
     Rule::LeadingWildcardLike,
     Rule::LimitWithoutOrder,
+    Rule::DeepOffset,
+    Rule::LargeInList,
+    Rule::OrderByRandom,
+    Rule::CartesianJoin,
+    Rule::NotInSubquery,
+    Rule::InlinedLiterals,
+    Rule::RepeatedCount,
     Rule::ErrorSpike,
     Rule::LockConflict,
 ];

@@ -55,6 +55,8 @@ pub(super) fn query(connection: u64, started_at_ms: u64, sql: &str) -> Event {
         bytes: 0,
         txn_started_at_ms: None,
         idle_in_txn_ms: None,
+        params_hash: 0,
+        parsed: false,
     })
 }
 
