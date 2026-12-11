@@ -30,6 +30,7 @@ getrandom = "0.3"
 tokio = { version = "1", features = ["net", "io-util", "time"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
 rustls-native-certs = "0.8.5"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
 
 [lints]
 workspace = true

@@ -3,6 +3,7 @@
   import { formatCount, formatDuration, formatTime } from '../lib/format';
   import { ruleTitle } from '../lib/rules';
   import { prettySql } from '../lib/sql';
+  import AskAiButton from './AskAiButton.svelte';
   import PlanNodeRow from './PlanNodeRow.svelte';
 
   let {
@@ -168,6 +169,7 @@
       </button>
     {/if}
     <button class="small" onclick={onexplain}>Explain</button>
+    <AskAiButton request={{ queryId: query.id }} />
     <button class="small" onclick={() => onconnection(query.connection)}>
       Only this connection
     </button>
