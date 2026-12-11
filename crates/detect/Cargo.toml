@@ -10,7 +10,7 @@ publish = false
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-sqlparser = "0.64"
+sqlparser = { version = "0.64", features = ["visitor"] }
 
 [dev-dependencies]
 serde_json = "1"

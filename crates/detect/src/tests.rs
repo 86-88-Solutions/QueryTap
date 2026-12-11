@@ -94,7 +94,7 @@ fn n_plus_one_rule() {
             conn,
             at,
             100,
-            &format!("select * from users where id = {id} limit 1"),
+            &format!("select * from users where id = {id} order by id limit 1"),
         ))
     };
     assert_eq!(run(&mut d, 1, 0, 1), []);
@@ -110,7 +110,9 @@ fn n_plus_one_rule() {
 fn n_plus_one_ignores_writes_and_different_shapes() {
     let mut d = Detector::new(rules(|r| r.n_plus_one_count = 2));
     for i in 0..5 {
-        assert!(flagged(&d.check(1, i, 100, &format!("update t set a = {i}"))).is_empty());
+        assert!(
+            flagged(&d.check(1, i, 100, &format!("update t set a = {i} where id = 1"))).is_empty()
+        );
     }
     assert!(flagged(&d.check(1, 10, 100, "select a from t")).is_empty());
     assert!(flagged(&d.check(1, 11, 100, "select b from t")).is_empty());
@@ -131,4 +133,109 @@ fn rules_deserialize_with_defaults() {
     let r: Rules = serde_json::from_str(r#"{"slowQueryMs": 50}"#).unwrap();
     assert_eq!(r.slow_query_ms, 50);
     assert_eq!(r.n_plus_one_count, 10);
+}
+
+fn rules_hit(sql: &str) -> Vec<Rule> {
+    Detector::default()
+        .check(1, 0, 0, sql)
+        .issues
+        .into_iter()
+        .map(|i| i.rule)
+        .filter(|r| {
+            matches!(
+                r,
+                Rule::WriteWithoutWhere | Rule::LeadingWildcardLike | Rule::LimitWithoutOrder
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn write_without_where() {
+    for sql in [
+        "update t set a = 1",
+        "delete from t",
+        "delete from t where 1 = 1",
+        "update t set a = 1 where true",
+        "update t set a = 1 where (1=1) and 2 = 2",
+        "with d as (delete from t returning id) select * from d",
+    ] {
+        assert!(shapes(sql).write_without_where, "{sql}");
+    }
+    for sql in [
+        "update t set a = 1 where id = 1",
+        "delete from t where 1 = 1 and id = 5",
+        "delete from t where id in (select id from u)",
+        "select 1 -- delete from t",
+        "select 'update t set a = 1'",
+        r#"update "where" set a = 1 where id = 2"#,
+        "insert into t values (1)",
+    ] {
+        assert!(!shapes(sql).write_without_where, "{sql}");
+    }
+}
+
+#[test]
+fn leading_wildcard_like() {
+    for sql in [
+        "select 1 from t where n like '%x'",
+        "select 1 from t where n ilike '_x%'",
+        "select 1 from t where n not like '%x'",
+        "select 1 from t where n like '%' || $1",
+        "select 1 from t where id in (select id from u where n like '%x')",
+        "with c as (select 1 from t where n like '%x') select * from c",
+    ] {
+        assert!(shapes(sql).leading_wildcard_like, "{sql}");
+    }
+    for sql in [
+        "select 1 from t where n like 'x%'",
+        "select 1 from t where n like $1",
+        "select 1 from t where n = '%x'",
+        "select '%x' like 'y'",
+        "select 1 from t where n like 'x' || '%'",
+        "select 1 from t where n like '%x' -- comment",
+    ] {
+        let hit = shapes(sql).leading_wildcard_like;
+        // the last case is a real hit; comments do not hide it
+        assert_eq!(hit, sql.ends_with("comment"), "{sql}");
+    }
+}
+
+#[test]
+fn limit_without_order() {
+    for sql in [
+        "select * from t limit 10",
+        "select id from t limit 5 offset 10",
+        "select id from t where id in (select id from u limit 3) order by id",
+        "with c as (select id from t limit 1) select * from c order by id",
+    ] {
+        assert!(shapes(sql).limit_without_order, "{sql}");
+    }
+    for sql in [
+        "select * from t order by id limit 10",
+        r#"select "limit" from t"#,
+        "select * from t",
+        "select 'limit 1'",
+    ] {
+        assert!(!shapes(sql).limit_without_order, "{sql}");
+    }
+}
+
+#[test]
+fn shape_rules_report_issues_and_respect_switches() {
+    assert_eq!(rules_hit("delete from t"), vec![Rule::WriteWithoutWhere]);
+    assert_eq!(
+        rules_hit("select * from t where n like '%a' limit 1"),
+        vec![Rule::LeadingWildcardLike, Rule::LimitWithoutOrder]
+    );
+    assert!(rules_hit("select id from t where id = 1").is_empty());
+    let mut off = Detector::new(Rules {
+        write_without_where: false,
+        ..Rules::default()
+    });
+    assert!(off.check(1, 0, 0, "delete from t").issues.is_empty());
+    assert_eq!(
+        Rule::parse("limit_without_order"),
+        Some(Rule::LimitWithoutOrder)
+    );
 }

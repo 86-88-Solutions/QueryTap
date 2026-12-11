@@ -74,6 +74,40 @@
       column of every matching row.
     </p>
   </section>
+
+  <section class="panel">
+    <label class="check">
+      <input type="checkbox" bind:checked={rules.writeWithoutWhere} onchange={save} />
+      <h2>UPDATE or DELETE without WHERE</h2>
+    </label>
+    <p class="muted">
+      Flags <code>UPDATE</code> and <code>DELETE</code> with no <code>WHERE</code>, or a
+      <code>WHERE</code>
+      that is always true such as <code>1 = 1</code>. They change every row.
+    </p>
+  </section>
+
+  <section class="panel">
+    <label class="check">
+      <input type="checkbox" bind:checked={rules.leadingWildcardLike} onchange={save} />
+      <h2>LIKE with a leading wildcard</h2>
+    </label>
+    <p class="muted">
+      Flags <code>LIKE</code> and <code>ILIKE</code> patterns that start with <code>%</code> or
+      <code>_</code>. An index cannot serve them, so the database scans the table.
+    </p>
+  </section>
+
+  <section class="panel">
+    <label class="check">
+      <input type="checkbox" bind:checked={rules.limitWithoutOrder} onchange={save} />
+      <h2>LIMIT without ORDER BY</h2>
+    </label>
+    <p class="muted">
+      Flags <code>LIMIT</code> with no <code>ORDER BY</code>. The database returns an arbitrary set
+      of rows.
+    </p>
+  </section>
 {/if}
 
 <style>
