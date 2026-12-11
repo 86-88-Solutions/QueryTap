@@ -50,11 +50,15 @@ struct Exec {
     idle_in_txn_ms: Option<u64>,
     command: Option<String>,
     error: Option<DbError>,
+    params_hash: u64,
+    parsed: bool,
 }
 
 impl Exec {
     fn new(sql: Arc<str>, params: Vec<Option<String>>, protocol: Protocol) -> Self {
         Self {
+            params_hash: hash_params(&params),
+            parsed: false,
             sql,
             params,
             protocol,
@@ -95,6 +99,8 @@ struct Statement {
     sql: Arc<str>,
     types: Vec<u32>,
     columns: Option<Columns>,
+    /// Parsed and not yet executed.
+    fresh: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -237,6 +243,7 @@ impl Session {
                         sql: sql.clone(),
                         types,
                         columns: None,
+                        fresh: true,
                     },
                 );
                 Pending::Parse(sql)
@@ -281,6 +288,11 @@ impl Session {
                 let mut exec = self.exec(sql, params, Protocol::Extended);
                 exec.columns = columns;
                 exec.portal = portal.to_owned();
+                exec.parsed = self
+                    .portals
+                    .get(portal)
+                    .and_then(|p| self.statements.get_mut(&p.statement))
+                    .is_some_and(|s| std::mem::take(&mut s.fresh));
                 Pending::Execute(exec)
             }
             (b'C', Some(body)) => {
@@ -518,8 +530,18 @@ impl Session {
             bytes: exec.bytes,
             txn_started_at_ms: self.txn_started.map(|(at, _)| to_ms(at)),
             idle_in_txn_ms: exec.idle_in_txn_ms,
+            params_hash: exec.params_hash,
+            parsed: exec.parsed,
         })
     }
+}
+
+/// Identifies the parameter values before masking, so equal values compare equal.
+fn hash_params(params: &[Option<String>]) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    params.hash(&mut h);
+    h.finish()
 }
 
 impl Exec {

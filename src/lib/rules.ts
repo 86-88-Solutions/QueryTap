@@ -10,6 +10,15 @@ export const ruleLabel: Record<Rule, string> = {
   write_without_where: 'No WHERE',
   leading_wildcard_like: 'LIKE %',
   limit_without_order: 'No ORDER BY',
+  deep_offset: 'Deep OFFSET',
+  large_in_list: 'Big IN',
+  order_by_random: 'Random order',
+  cartesian_join: 'No join',
+  not_in_subquery: 'NOT IN',
+  inlined_literals: 'Literals',
+  repeated_query: 'Repeated',
+  repeated_prepare: 'Re-prepared',
+  repeated_count: 'Repeated COUNT',
 };
 
 export const ruleTitle: Record<Rule, string> = {
@@ -22,4 +31,13 @@ export const ruleTitle: Record<Rule, string> = {
   write_without_where: 'UPDATE or DELETE without WHERE',
   leading_wildcard_like: 'LIKE with a leading wildcard',
   limit_without_order: 'LIMIT without ORDER BY',
+  deep_offset: 'Deep OFFSET pagination',
+  large_in_list: 'Huge IN list or too many parameters',
+  order_by_random: 'ORDER BY random()',
+  cartesian_join: 'Join without a condition',
+  not_in_subquery: 'NOT IN with a subquery',
+  inlined_literals: 'Literals instead of parameters',
+  repeated_query: 'Same query repeated',
+  repeated_prepare: 'Statement prepared again and again',
+  repeated_count: 'Repeated COUNT(*) on one table',
 };

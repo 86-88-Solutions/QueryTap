@@ -36,6 +36,47 @@
     { toggle: 'leadingWildcardLike', title: 'LIKE with a leading wildcard', limits: [] },
     { toggle: 'limitWithoutOrder', title: 'LIMIT without ORDER BY', limits: [] },
     {
+      toggle: 'deepOffset',
+      title: 'Deep OFFSET pagination',
+      limits: [{ key: 'deepOffsetRows', label: 'OFFSET at least (rows)' }],
+    },
+    {
+      toggle: 'largeInList',
+      title: 'Huge IN list or too many parameters',
+      limits: [
+        { key: 'largeInListItems', label: 'IN list items' },
+        { key: 'largeInListParams', label: 'Bind parameters' },
+      ],
+    },
+    { toggle: 'orderByRandom', title: 'ORDER BY random()', limits: [] },
+    { toggle: 'cartesianJoin', title: 'Join without a condition', limits: [] },
+    { toggle: 'notInSubquery', title: 'NOT IN with a subquery', limits: [] },
+    { toggle: 'inlinedLiterals', title: 'Literals instead of parameters', limits: [] },
+    {
+      toggle: 'repeatedQuery',
+      title: 'Same query repeated',
+      limits: [
+        { key: 'repeatedQueryCount', label: 'Repeats' },
+        { key: 'repeatedQueryWindowMs', label: 'Within (ms)' },
+      ],
+    },
+    {
+      toggle: 'repeatedPrepare',
+      title: 'Statement prepared again and again',
+      limits: [
+        { key: 'repeatedPrepareCount', label: 'Prepares' },
+        { key: 'repeatedPrepareWindowMs', label: 'Within (ms)' },
+      ],
+    },
+    {
+      toggle: 'repeatedCount',
+      title: 'Repeated COUNT(*) on one table',
+      limits: [
+        { key: 'repeatedCountTimes', label: 'Counts' },
+        { key: 'repeatedCountWindowMs', label: 'Within (ms)' },
+      ],
+    },
+    {
       toggle: 'longTransaction',
       title: 'Long open transaction',
       limits: [

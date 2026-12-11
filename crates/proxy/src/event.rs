@@ -61,6 +61,11 @@ pub struct QueryEvent {
     pub txn_started_at_ms: Option<u64>,
     /// Time the connection sat idle inside a transaction before this query was sent.
     pub idle_in_txn_ms: Option<u64>,
+    /// Hash of the parameter values before masking. Never leaves the process.
+    #[serde(skip)]
+    pub params_hash: u64,
+    /// The statement was parsed just before this execution, not prepared earlier.
+    pub parsed: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

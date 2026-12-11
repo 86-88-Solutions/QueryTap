@@ -260,6 +260,8 @@ impl Store {
                                     rows: q.rows,
                                     bytes: q.bytes,
                                     listener: q.listener,
+                                    params_hash: q.params_hash,
+                                    parsed: q.parsed,
                                 };
                                 let analysis = self.detector.check_with(
                                     q.connection,
@@ -545,6 +547,8 @@ fn unknown_traffic(
         bytes: 0,
         txn_started_at_ms: None,
         idle_in_txn_ms: None,
+        params_hash: 0,
+        parsed: false,
     };
     let analysis = Analysis {
         fingerprint: "unknown traffic".into(),
