@@ -127,7 +127,7 @@ impl CaStore {
         };
         let info = ca.info().map_err(|e| e.to_string())?;
         Ok(Some(CaStatus {
-            trusted: self.is_trusted(&info.thumbprint),
+            trusted: self.is_trusted(&info.serial),
             name: info.name,
             fingerprint: info.fingerprint,
             expires: info.expires,
@@ -177,15 +177,15 @@ impl CaStore {
 
     /// Removes the CA from the system trust store.
     pub fn untrust(&self, how: Elevation) -> Result<(), String> {
-        let thumbprint = self.ensure()?.info().map_err(|e| e.to_string())?.thumbprint;
+        let serial = self.ensure()?.info().map_err(|e| e.to_string())?.serial;
         run(
-            store::untrust(&self.cert_path, &thumbprint, how),
+            store::untrust(&self.cert_path, &serial, how),
             "remove the CA",
         )
     }
 
-    fn is_trusted(&self, thumbprint: &str) -> bool {
-        store::is_trusted(&self.cert_path, thumbprint)
+    fn is_trusted(&self, serial: &str) -> bool {
+        store::is_trusted(&self.cert_path, serial)
     }
 }
 
@@ -253,19 +253,30 @@ mod store {
         elevate(script, how)
     }
 
-    pub fn untrust(cert: &Path, thumbprint: &str, how: Elevation) -> Command {
+    pub fn untrust(cert: &Path, _: &str, how: Elevation) -> Command {
         let script = format!(
-            "security remove-trusted-cert -d {}; security delete-certificate -Z {thumbprint} -t {KEYCHAIN}",
+            "security remove-trusted-cert -d {}; security delete-certificate -c 'QueryTap local CA' {KEYCHAIN}",
             quote(cert)
         );
         elevate(script, how)
     }
 
-    pub fn is_trusted(_: &Path, thumbprint: &str) -> bool {
+    pub fn is_trusted(cert: &Path, _: &str) -> bool {
+        let squash = |s: &str| s.split_whitespace().collect::<String>();
+        let Ok(ours) = std::fs::read_to_string(cert) else {
+            return false;
+        };
         Command::new("security")
-            .args(["find-certificate", "-a", "-Z", KEYCHAIN])
+            .args([
+                "find-certificate",
+                "-a",
+                "-c",
+                "QueryTap local CA",
+                "-p",
+                KEYCHAIN,
+            ])
             .output()
-            .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains(thumbprint))
+            .is_ok_and(|o| squash(&String::from_utf8_lossy(&o.stdout)).contains(&squash(&ours)))
     }
 }
 
@@ -287,13 +298,13 @@ mod store {
         elevate(format!("-addstore -f Root \"{}\"", cert.display()))
     }
 
-    pub fn untrust(_: &Path, thumbprint: &str, _: Elevation) -> Command {
-        elevate(format!("-delstore Root {thumbprint}"))
+    pub fn untrust(_: &Path, serial: &str, _: Elevation) -> Command {
+        elevate(format!("-delstore Root {serial}"))
     }
 
-    pub fn is_trusted(_: &Path, thumbprint: &str) -> bool {
+    pub fn is_trusted(_: &Path, serial: &str) -> bool {
         Command::new("certutil")
-            .args(["-store", "Root", thumbprint])
+            .args(["-store", "Root", serial])
             .output()
             .is_ok_and(|o| o.status.success())
     }
@@ -419,16 +430,13 @@ mod tests {
     #[ignore = "changes the system trust store and needs administrator rights"]
     fn trusts_and_untrusts_in_the_system_store() {
         let store = store(&tempdir("system-trust"));
-        let thumbprint = store.ensure().unwrap().info().unwrap().thumbprint;
-        assert!(!store.is_trusted(&thumbprint));
+        let serial = store.ensure().unwrap().info().unwrap().serial;
+        assert!(!store.is_trusted(&serial));
         store.trust(Elevation::Sudo).unwrap();
-        assert!(store.is_trusted(&thumbprint), "the CA is not in the store");
+        assert!(store.is_trusted(&serial), "the CA is not in the store");
         assert!(store.status().unwrap().unwrap().trusted);
         store.untrust(Elevation::Sudo).unwrap();
-        assert!(
-            !store.is_trusted(&thumbprint),
-            "the CA is still in the store"
-        );
+        assert!(!store.is_trusted(&serial), "the CA is still in the store");
     }
 
     fn tempdir(name: &str) -> PathBuf {

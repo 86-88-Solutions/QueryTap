@@ -9,8 +9,9 @@ repository.workspace = true
 publish = false
 
 [dependencies]
-rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem", "x509-parser"] }
+getrandom = "0.3"
 sha1 = "0.10"
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem", "x509-parser"] }
 sha2 = "0.10"
 time = "0.3"
 x509-parser = "0.18"

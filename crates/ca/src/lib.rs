@@ -7,9 +7,8 @@ use std::fmt;
 
 use rcgen::{
     BasicConstraints, CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose,
-    GeneralSubtree, IsCa, Issuer, KeyPair, KeyUsagePurpose, NameConstraints, SanType,
+    GeneralSubtree, IsCa, Issuer, KeyPair, KeyUsagePurpose, NameConstraints, SanType, SerialNumber,
 };
-use sha1::Sha1;
 use sha2::{Digest, Sha256};
 use time::{Duration, OffsetDateTime};
 
@@ -68,8 +67,8 @@ pub struct Leaf {
 pub struct Info {
     pub name: String,
     pub fingerprint: String,
-    /// SHA-1 thumbprint in upper case hex, the id Windows and macOS use for a certificate.
-    pub thumbprint: String,
+    /// Serial number in upper case hex. Windows finds a certificate in its store by it.
+    pub serial: String,
     /// Seconds since the Unix epoch.
     pub expires: i64,
 }
@@ -80,6 +79,7 @@ impl Ca {
         let key = KeyPair::generate()?;
         let mut params = CertificateParams::default();
         params.distinguished_name = name(CA_NAME);
+        params.serial_number = Some(serial()?);
         params.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
         params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
         params.not_before = OffsetDateTime::now_utc() - Duration::days(1);
@@ -153,7 +153,9 @@ impl Ca {
         Ok(Info {
             name: CA_NAME.into(),
             fingerprint,
-            thumbprint: Sha1::digest(&der)
+            serial: cert
+                .tbs_certificate
+                .raw_serial()
                 .iter()
                 .map(|b| format!("{b:02X}"))
                 .collect(),
@@ -169,6 +171,14 @@ impl Ca {
             password,
         ))
     }
+}
+
+/// 16 random bytes, positive and without a leading zero, so the hex text is the same everywhere.
+fn serial() -> Result<SerialNumber> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).map_err(|e| Error(e.to_string()))?;
+    bytes[0] = bytes[0] & 0x3f | 0x40;
+    Ok(SerialNumber::from_slice(&bytes))
 }
 
 fn name(common: &str) -> DistinguishedName {
@@ -226,7 +236,7 @@ mod tests {
         let info = ca.info().unwrap();
         assert_eq!(info.name, "QueryTap local CA");
         assert_eq!(info.fingerprint.split(':').count(), 32);
-        assert_eq!(info.thumbprint.len(), 40);
+        assert_eq!(info.serial.len(), 32);
         assert!(info.expires > OffsetDateTime::now_utc().unix_timestamp() + 86_400 * 3_000);
         assert!(again.issue_loopback().is_ok());
     }
