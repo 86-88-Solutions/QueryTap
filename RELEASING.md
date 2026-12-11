@@ -11,7 +11,7 @@ Releases are built by the [Release workflow](.github/workflows/release.yml) when
 | Linux x64             | `ubuntu-22.04`   | `x86_64-unknown-linux-gnu` |
 | Windows x64           | `windows-latest` | `x86_64-pc-windows-msvc`   |
 
-Linux builds run on Ubuntu 22.04 so the AppImage and `.deb` work on older glibc versions. The workflow also uploads the Tauri updater manifest (`latest.json`) and a `SHA256SUMS.txt` file.
+Linux builds run on Ubuntu 22.04 so the AppImage and `.deb` work on older glibc versions. The workflow also builds the headless `querytap-cli` binary for the same targets (a `.tar.gz`, or a `.zip` on Windows), the Tauri updater manifest (`latest.json`) and a `SHA256SUMS.txt` file.
 
 ## Release steps
 
