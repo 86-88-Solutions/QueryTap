@@ -26,6 +26,16 @@ pub struct Config {
     pub command: Option<Vec<String>>,
     pub rules: Rules,
     pub tuning: Tuning,
+    pub baseline: BaselineLimits,
+}
+
+/// The `[baseline]` section: limits for `--baseline`. Percent values, and a floor in ms.
+#[derive(Deserialize, Default, Debug)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+pub struct BaselineLimits {
+    pub max_query_growth: Option<f64>,
+    pub max_time_growth: Option<f64>,
+    pub min_time_ms: Option<f64>,
 }
 
 /// An explicit path must exist. Without one, `querytap.toml` is used when it is there.
@@ -55,6 +65,9 @@ mod tests {
             [rules]
             slowQueryMs = 500
             selectStar = false
+            [baseline]
+            maxQueryGrowth = 10
+            minTimeMs = 25.5
             [tuning]
             muted = ["select 1"]
             [[tuning.exclusions]]
@@ -68,6 +81,9 @@ mod tests {
         assert_eq!(c.rules.slow_query_ms, 500);
         assert!(!c.rules.select_star);
         assert!(c.rules.n_plus_one, "unset rules keep their default");
+        assert_eq!(c.baseline.max_query_growth, Some(10.0));
+        assert_eq!(c.baseline.min_time_ms, Some(25.5));
+        assert_eq!(c.baseline.max_time_growth, None);
         assert_eq!(c.tuning.muted, ["select 1"]);
         assert_eq!(c.tuning.exclusions.len(), 1);
     }
