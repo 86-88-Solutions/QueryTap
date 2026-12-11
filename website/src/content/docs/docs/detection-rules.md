@@ -29,7 +29,7 @@ QueryTap checks every query against a set of rules as it stores it. Matches show
 | Same query repeated | The same `SELECT` with the same values, run again and again on one connection. A good candidate for a cache. | 3 times within 1 s |
 | Statement prepared again and again | The same statement parsed repeatedly on one connection. Reuse the prepared statement or turn on the driver's statement cache. | 5 times within 1 s |
 | Repeated `COUNT(*)` | `SELECT count(*) FROM table` with no filter, on the same table, repeatedly on one connection. | 3 times within 10 s |
-| Full scan of a big table | A sequential scan over a big table in the plan of a slow query. When the scan filters on plain columns, the issue suggests a `CREATE INDEX` ([index suggestions](/docs/explain/#index-suggestions)). Needs [Auto-EXPLAIN](/docs/explain/#auto-explain). | Cost of 500 or more |
+| Full scan of a big table | A sequential scan over a big table in the plan of a slow query. Needs [Auto-EXPLAIN](/docs/explain/#auto-explain). | Cost of 500 or more |
 | Row estimate far off | A plan step that returned ten times more rows than the database estimated. Needs Auto-EXPLAIN with `EXPLAIN ANALYZE`. | 10 times |
 | Idle in transaction | A statement that arrives after the connection sat idle inside a transaction. The transaction held its locks the whole time. | Idle over 5 s |
 | Chatty transaction | A transaction that runs many statements. Flagged once per transaction. | 100 statements |
