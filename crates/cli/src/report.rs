@@ -1,7 +1,10 @@
 use std::collections::HashMap;
+use std::fs::File;
+use std::io::BufWriter;
 
 use querytap_detect::{Detector, Rule, Runtime};
 use querytap_proxy::Event;
+use querytap_store::{Exporter, QueryRecord};
 use serde::Serialize;
 
 pub const SCHEMA_VERSION: u32 = 1;
@@ -92,6 +95,26 @@ pub struct Collector {
     queries: u64,
     index: HashMap<(Rule, String), usize>,
     findings: Vec<Finding>,
+    log: Option<QueryLog>,
+}
+
+/// Writes every captured query to the query log file as it arrives.
+pub struct QueryLog {
+    exporter: Exporter<BufWriter<File>>,
+    /// The first write error. Later queries are skipped, and the run reports it at the end.
+    error: Option<String>,
+}
+
+impl QueryLog {
+    pub fn new(file: File, format: querytap_store::Format) -> Result<Self, String> {
+        let names = HashMap::from([(1, "ci".to_owned())]);
+        let exporter =
+            Exporter::new(BufWriter::new(file), format, names).map_err(|e| e.to_string())?;
+        Ok(Self {
+            exporter,
+            error: None,
+        })
+    }
 }
 
 impl Collector {
@@ -104,7 +127,24 @@ impl Collector {
             queries: 0,
             index: HashMap::new(),
             findings: Vec::new(),
+            log: None,
         }
+    }
+
+    pub fn with_log(mut self, log: QueryLog) -> Self {
+        self.log = Some(log);
+        self
+    }
+
+    /// Closes the query log, if there is one.
+    pub fn finish_log(&mut self) -> Result<(), String> {
+        let Some(log) = self.log.take() else {
+            return Ok(());
+        };
+        if let Some(e) = log.error {
+            return Err(e);
+        }
+        log.exporter.finish().map(drop).map_err(|e| e.to_string())
     }
 
     pub fn handle(&mut self, event: Event) {
@@ -125,6 +165,27 @@ impl Collector {
                     &q.sql,
                     &runtime,
                 );
+                if let Some(log) = self.log.as_mut().filter(|l| l.error.is_none()) {
+                    let record = QueryRecord {
+                        id: self.queries as i64,
+                        listener: q.listener,
+                        connection: q.connection,
+                        started_at_ms: q.started_at_ms,
+                        duration_us: q.duration_us,
+                        sql: q.sql.clone(),
+                        params: q.params,
+                        rows: q.rows,
+                        response: q.response,
+                        command: q.command,
+                        error: q.error,
+                        protocol: q.protocol,
+                        fingerprint: analysis.fingerprint.clone(),
+                        issues: analysis.issues.clone(),
+                    };
+                    if let Err(e) = log.exporter.push(&record) {
+                        log.error = Some(e.to_string());
+                    }
+                }
                 for issue in analysis.issues {
                     self.add(issue.rule, &analysis.fingerprint, &q.sql, issue.detail);
                 }

@@ -29,13 +29,15 @@ Point your tests at that host and port instead of the database. For example, set
 
 | Option | Meaning |
 | --- | --- |
-| `--upstream <host:port>` | The real database. Required. |
+| `--config <file>` | Settings file. Default: `querytap.toml` in the working directory, if it exists. See [Settings file](#settings-file). |
+| `--upstream <host:port>` | The real database. Required here or in the settings file. |
 | `--listen <addr>` | Address to listen on. Default `127.0.0.1:0`, a free port. |
-| `--config <file>` | JSON file with `rules` and `tuning`. See below. |
 | `--fail-on <rules>` | Comma-separated rules that fail the run. Default: all rules. Other findings are still reported. |
 | `--ignore <rules>` | Comma-separated rules to leave out of the report. |
 | `--format text\|json` | Report format. Default `text`. |
 | `--output <file>` | Write the report to a file instead of stdout. |
+| `--query-log <file>` | Write every captured query to a file. See [Query log](#query-log). |
+| `--query-log-format json\|csv\|markdown` | Format of the query log. Default: from the file extension, else `json`. |
 | `--tls off\|no-verify\|verify` | How to connect to the database. Default `off`. See [Upstream TLS](/docs/upstream-tls/). |
 | `--tls-ca <file>` | PEM file with extra trusted CA certificates. |
 
@@ -51,21 +53,41 @@ Rule names are `slow_query`, `n_plus_one`, `select_star`, `long_transaction`, `u
 
 The report always holds the test command's own exit code, so a failing test is never hidden behind a rule finding.
 
-## Configure the rules
+## Settings file
 
-The config file uses the same names as the rule settings in the app. Leave out anything you want to keep at its default.
+Commit a `querytap.toml` to your repo and the CI step shrinks to `querytap-cli ci`. Every option has a key with the same name in camelCase. Flags override the file. Unknown keys are an error, so a typo does not go unnoticed. Relative paths resolve from the working directory.
 
-```json
-{
-  "rules": { "slowQueryMs": 500, "selectStar": false },
-  "tuning": {
-    "muted": ["select * from audit_log"],
-    "exclusions": [{ "rule": "select_star", "table": "users" }]
-  }
-}
+```toml
+upstream = "localhost:5432"
+command = ["npm", "test"]
+failOn = ["n_plus_one", "select_star"]
+queryLog = "querytap-queries.json"
+
+[rules]
+slowQueryMs = 500
+selectStar = false
+
+[tuning]
+muted = ["select * from audit_log"]
+
+[[tuning.exclusions]]
+rule = "select_star"
+table = "users"
 ```
 
+| Key | Same as |
+| --- | --- |
+| `upstream`, `listen`, `failOn`, `ignore`, `format`, `output` | The option of the same name. |
+| `tls`, `tlsCa` | `--tls`, `--tls-ca` |
+| `queryLog`, `queryLogFormat` | `--query-log`, `--query-log-format` |
+| `command` | The test command, as a list. Used when nothing follows `--`. |
+| `[rules]`, `[tuning]` | The rule settings and tuning from the app. Anything you leave out keeps its default. |
+
 `tuning.listeners` is not used, since CI mode has one listener.
+
+## Query log
+
+`--query-log queries.json` writes every captured query with its duration, row count, bound parameters, error and issues. The format follows the extension (`.json`, `.csv`, `.md`) and matches the export in the app. Values masked by the capture settings stay masked. Upload the file as a build artifact to look at the queries a failing run made.
 
 ## The report
 
@@ -129,11 +151,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
       - name: Test with QueryTap
         run: |
-          ./querytap-cli ci --upstream localhost:5432 --format json --output querytap.json -- \
+          ./querytap-cli ci --upstream localhost:5432 --format json --output querytap.json \
+            --query-log queries.json -- \
             sh -c 'DATABASE_URL=postgres://postgres:postgres@$QUERYTAP_HOST:$QUERYTAP_PORT/postgres npm test'
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: querytap-report
-          path: querytap.json
+          path: |
+            querytap.json
+            queries.json
 ```
