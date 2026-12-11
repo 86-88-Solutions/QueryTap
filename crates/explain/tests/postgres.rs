@@ -1,5 +1,5 @@
 //! Needs `QUERYTAP_TEST_PG`, for example `postgres://postgres:postgres@localhost:5432/postgres`.
-use querytap_explain::{Engine, Kind, Target, explain, findings};
+use querytap_explain::{Engine, Kind, Target, blocking, explain, findings};
 use tokio_postgres::{Config, NoTls, config::Host};
 
 fn config() -> Config {
@@ -189,4 +189,70 @@ async fn a_full_scan_with_a_mixed_filter_suggests_equality_then_range() {
         Some("CREATE INDEX ON explain_orders (status, total);")
     );
     db.batch_execute("drop table explain_orders").await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs a database"]
+async fn reports_the_session_that_blocks_another() {
+    let holder = client().await;
+    let waiter = client().await;
+    holder
+        .batch_execute(
+            "drop table if exists lock_t; create table lock_t (a int primary key, b int);
+             insert into lock_t values (1, 0)",
+        )
+        .await
+        .unwrap();
+    let pid_of = async |c: &tokio_postgres::Client| -> i32 {
+        c.query_one("select pg_backend_pid()", &[])
+            .await
+            .unwrap()
+            .get(0)
+    };
+    let (holder_pid, waiter_pid) = (pid_of(&holder).await, pid_of(&waiter).await);
+    holder
+        .batch_execute("begin; update lock_t set b = 1 where a = 1")
+        .await
+        .unwrap();
+    let blocked = tokio::spawn(async move {
+        waiter
+            .batch_execute("update lock_t set b = 2 where a = 1")
+            .await
+            .unwrap();
+    });
+
+    let mut found = None;
+    for _ in 0..50 {
+        found = blocking(Engine::Postgres, &target(), waiter_pid)
+            .await
+            .unwrap();
+        if found.is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let found = found.expect("the waiting session is reported as blocked");
+    assert_eq!(found.waiting_pid, waiter_pid);
+    assert_eq!(found.blocking_pids, [holder_pid]);
+    assert!(found.lock_mode.is_some());
+    assert_eq!(found.blockers.len(), 1);
+    assert_eq!(found.blockers[0].pid, holder_pid);
+    assert!(
+        found.blockers[0]
+            .query
+            .as_deref()
+            .unwrap()
+            .contains("update lock_t")
+    );
+    // A session that waits on nobody is not reported.
+    assert!(
+        blocking(Engine::Postgres, &target(), holder_pid)
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    holder.batch_execute("rollback").await.unwrap();
+    blocked.await.unwrap();
+    holder.batch_execute("drop table lock_t").await.unwrap();
 }

@@ -15,8 +15,19 @@ const PRUNE_EVERY: Duration = Duration::from_secs(60);
 /// `on_insert` receives each batch of stored queries. The thread ends when the channel closes.
 pub fn spawn_writer(
     store: Arc<Mutex<Store>>,
+    events: Receiver<Event>,
+    on_insert: impl Fn(Vec<QueryRecord>) + Send + 'static,
+) -> JoinHandle<()> {
+    spawn_writer_with(store, events, on_insert, |_| {})
+}
+
+/// Like [`spawn_writer`], and `on_wait` receives the queries that were still running after the
+/// listener's waiting threshold. Neither callback runs with the store locked.
+pub fn spawn_writer_with(
+    store: Arc<Mutex<Store>>,
     mut events: Receiver<Event>,
     on_insert: impl Fn(Vec<QueryRecord>) + Send + 'static,
+    on_wait: impl Fn(Vec<crate::Wait>) + Send + 'static,
 ) -> JoinHandle<()> {
     std::thread::spawn(move || {
         let mut last_prune = Instant::now();
@@ -29,15 +40,22 @@ pub fn spawn_writer(
                     Err(_) => break,
                 }
             }
-            let mut store = store.lock().unwrap_or_else(|e| e.into_inner());
-            match store.insert(&batch) {
+            let (stored, waits) = {
+                let mut store = store.lock().unwrap_or_else(|e| e.into_inner());
+                (store.insert(&batch), store.take_waits())
+            };
+            match stored {
                 Ok(records) if !records.is_empty() => on_insert(records),
                 Ok(_) => {}
                 Err(err) => warn!(%err, dropped = batch.len(), "could not store captures"),
             }
+            if !waits.is_empty() {
+                on_wait(waits);
+            }
             batch.clear();
             if last_prune.elapsed() >= PRUNE_EVERY {
                 last_prune = Instant::now();
+                let store = store.lock().unwrap_or_else(|e| e.into_inner());
                 if let Err(err) = store.prune(crate::now_ms()) {
                     warn!(%err, "could not prune captures");
                 }

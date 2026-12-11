@@ -27,6 +27,7 @@ async fn start(mode: ClientTlsMode, upstream: &str) -> (Listener, Ca) {
         capture: Default::default(),
         tls: common::off(),
         client_tls: Some(ClientTls::new(mode, leaf.cert, leaf.key).unwrap()),
+        waiting_after: None,
     };
     let (sink, _events) = channel(16);
     (Listener::start(config, sink).await.unwrap(), ca)
@@ -145,6 +146,7 @@ async fn captures_queries_over_tls() {
         capture: Default::default(),
         tls: common::off(),
         client_tls: Some(ClientTls::new(ClientTlsMode::Require, leaf.cert, leaf.key).unwrap()),
+        waiting_after: None,
     };
     let listener = Listener::start(config, sink).await.unwrap();
     let tcp = TcpStream::connect(listener.local_addr()).await.unwrap();

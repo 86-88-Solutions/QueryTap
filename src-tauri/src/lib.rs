@@ -4,6 +4,7 @@ mod ca;
 mod client_cert;
 mod commands;
 mod listeners;
+mod locks;
 mod state;
 mod tray;
 mod updates;

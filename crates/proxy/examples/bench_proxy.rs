@@ -60,6 +60,7 @@ async fn main() {
             upstream,
             capture: Capture::new(level, &mask).expect("capture"),
             client_tls: None,
+            waiting_after: None,
             tls: TlsConfig {
                 mode: tls,
                 ..TlsConfig::default()

@@ -161,3 +161,12 @@ fn masks_tag_values_in_comments() {
     let off = capture(CaptureLevel::Parameters, MaskMode::Off);
     assert_eq!(off.query(sql.into(), Vec::new()).0.as_ref(), sql);
 }
+
+#[test]
+fn masks_text_the_database_reported() {
+    let rules = capture(CaptureLevel::Parameters, MaskMode::Rules);
+    assert_eq!(
+        rules.mask_sql("update users set x = 1 where email = 'a@b.com'"),
+        "update users set x = 1 where email = '***'"
+    );
+}

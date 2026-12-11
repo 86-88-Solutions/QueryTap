@@ -98,7 +98,15 @@
   {#each query.issues as issue (issue.rule)}
     <div class="issue">
       <span class="pill warn">{ruleTitle[issue.rule]}</span>
-      <p>{issue.detail}</p>
+      <p class:lines={issue.rule === 'blocked_by_lock'}>{issue.detail}</p>
+      {#if issue.rule === 'blocked_by_lock'}
+        {@const blocker = /^Blocking session: connection #(\d+)$/m.exec(issue.detail)}
+        {#if blocker}
+          <button class="small" onclick={() => onconnection(Number(blocker[1]))}>
+            Show the blocking session's queries
+          </button>
+        {/if}
+      {/if}
     </div>
   {/each}
 
@@ -249,8 +257,16 @@
   }
 
   .error p,
+  .issue p.lines {
+    white-space: pre-wrap;
+  }
+
   .issue p {
     margin: 0;
+  }
+
+  .issue button {
+    align-self: flex-start;
   }
 
   .issue {
