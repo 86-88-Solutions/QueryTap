@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::io::BufWriter;
 
@@ -6,6 +6,8 @@ use querytap_detect::{Detector, Issue, Rule, Runtime};
 use querytap_proxy::Event;
 use querytap_store::{Exporter, QueryRecord};
 use serde::Serialize;
+
+use crate::baseline::{self, Comparison, TestStats};
 
 pub const SCHEMA_VERSION: u32 = 1;
 
@@ -23,7 +25,7 @@ pub struct Finding {
     pub fails: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Report {
     pub schema_version: u32,
@@ -33,11 +35,17 @@ pub struct Report {
     /// Exit code of the test command. Null when it was stopped by a signal.
     pub test_exit_code: Option<i32>,
     pub findings: Vec<Finding>,
+    /// Present when the run was compared with `--baseline`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub baseline: Option<Comparison>,
+    /// Queries and time per test. Used to write the baseline file.
+    #[serde(skip)]
+    pub test_stats: BTreeMap<String, TestStats>,
 }
 
 impl Report {
     pub fn failed(&self) -> bool {
-        self.findings.iter().any(|f| f.fails)
+        self.findings.iter().any(|f| f.fails) || self.baseline.as_ref().is_some_and(|b| b.failed())
     }
 
     pub fn text(&self) -> String {
@@ -51,9 +59,19 @@ impl Report {
             out += &format!("Warning: {} events dropped.\n", self.dropped_events);
         }
         if self.findings.is_empty() {
-            return out + "No issues found.\n";
+            out += "No issues found.\n";
+        } else {
+            out += &self.findings_text();
         }
-        out += &format!("{} issue groups found:\n", self.findings.len());
+        if let Some(b) = &self.baseline {
+            out += "\n";
+            out += &b.text();
+        }
+        out
+    }
+
+    fn findings_text(&self) -> String {
+        let mut out = format!("{} issue groups found:\n", self.findings.len());
         for f in &self.findings {
             let mark = if f.fails { "FAIL" } else { "note" };
             out += &format!(
@@ -97,6 +115,12 @@ pub fn hint(rule: Rule) -> &'static str {
         Rule::RepeatedCount => "Count once and reuse it, or keep a counter or estimate.",
         Rule::FullScan => "Add an index on the columns the query filters or joins on.",
         Rule::BadEstimate => "Run ANALYZE on the table so the planner has current statistics.",
+        Rule::BlockedByLock => {
+            "Find what the blocking session is doing and keep its transaction short."
+        }
+        Rule::PlanRegressed => {
+            "Compare the two plans, then check for a dropped index or stale statistics."
+        }
         Rule::IdleInTransaction => "Commit or roll back right after the last statement.",
         Rule::ChattyTransaction => "Batch the statements or use one set-based statement.",
         Rule::ConnectionChurn => "Reuse connections with a connection pool.",
@@ -117,6 +141,7 @@ pub struct Collector {
     index: HashMap<(Rule, String), usize>,
     findings: Vec<Finding>,
     log: Option<QueryLog>,
+    tests: BTreeMap<String, TestStats>,
 }
 
 /// Writes every captured query to the query log file as it arrives.
@@ -149,6 +174,7 @@ impl Collector {
             index: HashMap::new(),
             findings: Vec::new(),
             log: None,
+            tests: BTreeMap::new(),
         }
     }
 
@@ -172,6 +198,9 @@ impl Collector {
         match event {
             Event::Query(q) => {
                 self.queries += 1;
+                let stats = self.tests.entry(baseline::test_name(&q.sql)).or_default();
+                stats.queries += 1;
+                stats.total_us += q.duration_us;
                 let runtime = Runtime {
                     txn_started_at_ms: q.txn_started_at_ms,
                     idle_in_txn_ms: q.idle_in_txn_ms,
@@ -238,7 +267,7 @@ impl Collector {
                 let issue = self.detector.connection_closed(listener, connection, at_ms);
                 self.connection_issue(issue);
             }
-            Event::DecoderError { .. } => {}
+            Event::DecoderError { .. } | Event::BackendKey { .. } | Event::QueryWaiting { .. } => {}
         }
     }
 
@@ -278,6 +307,8 @@ impl Collector {
             dropped_events,
             test_exit_code,
             findings: self.findings.clone(),
+            baseline: None,
+            test_stats: self.tests.clone(),
         }
     }
 }

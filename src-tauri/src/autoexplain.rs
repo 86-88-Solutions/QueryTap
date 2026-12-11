@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use querytap_explain::{Engine, Kind, explain, explainable, findings, writes};
+use querytap_explain::{Engine, Kind, Plan, explain, explainable, findings, worse, writes};
 use querytap_store::{Issue, QueryRecord, Rule, Store, inline_params};
 use tauri::async_runtime::Mutex as AsyncMutex;
 use tracing::warn;
@@ -108,7 +108,14 @@ async fn run(
     let plan = explain(Engine::Postgres, &target, sql, analyze, false)
         .await
         .map_err(|e| e.to_string())?;
-    let issues: Vec<Issue> = findings(&plan)
+    let previous = {
+        let store = store.lock().unwrap_or_else(|e| e.into_inner());
+        store
+            .last_plan(listener, fingerprint)
+            .map_err(|e| e.to_string())?
+    }
+    .and_then(|v| serde_json::from_value::<Plan>(v).ok());
+    let mut issues: Vec<Issue> = findings(&plan)
         .into_iter()
         .map(|f| Issue {
             rule: match f.kind {
@@ -118,8 +125,14 @@ async fn run(
             detail: f.detail,
         })
         .collect();
+    if let Some(reason) = previous.and_then(|old| worse(&old, &plan)) {
+        issues.push(Issue {
+            rule: Rule::PlanRegressed,
+            detail: reason,
+        });
+    }
     let mut store = store.lock().unwrap_or_else(|e| e.into_inner());
     store
-        .save_plan(id, &plan, &issues)
+        .save_plan(id, &plan, plan.root.total_cost, &issues)
         .map_err(|e| e.to_string())
 }

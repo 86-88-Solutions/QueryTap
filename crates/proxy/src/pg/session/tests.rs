@@ -624,3 +624,29 @@ fn caps_captured_rows() {
     assert_eq!(response.rows.len(), MAX_RESPONSE_ROWS);
     assert!(response.truncated);
 }
+
+#[test]
+fn reports_the_backend_process_id() {
+    let mut key = 4242i32.to_be_bytes().to_vec();
+    key.extend_from_slice(&[1, 2, 3, 4]);
+    let events = run(&[(Vec::new(), msg(b'K', &key))]);
+    assert_eq!(
+        events,
+        [Event::BackendKey {
+            listener: 1,
+            connection: 7,
+            pid: 4242
+        }]
+    );
+}
+
+#[test]
+fn a_statement_is_in_flight_until_it_is_answered() {
+    let mut session = Session::new(1, 7, Arc::default());
+    let mut emit = |_| {};
+    assert!(session.in_flight().is_none());
+    session.frontend(&query("select pg_sleep(5)"), &mut emit);
+    assert!(session.in_flight().is_some());
+    session.backend(&concat(&[complete("SELECT 1"), ready()]), &mut emit);
+    assert!(session.in_flight().is_none());
+}

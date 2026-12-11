@@ -42,6 +42,7 @@ impl Listeners {
         masking: &MaskConfig,
         sink: EventSink,
         client_tls: Result<Option<ClientTls>, String>,
+        waiting_after: Option<std::time::Duration>,
     ) -> Result<(), String> {
         self.stop(def.id).await;
         let result = async {
@@ -53,6 +54,7 @@ impl Listeners {
                 capture: Capture::new(def.capture, masking)?,
                 tls: tls_config(def)?,
                 client_tls: client_tls?,
+                waiting_after,
             };
             Listener::start(config, sink)
                 .await
@@ -282,7 +284,13 @@ mod tests {
         let listeners = Listeners::default();
 
         let err = listeners
-            .start(&def(port), &Default::default(), sink.clone(), Ok(None))
+            .start(
+                &def(port),
+                &Default::default(),
+                sink.clone(),
+                Ok(None),
+                None,
+            )
             .await
             .unwrap_err();
         assert_eq!(
@@ -293,7 +301,7 @@ mod tests {
 
         drop(taken);
         listeners
-            .start(&def(port), &Default::default(), sink, Ok(None))
+            .start(&def(port), &Default::default(), sink, Ok(None), None)
             .await
             .unwrap();
         let status = &listeners.status(vec![def(port)])[0];

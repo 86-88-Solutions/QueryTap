@@ -2,6 +2,7 @@ use std::io;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -28,6 +29,8 @@ pub struct ListenerConfig {
     pub capture: Arc<Capture>,
     pub tls: TlsConfig,
     pub client_tls: Option<ClientTls>,
+    /// Reports a query that is still running after this long, once. `None` reports nothing.
+    pub waiting_after: Option<Duration>,
 }
 
 /// A running listener. Dropping it stops the listener and closes its connections.
@@ -233,7 +236,10 @@ async fn handle(client: TcpStream, peer: SocketAddr, shared: &Shared) -> io::Res
         Ok(()) => {
             let up = relay(client_read, server_write, |data| decode(true, data));
             let down = relay(server_read, client_write, |data| decode(false, data));
-            both(up, down).await
+            tokio::select! {
+                r = both(up, down) => r,
+                () = report_waiting(&session, shared, listener, connection) => unreachable!(),
+            }
         }
         Err(err) => Err(err),
     };
@@ -360,6 +366,35 @@ async fn read_startup_packet(client: &mut (impl AsyncRead + Unpin)) -> io::Resul
     packet[..4].copy_from_slice(&(len as u32).to_be_bytes());
     client.read_exact(&mut packet[4..]).await?;
     Ok(packet)
+}
+
+/// Reports a statement that is still unanswered after the listener's waiting threshold, once
+/// per statement. Never finishes; the caller drops it with the connection.
+async fn report_waiting(session: &Mutex<Session>, shared: &Shared, listener: u64, connection: u64) {
+    let Some(after) = shared.config.waiting_after else {
+        return std::future::pending().await;
+    };
+    let mut reported = None;
+    loop {
+        tokio::time::sleep((after / 4).clamp(Duration::from_millis(50), Duration::from_secs(1)))
+            .await;
+        let running = session
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .in_flight();
+        if let Some((started, elapsed)) = running
+            && elapsed >= after
+            && reported != Some(started)
+        {
+            reported = Some(started);
+            shared.sink.send(Event::QueryWaiting {
+                listener,
+                connection,
+                started_at_ms: crate::event::to_ms(started),
+                waited_ms: elapsed.as_millis() as u64,
+            });
+        }
+    }
 }
 
 /// Copies bytes one way. Each chunk is shown to `inspect` and then forwarded unchanged.

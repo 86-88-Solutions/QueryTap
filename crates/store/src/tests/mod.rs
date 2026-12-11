@@ -10,6 +10,7 @@ mod autoexplain;
 mod export;
 mod issues;
 mod listeners;
+mod locks;
 mod login;
 mod masking;
 mod nplusone;

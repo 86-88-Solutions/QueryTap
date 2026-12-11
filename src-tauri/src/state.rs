@@ -28,10 +28,17 @@ impl AppState {
         let (sink, events) = querytap_proxy::channel(EVENT_CAPACITY);
         let app = app.clone();
         let auto = store.clone();
-        querytap_store::spawn_writer(store.clone(), events, move |records| {
-            crate::autoexplain::schedule(&auto, &records);
-            let _ = app.emit(QUERIES_EVENT, records);
-        });
+        let waiting = store.clone();
+        querytap_store::spawn_writer_with(
+            store.clone(),
+            events,
+            move |mut records| {
+                crate::locks::file(&auto, &mut records);
+                crate::autoexplain::schedule(&auto, &records);
+                let _ = app.emit(QUERIES_EVENT, records);
+            },
+            move |waits| crate::locks::schedule(&waiting, waits),
+        );
         Ok(Self {
             store,
             sink,
@@ -55,8 +62,13 @@ impl AppState {
     pub async fn start(&self, def: &ListenerDef) -> Result<(), String> {
         let masking = self.store().masking().map_err(|e| e.to_string())?;
         let client_tls = crate::client_cert::client_tls(&self.ca, def);
+        // A query that runs past the slow threshold is looked up for locks while it still runs.
+        let rules = self.store().rules().map_err(|e| e.to_string())?;
+        let waiting_after = rules
+            .slow_query
+            .then(|| std::time::Duration::from_millis(rules.slow_query_ms));
         self.listeners
-            .start(def, &masking, self.sink.clone(), client_tls)
+            .start(def, &masking, self.sink.clone(), client_tls, waiting_after)
             .await
     }
 

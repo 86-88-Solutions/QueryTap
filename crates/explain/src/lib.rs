@@ -2,9 +2,12 @@
 //! engine-neutral tree. Each engine lives in its own module with the same shape as `postgres`.
 
 mod classify;
+mod compare;
 mod findings;
+mod locks;
 mod plan;
 mod postgres;
+mod suggest;
 mod tls;
 
 use std::fmt;
@@ -12,8 +15,10 @@ use std::fmt;
 use querytap_proxy::Upstream;
 
 pub use classify::{explainable, writes};
+pub use compare::{COST_FACTOR, COST_FLOOR, worse};
 pub use findings::{Finding, Kind, findings};
-pub use plan::{Detail, Plan, PlanNode};
+pub use locks::{BlockerView, blocked_detail};
+pub use plan::{Detail, Plan, PlanNode, TableRef};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Engine {
@@ -44,6 +49,41 @@ impl std::error::Error for Error {}
 impl Error {
     pub(crate) fn new(message: impl Into<String>) -> Self {
         Self(message.into())
+    }
+}
+
+/// What a database says about a session that is waiting on a lock.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Blocking {
+    pub waiting_pid: i32,
+    pub blocking_pids: Vec<i32>,
+    pub lock_type: Option<String>,
+    pub lock_mode: Option<String>,
+    pub relation: Option<String>,
+    pub wait_event: Option<String>,
+    /// How long the waiting statement has been running.
+    pub waited_ms: u64,
+    /// The sessions in `blocking_pids` that the database still lists, with their query text.
+    pub blockers: Vec<Blocker>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Blocker {
+    pub pid: i32,
+    pub state: Option<String>,
+    /// The session's current or last query, as the database holds it. Not masked.
+    pub query: Option<String>,
+}
+
+/// Asks the database which sessions block the backend `pid`. `None` when it is not waiting on
+/// another session. Only reads; never cancels or terminates anything.
+pub async fn blocking(
+    engine: Engine,
+    target: &Target,
+    pid: i32,
+) -> Result<Option<Blocking>, Error> {
+    match engine {
+        Engine::Postgres => postgres::blocking(target, pid).await,
     }
 }
 

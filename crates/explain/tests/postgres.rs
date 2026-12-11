@@ -1,5 +1,5 @@
 //! Needs `QUERYTAP_TEST_PG`, for example `postgres://postgres:postgres@localhost:5432/postgres`.
-use querytap_explain::{Engine, Kind, Target, explain, findings};
+use querytap_explain::{Engine, Kind, Target, blocking, explain, findings};
 use tokio_postgres::{Config, NoTls, config::Host};
 
 fn config() -> Config {
@@ -147,10 +147,112 @@ async fn findings_flag_a_scan_of_a_big_table_and_a_bad_estimate() {
         .unwrap();
     let kinds: Vec<_> = findings(&plain).iter().map(|f| f.kind).collect();
     assert_eq!(kinds, [Kind::FullScan]);
+    let scan = &findings(&plain)[0];
+    assert_eq!(
+        scan.suggestion.as_deref(),
+        Some("CREATE INDEX ON explain_big (b);")
+    );
+    assert!(
+        scan.detail
+            .ends_with("Suggested index: CREATE INDEX ON explain_big (b);")
+    );
     let analyzed = explain(Engine::Postgres, &target(), sql, true, false)
         .await
         .unwrap();
     let kinds: Vec<_> = findings(&analyzed).iter().map(|f| f.kind).collect();
     assert!(kinds.contains(&Kind::FullScan) && kinds.contains(&Kind::BadEstimate));
     db.batch_execute("drop table explain_big").await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs a database"]
+async fn a_full_scan_with_a_mixed_filter_suggests_equality_then_range() {
+    let db = client().await;
+    db.batch_execute(
+        "drop table if exists explain_orders;
+         create table explain_orders (id int, status text, total int, note text);
+         insert into explain_orders select i, case when i % 100 = 0 then 'open' else 'done' end, i, 'x'
+           from generate_series(1, 60000) i;
+         analyze explain_orders;",
+    )
+    .await
+    .unwrap();
+    let sql =
+        "select * from explain_orders where total > 100 and status = 'open' and lower(note) = 'x'";
+    let plan = explain(Engine::Postgres, &target(), sql, false, false)
+        .await
+        .unwrap();
+    let found = findings(&plan);
+    assert_eq!(found[0].kind, Kind::FullScan);
+    assert_eq!(
+        found[0].suggestion.as_deref(),
+        Some("CREATE INDEX ON explain_orders (status, total);")
+    );
+    db.batch_execute("drop table explain_orders").await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs a database"]
+async fn reports_the_session_that_blocks_another() {
+    let holder = client().await;
+    let waiter = client().await;
+    holder
+        .batch_execute(
+            "drop table if exists lock_t; create table lock_t (a int primary key, b int);
+             insert into lock_t values (1, 0)",
+        )
+        .await
+        .unwrap();
+    let pid_of = async |c: &tokio_postgres::Client| -> i32 {
+        c.query_one("select pg_backend_pid()", &[])
+            .await
+            .unwrap()
+            .get(0)
+    };
+    let (holder_pid, waiter_pid) = (pid_of(&holder).await, pid_of(&waiter).await);
+    holder
+        .batch_execute("begin; update lock_t set b = 1 where a = 1")
+        .await
+        .unwrap();
+    let blocked = tokio::spawn(async move {
+        waiter
+            .batch_execute("update lock_t set b = 2 where a = 1")
+            .await
+            .unwrap();
+    });
+
+    let mut found = None;
+    for _ in 0..50 {
+        found = blocking(Engine::Postgres, &target(), waiter_pid)
+            .await
+            .unwrap();
+        if found.is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let found = found.expect("the waiting session is reported as blocked");
+    assert_eq!(found.waiting_pid, waiter_pid);
+    assert_eq!(found.blocking_pids, [holder_pid]);
+    assert!(found.lock_mode.is_some());
+    assert_eq!(found.blockers.len(), 1);
+    assert_eq!(found.blockers[0].pid, holder_pid);
+    assert!(
+        found.blockers[0]
+            .query
+            .as_deref()
+            .unwrap()
+            .contains("update lock_t")
+    );
+    // A session that waits on nobody is not reported.
+    assert!(
+        blocking(Engine::Postgres, &target(), holder_pid)
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    holder.batch_execute("rollback").await.unwrap();
+    blocked.await.unwrap();
+    holder.batch_execute("drop table lock_t").await.unwrap();
 }

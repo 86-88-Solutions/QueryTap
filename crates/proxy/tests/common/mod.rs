@@ -56,6 +56,15 @@ pub async fn start_with(
     capture: Arc<Capture>,
     client_tls: Option<querytap_proxy::ClientTls>,
 ) -> Proxy {
+    start_all(capacity, capture, client_tls, None).await
+}
+
+pub async fn start_all(
+    capacity: usize,
+    capture: Arc<Capture>,
+    client_tls: Option<querytap_proxy::ClientTls>,
+    waiting_after: Option<Duration>,
+) -> Proxy {
     let upstream = upstream();
     let (sink, events) = channel(capacity);
     let config = ListenerConfig {
@@ -65,6 +74,7 @@ pub async fn start_with(
         capture,
         tls: off(),
         client_tls,
+        waiting_after,
     };
     let listener = Listener::start(config, sink.clone()).await.unwrap();
     Proxy {

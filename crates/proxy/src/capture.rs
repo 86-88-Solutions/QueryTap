@@ -127,6 +127,11 @@ impl Capture {
         self.level
     }
 
+    /// Text the database reported, with literals masked the way captured statements are.
+    pub fn mask_sql(&self, sql: &str) -> String {
+        self.query(sql.into(), Vec::new()).0.to_string()
+    }
+
     /// The statement and parameters to report.
     pub(crate) fn query(
         &self,

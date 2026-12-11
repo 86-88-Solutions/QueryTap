@@ -1,6 +1,7 @@
 //! Headless QueryTap: runs a test command through a capturing proxy and fails the build
 //! when detection rules fire.
 
+mod baseline;
 mod config;
 mod report;
 mod run;
@@ -28,7 +29,7 @@ struct Cli {
 enum Cmd {
     /// Capture the database traffic of a test command and report detection rule findings.
     ///
-    /// Exit code 0: no failing findings. 1: rules fired or the test command failed.
+    /// Exit code 0: no failing findings. 1: rules fired, a test grew past the baseline limits or the test command failed.
     /// 2: QueryTap could not run.
     Ci(CiArgs),
 }
@@ -69,6 +70,22 @@ struct CiArgs {
     /// PEM file with extra trusted CA certificates.
     #[arg(long)]
     tls_ca: Option<PathBuf>,
+    /// Compare the run with a baseline file and fail when a test grows past the limits.
+    /// A missing file is a warning, not a failure.
+    #[arg(long)]
+    baseline: Option<PathBuf>,
+    /// Write this run's queries and time per test to a baseline file.
+    #[arg(long)]
+    write_baseline: Option<PathBuf>,
+    /// Percent more queries in a test that fails the run. Default: 20.
+    #[arg(long)]
+    max_query_growth: Option<f64>,
+    /// Percent more time in a test that fails the run. Default: 50.
+    #[arg(long)]
+    max_time_growth: Option<f64>,
+    /// Time growth under this many milliseconds never fails the run. Default: 50.
+    #[arg(long)]
+    min_time_ms: Option<f64>,
     /// The test command, after `--`. It gets QUERYTAP_ADDR, QUERYTAP_HOST and QUERYTAP_PORT.
     #[arg(last = true)]
     command: Vec<String>,
@@ -149,6 +166,38 @@ async fn ci(args: CiArgs) -> Result<ExitCode, String> {
     let fail_on = rules(&args.fail_on.or(file.fail_on).unwrap_or_default())?;
     let ignore = rules(&args.ignore.or(file.ignore).unwrap_or_default())?;
 
+    let defaults = baseline::Limits::default();
+    let limits = baseline::Limits {
+        max_query_growth: args
+            .max_query_growth
+            .or(file.baseline.max_query_growth)
+            .unwrap_or(defaults.max_query_growth),
+        max_time_growth: args
+            .max_time_growth
+            .or(file.baseline.max_time_growth)
+            .unwrap_or(defaults.max_time_growth),
+        min_time_ms: args
+            .min_time_ms
+            .or(file.baseline.min_time_ms)
+            .unwrap_or(defaults.min_time_ms),
+    };
+    if [
+        limits.max_query_growth,
+        limits.max_time_growth,
+        limits.min_time_ms,
+    ]
+    .iter()
+    .any(|v| !v.is_finite() || *v < 0.0)
+    {
+        return Err("Baseline limits must be zero or more.".into());
+    }
+    // Read before the run, so a broken file fails fast.
+    let previous = args
+        .baseline
+        .as_deref()
+        .map(baseline::Baseline::read)
+        .transpose()?;
+
     let mut detector = Detector::new(file.rules);
     detector.set_tuning(file.tuning);
     let mut collector = Collector::new(detector, fail_on, ignore);
@@ -180,7 +229,20 @@ async fn ci(args: CiArgs) -> Result<ExitCode, String> {
         },
         command,
     };
-    let report = run::run(run, collector).await.map_err(|e| e.to_string())?;
+    let mut report = run::run(run, collector).await.map_err(|e| e.to_string())?;
+    let current = baseline::Baseline::from_stats(&report.test_stats);
+    if let Some(path) = args.baseline.as_deref() {
+        report.baseline = Some(match previous.flatten() {
+            Some(old) => baseline::compare(path, &old, &current, limits),
+            None => {
+                eprintln!(
+                    "querytap-cli: warning: baseline {} not found, skipping the compare.",
+                    path.display()
+                );
+                baseline::Comparison::missing(path, limits)
+            }
+        });
+    }
     let out = match format {
         Format::Text => report.text(),
         Format::Json => serde_json::to_string_pretty(&report).map_err(|e| e.to_string())? + "\n",
@@ -192,6 +254,16 @@ async fn ci(args: CiArgs) -> Result<ExitCode, String> {
         None => print!("{out}"),
     }
     let command_failed = report.test_exit_code != Some(0);
+    if let Some(path) = &args.write_baseline {
+        if command_failed {
+            eprintln!(
+                "querytap-cli: warning: the test command failed, so {} was not written.",
+                path.display()
+            );
+        } else {
+            current.write(path)?;
+        }
+    }
     Ok(if report.failed() || command_failed {
         ExitCode::from(1)
     } else {

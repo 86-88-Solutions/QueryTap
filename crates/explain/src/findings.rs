@@ -1,3 +1,4 @@
+use crate::suggest::suggest_index;
 use crate::{Plan, PlanNode};
 
 /// A sequential scan reads the whole table whatever its filter keeps, so the rows it returns say
@@ -18,6 +19,8 @@ pub enum Kind {
 pub struct Finding {
     pub kind: Kind,
     pub detail: String,
+    /// A `CREATE INDEX` statement that would likely help a full scan. Only ever shown, never run.
+    pub suggestion: Option<String>,
 }
 
 fn walk<'a>(node: &'a PlanNode, out: &mut Vec<&'a PlanNode>) {
@@ -50,14 +53,20 @@ pub fn findings(plan: &Plan) -> Vec<Finding> {
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
     if let Some(n) = scan {
+        let suggestion = suggest_index(n, &nodes);
+        let mut detail = format!(
+            "Full scan of {}, cost {}, about {} rows returned.",
+            n.relation.as_deref().unwrap_or("a table"),
+            count(n.total_cost.unwrap_or_default()),
+            count(n.rows.unwrap_or_default())
+        );
+        if let Some(sql) = &suggestion {
+            detail.push_str(&format!(" Suggested index: {sql}"));
+        }
         found.push(Finding {
             kind: Kind::FullScan,
-            detail: format!(
-                "Full scan of {}, cost {}, about {} rows returned.",
-                n.relation.as_deref().unwrap_or("a table"),
-                count(n.total_cost.unwrap_or_default()),
-                count(n.rows.unwrap_or_default())
-            ),
+            detail,
+            suggestion,
         });
     }
     let off = nodes
@@ -76,6 +85,7 @@ pub fn findings(plan: &Plan) -> Vec<Finding> {
                 count(n.rows.unwrap_or_default()),
                 count(n.actual_rows.unwrap_or_default())
             ),
+            suggestion: None,
         });
     }
     found
@@ -89,6 +99,11 @@ mod tests {
         PlanNode {
             kind: kind.into(),
             relation: rel.map(Into::into),
+            table: rel.map(|r| crate::TableRef {
+                schema: None,
+                name: r.split(' ').next().unwrap_or(r).into(),
+                alias: r.split(' ').nth(1).map(Into::into),
+            }),
             details: vec![],
             total_cost: None,
             rows: Some(rows),
@@ -129,6 +144,24 @@ mod tests {
         assert_eq!(
             found[0].detail,
             "Full scan of orders o, cost 25000, about 1 rows returned."
+        );
+    }
+
+    #[test]
+    fn a_filtered_full_scan_carries_the_suggestion() {
+        let mut n = scan("orders", 1.0, 25_000.0);
+        n.details = vec![crate::Detail {
+            label: "Filter".into(),
+            value: "((status = 'open'::text) AND (total > 5))".into(),
+        }];
+        let found = findings(&plan(n));
+        let sql = "CREATE INDEX ON orders (status, total);";
+        assert_eq!(found[0].suggestion.as_deref(), Some(sql));
+        assert_eq!(
+            found[0].detail,
+            format!(
+                "Full scan of orders, cost 25000, about 1 rows returned. Suggested index: {sql}"
+            )
         );
     }
 

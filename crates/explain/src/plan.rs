@@ -1,7 +1,7 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Plan {
     pub root: PlanNode,
@@ -10,17 +10,26 @@ pub struct Plan {
     pub execution_ms: Option<f64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Detail {
     pub label: String,
     pub value: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TableRef {
+    pub schema: Option<String>,
+    pub name: String,
+    pub alias: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlanNode {
     pub kind: String,
     pub relation: Option<String>,
+    /// The raw name, schema and alias behind `relation`, for building SQL against the table.
+    pub table: Option<TableRef>,
     pub details: Vec<Detail>,
     pub total_cost: Option<f64>,
     pub rows: Option<f64>,
@@ -74,6 +83,14 @@ fn node(v: &Value) -> Option<PlanNode> {
                 _ => r.to_owned(),
             }
         }),
+        table: v
+            .get("Relation Name")
+            .and_then(Value::as_str)
+            .map(|name| TableRef {
+                schema: v.get("Schema").and_then(Value::as_str).map(str::to_owned),
+                name: name.to_owned(),
+                alias: v.get("Alias").and_then(Value::as_str).map(str::to_owned),
+            }),
         details: DETAILS
             .iter()
             .filter_map(|label| {

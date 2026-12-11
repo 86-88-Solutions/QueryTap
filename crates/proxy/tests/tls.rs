@@ -30,6 +30,7 @@ async fn connect(host: Option<&str>, tls: TlsConfig) -> Option<String> {
         upstream: format!("{}:{port}", host.unwrap_or(&upstream_host)),
         tls,
         client_tls: None,
+        waiting_after: None,
         capture: Default::default(),
     };
     let listener = Listener::start(config, sink).await.unwrap();
@@ -118,6 +119,7 @@ async fn reports_a_missing_ca_file_when_the_listener_starts() {
             ..Default::default()
         },
         client_tls: None,
+        waiting_after: None,
     };
     let err = Listener::start(config, sink).await.unwrap_err();
     assert!(err.to_string().contains("/nonexistent/ca.pem"), "{err}");
