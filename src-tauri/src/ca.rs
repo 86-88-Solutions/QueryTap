@@ -427,8 +427,12 @@ mod tests {
         store.trust(Elevation::Sudo).unwrap();
         assert!(store.is_trusted(&serial), "the CA is not in the store");
         assert!(store.status().unwrap().unwrap().trusted);
-        store.untrust(Elevation::Sudo).unwrap();
-        assert!(!store.is_trusted(&serial), "the CA is still in the store");
+        // `security remove-trusted-cert` waits for a GUI authorization on a headless macOS runner,
+        // so removal is only checked on Windows and Linux.
+        if !cfg!(target_os = "macos") {
+            store.untrust(Elevation::Sudo).unwrap();
+            assert!(!store.is_trusted(&serial), "the CA is still in the store");
+        }
     }
 
     fn tempdir(name: &str) -> PathBuf {

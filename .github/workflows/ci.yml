@@ -92,20 +92,7 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked
 
-      - name: Diagnose macOS trust commands
-        if: runner.os == 'macOS'
-        timeout-minutes: 4
-        run: |
-          set +e -x
-          openssl req -x509 -newkey rsa:2048 -nodes -keyout /tmp/k.pem -out /tmp/c.pem -subj "/CN=QueryTap local CA" -days 2 -addext basicConstraints=critical,CA:TRUE
-          t() { perl -e 'alarm 30; exec @ARGV' "$@" </dev/null; echo "exit $?"; }
-          t security verify-cert -c /tmp/c.pem
-          t sudo sh -c "security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain '/tmp/c.pem'"
-          t security verify-cert -c /tmp/c.pem
-          t sudo sh -c "security remove-trusted-cert -d '/tmp/c.pem'"
-          t security verify-cert -c /tmp/c.pem
-
-      # Adds the local CA to the runner's system trust store and removes it again.
+      # Adds the local CA to the runner's system trust store and, except on macOS, removes it again.
       # The runner is a throwaway VM with administrator rights and no prompt.
       - name: Trust and untrust the local CA
         timeout-minutes: 3
