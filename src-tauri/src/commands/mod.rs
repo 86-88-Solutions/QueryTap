@@ -8,6 +8,7 @@ pub mod explain;
 pub mod export;
 pub mod listeners;
 pub mod masking;
+pub mod planhistory;
 pub mod queries;
 pub mod rules;
 pub mod stats;

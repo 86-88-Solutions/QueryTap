@@ -12,7 +12,7 @@ mod stats;
 mod tuning;
 mod writer;
 
-pub use autoexplain::AutoExplain;
+pub use autoexplain::{AutoExplain, PlanEntry};
 pub use export::{Exporter, Format, export_queries, inline_params, iso_time};
 pub use issues::{IssueGroup, Rechecked};
 pub use listeners::ListenerDef;
@@ -124,6 +124,20 @@ const MIGRATIONS: &[&str] = &[
         query_id integer primary key references queries (id) on delete cascade,
         plan text not null
     );
+",
+    r"
+    create table plan_history (
+        id integer primary key,
+        query_id integer not null references queries (id) on delete cascade,
+        listener integer not null,
+        fingerprint text not null,
+        at integer not null,
+        cost real,
+        worse integer not null default 0,
+        reason text,
+        plan text not null
+    );
+    create index plan_history_shape on plan_history (listener, fingerprint, id);
 ",
 ];
 

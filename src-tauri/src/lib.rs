@@ -58,6 +58,8 @@ pub fn run() {
             commands::autoexplain::auto_explain,
             commands::autoexplain::set_auto_explain,
             commands::autoexplain::query_plan,
+            commands::planhistory::plan_history,
+            commands::planhistory::history_plan,
             commands::export::export_log,
             commands::export::inline_params,
             updates::update_settings,

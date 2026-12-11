@@ -4,6 +4,7 @@
   import { ruleTitle } from '../lib/rules';
   import { prettySql } from '../lib/sql';
   import AskAiButton from './AskAiButton.svelte';
+  import PlanHistory from './PlanHistory.svelte';
   import PlanNodeRow from './PlanNodeRow.svelte';
 
   let {
@@ -109,6 +110,7 @@
     <ul class="tree">
       <PlanNodeRow node={plan.root} total={plan.executionMs} />
     </ul>
+    <PlanHistory query={query.id} />
   {/if}
 
   {#if query.error}
