@@ -52,7 +52,7 @@ impl AppState {
 
     pub async fn start(&self, def: &ListenerDef) -> Result<(), String> {
         let masking = self.store().masking().map_err(|e| e.to_string())?;
-        let client_tls = self.ca.client_tls(crate::listeners::client_tls_mode(def)?);
+        let client_tls = crate::client_cert::client_tls(&self.ca, def);
         self.listeners
             .start(def, &masking, self.sink.clone(), client_tls)
             .await

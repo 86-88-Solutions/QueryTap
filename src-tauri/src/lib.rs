@@ -1,4 +1,5 @@
 mod ca;
+mod client_cert;
 mod commands;
 mod listeners;
 mod state;

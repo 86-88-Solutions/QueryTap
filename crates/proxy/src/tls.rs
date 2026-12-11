@@ -229,15 +229,41 @@ impl fmt::Debug for ClientTls {
 impl ClientTls {
     /// `cert` and `key` are DER encoded. Clients that offer ALPN must offer `postgresql`.
     pub fn new(mode: ClientTlsMode, cert: Vec<u8>, key: Vec<u8>) -> io::Result<Self> {
+        let key = PrivateKeyDer::try_from(key).map_err(|e| invalid(e.to_string()))?;
+        Self::with_chain(mode, vec![CertificateDer::from(cert)], key)
+    }
+
+    /// A ready-made certificate and key as PEM. The certificate text may hold the whole chain,
+    /// server certificate first. Fails when the key does not match the certificate.
+    pub fn from_pem(mode: ClientTlsMode, cert_pem: &[u8], key_pem: &[u8]) -> io::Result<Self> {
+        let chain = CertificateDer::pem_slice_iter(cert_pem)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| invalid(format!("Could not read the certificate: {e}")))?;
+        if chain.is_empty() {
+            return Err(invalid("The certificate file holds no certificate."));
+        }
+        let key = PrivateKeyDer::from_pem_slice(key_pem)
+            .map_err(|e| invalid(format!("Could not read the private key: {e}")))?;
+        Self::with_chain(mode, chain, key)
+    }
+
+    fn with_chain(
+        mode: ClientTlsMode,
+        chain: Vec<CertificateDer<'static>>,
+        key: PrivateKeyDer<'static>,
+    ) -> io::Result<Self> {
         #[allow(deprecated)] // see Upstream::new
         let provider = Arc::new(ring::default_provider());
-        let key = PrivateKeyDer::try_from(key).map_err(|e| invalid(e.to_string()))?;
         let mut config = rustls::ServerConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .map_err(|e| invalid(e.to_string()))?
             .with_no_client_auth()
-            .with_single_cert(vec![CertificateDer::from(cert)], key)
-            .map_err(|e| invalid(e.to_string()))?;
+            .with_single_cert(chain, key)
+            .map_err(|e| {
+                invalid(format!(
+                    "The private key does not match the certificate: {e}"
+                ))
+            })?;
         config.alpn_protocols = vec![b"postgresql".to_vec()];
         Ok(Self {
             mode,

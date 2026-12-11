@@ -93,10 +93,53 @@
         </select>
       </label>
       {#if form.clientTls !== 'off'}
-        <p class="muted">
-          QueryTap signs a certificate for localhost with its local CA. Clients that check
-          certificates must trust that CA. Open Settings, TLS and local CA to export it.
-        </p>
+        <label class="field">
+          <span class="label">Certificate</span>
+          <select bind:value={form.clientTlsSource}>
+            <option value="local">QueryTap's local CA (automatic)</option>
+            <option value="ca">Your own CA signs it</option>
+            <option value="certificate">Your own server certificate</option>
+          </select>
+        </label>
+        {#if form.clientTlsSource === 'local'}
+          <p class="muted">
+            QueryTap signs a certificate for localhost with its local CA. Clients that check
+            certificates must trust that CA. Open Settings, TLS and local CA to export it.
+          </p>
+        {:else}
+          <div class="row">
+            <label class="field">
+              <span class="label">
+                {form.clientTlsSource === 'ca'
+                  ? 'CA certificate'
+                  : 'Certificate (PEM, chain allowed)'}
+              </span>
+              <input
+                aria-label="Certificate file"
+                bind:value={form.clientTlsCert}
+                placeholder={form.clientTlsSource === 'ca'
+                  ? '/path/to/my-ca.pem'
+                  : '/path/to/server.crt'}
+              />
+            </label>
+            <label class="field">
+              <span class="label">Private key (PEM)</span>
+              <input
+                aria-label="Private key file"
+                bind:value={form.clientTlsKey}
+                placeholder="/path/to/key.pem"
+              />
+            </label>
+          </div>
+          <p class="muted">
+            {#if form.clientTlsSource === 'ca'}
+              QueryTap issues the listener certificate from this CA each time the listener starts.
+            {:else}
+              QueryTap shows this certificate as it is. It must name the address your apps use.
+            {/if}
+            QueryTap reads the files from disk and saves only their paths.
+          </p>
+        {/if}
       {/if}
     </section>
 

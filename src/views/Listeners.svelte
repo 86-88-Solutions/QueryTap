@@ -50,6 +50,9 @@
       tlsClientCert: '',
       tlsClientKey: '',
       clientTls: 'off',
+      clientTlsSource: 'local',
+      clientTlsCert: '',
+      clientTlsKey: '',
     };
   }
 

@@ -118,7 +118,7 @@ pub fn validate(def: &ListenerDef) -> Result<(), String> {
     }
     bind_addr(def)?;
     tls_config(def)?;
-    client_tls_mode(def)?;
+    crate::client_cert::validate(def)?;
     if def.upstream_host.trim().is_empty() {
         return Err("Enter the upstream host.".into());
     }
@@ -215,6 +215,9 @@ mod tests {
             tls_client_key: String::new(),
             capture: Default::default(),
             client_tls: "off".into(),
+            client_tls_source: "local".into(),
+            client_tls_cert: String::new(),
+            client_tls_key: String::new(),
         }
     }
 

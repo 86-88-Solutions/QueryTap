@@ -4,7 +4,9 @@
 mod jks;
 
 use std::fmt;
+use std::net::IpAddr;
 
+use rcgen::PublicKeyData;
 use rcgen::{
     BasicConstraints, CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose,
     GeneralSubtree, IsCa, Issuer, KeyPair, KeyUsagePurpose, NameConstraints, SanType, SerialNumber,
@@ -99,9 +101,32 @@ impl Ca {
         })
     }
 
+    /// Loads a CA, for the local one or one the user supplies. Fails when the key is not the
+    /// certificate's key, the certificate is not a CA or it has expired.
     pub fn from_pem(cert_pem: String, key_pem: String) -> Result<Self> {
         let ca = Self { cert_pem, key_pem };
-        ca.issuer()?;
+        let key = KeyPair::from_pem(&ca.key_pem).map_err(|e| {
+            Error(format!(
+                "Could not read the private key. Use a PEM file: {e}"
+            ))
+        })?;
+        let der = ca.cert_der()?;
+        let cert = parse(&der)?;
+        if !cert.is_ca() {
+            return Err(Error(
+                "This certificate is not a certificate authority.".into(),
+            ));
+        }
+        if !cert.validity().is_valid() {
+            return Err(Error(
+                "The CA certificate has expired or is not valid yet.".into(),
+            ));
+        }
+        if key.subject_public_key_info() != cert.public_key().raw {
+            return Err(Error(
+                "The private key does not belong to the CA certificate.".into(),
+            ));
+        }
         Ok(ca)
     }
 
@@ -120,10 +145,18 @@ impl Ca {
 
     /// Signs a fresh certificate for `localhost`, `127.0.0.1` and `::1`.
     pub fn issue_loopback(&self) -> Result<Leaf> {
+        self.issue_for(None)
+    }
+
+    /// Like [`Self::issue_loopback`], plus `extra` when it is a specific address.
+    pub fn issue_for(&self, extra: Option<IpAddr>) -> Result<Leaf> {
         let key = KeyPair::generate()?;
         let mut params = CertificateParams::default();
         params.distinguished_name = name("localhost");
         params.subject_alt_names = loopback().into();
+        if let Some(ip) = extra.filter(|ip| !ip.is_loopback() && !ip.is_unspecified()) {
+            params.subject_alt_names.push(SanType::IpAddress(ip));
+        }
         params.is_ca = IsCa::ExplicitNoCa;
         params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
         params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
@@ -173,6 +206,49 @@ impl Ca {
     }
 }
 
+fn parse(der: &[u8]) -> Result<x509_parser::certificate::X509Certificate<'_>> {
+    x509_parser::parse_x509_certificate(der)
+        .map(|(_, cert)| cert)
+        .map_err(|e| Error(format!("Could not read the certificate: {e}")))
+}
+
+/// Checks the first certificate of a PEM file that clients will see as the server certificate:
+/// it must be valid now, and when `host` is a specific address the certificate must name it,
+/// or name hosts by DNS name, which clients reach through a hosts file or a local DNS entry.
+pub fn check_server_cert(cert_pem: &str, host: Option<IpAddr>) -> Result<()> {
+    let der = der(cert_pem)?;
+    let cert = parse(&der)?;
+    if !cert.validity().is_valid() {
+        return Err(Error(
+            "The certificate has expired or is not valid yet.".into(),
+        ));
+    }
+    let names = match cert.subject_alternative_name() {
+        Ok(Some(san)) => san.value.general_names.clone(),
+        _ => Vec::new(),
+    };
+    let ips: Vec<IpAddr> = names
+        .iter()
+        .filter_map(|n| match n {
+            x509_parser::extensions::GeneralName::IPAddress(b) => match b.len() {
+                4 => <[u8; 4]>::try_from(*b).ok().map(IpAddr::from),
+                16 => <[u8; 16]>::try_from(*b).ok().map(IpAddr::from),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    let has_dns = names
+        .iter()
+        .any(|n| matches!(n, x509_parser::extensions::GeneralName::DNSName(_)));
+    match host.filter(|h| !h.is_unspecified()) {
+        Some(h) if !ips.contains(&h) && !has_dns => Err(Error(format!(
+            "The certificate has no subject alternative name for {h}, so clients that check it will refuse it."
+        ))),
+        _ => Ok(()),
+    }
+}
+
 /// 16 random bytes, positive and without a leading zero, so the hex text is the same everywhere.
 fn serial() -> Result<SerialNumber> {
     let mut bytes = [0u8; 16];
@@ -197,8 +273,14 @@ fn cidr_v6_loopback() -> rcgen::CidrSubnet {
 }
 
 fn der(pem: &str) -> Result<Vec<u8>> {
-    let body: String = pem.lines().filter(|l| !l.starts_with("-----")).collect();
-    base64_decode(&body).ok_or_else(|| Error("The CA certificate is not valid PEM.".into()))
+    // Only the first certificate, for files that hold a chain.
+    let body: String = pem
+        .lines()
+        .skip_while(|l| !l.starts_with("-----BEGIN"))
+        .skip(1)
+        .take_while(|l| !l.starts_with("-----"))
+        .collect();
+    base64_decode(&body).ok_or_else(|| Error("The certificate is not valid PEM.".into()))
 }
 
 fn base64_decode(s: &str) -> Option<Vec<u8>> {
@@ -239,6 +321,46 @@ mod tests {
         assert_eq!(info.serial.len(), 32);
         assert!(info.expires > OffsetDateTime::now_utc().unix_timestamp() + 86_400 * 3_000);
         assert!(again.issue_loopback().is_ok());
+    }
+
+    #[test]
+    fn rejects_a_key_that_is_not_the_cas() {
+        let (a, b) = (Ca::generate().unwrap(), Ca::generate().unwrap());
+        let err = Ca::from_pem(a.cert_pem().into(), b.key_pem().into()).unwrap_err();
+        assert!(err.to_string().contains("does not belong"), "{err}");
+    }
+
+    #[test]
+    fn issues_for_a_listen_address_and_checks_server_certs() {
+        let lan: IpAddr = "192.168.1.20".parse().unwrap();
+        let ca = Ca::generate().unwrap();
+        let leaf = ca.issue_for(Some(lan)).unwrap();
+        let pem = pem_of(&leaf.cert);
+        assert!(check_server_cert(&pem, Some(lan)).is_ok());
+        // `localhost` is a DNS name, so any address passes.
+        assert!(check_server_cert(&pem, Some("10.0.0.1".parse().unwrap())).is_ok());
+        let key = KeyPair::generate().unwrap();
+        let mut params = CertificateParams::default();
+        params.subject_alt_names = vec![SanType::IpAddress(lan)];
+        let ip_only = params.self_signed(&key).unwrap().pem();
+        assert!(check_server_cert(&ip_only, Some(lan)).is_ok());
+        let err = check_server_cert(&ip_only, Some("10.0.0.1".parse().unwrap())).unwrap_err();
+        assert!(err.to_string().contains("10.0.0.1"), "{err}");
+    }
+
+    #[test]
+    fn rejects_expired_server_certs() {
+        let key = KeyPair::generate().unwrap();
+        let mut params = CertificateParams::new(vec!["db.test".into()]).unwrap();
+        params.not_before = OffsetDateTime::now_utc() - Duration::days(30);
+        params.not_after = OffsetDateTime::now_utc() - Duration::days(1);
+        let cert = params.self_signed(&key).unwrap();
+        let err = check_server_cert(&cert.pem(), None).unwrap_err();
+        assert!(err.to_string().contains("expired"), "{err}");
+    }
+
+    fn pem_of(der: &[u8]) -> String {
+        pem::encode(&pem::Pem::new("CERTIFICATE", der.to_vec()))
     }
 
     #[test]

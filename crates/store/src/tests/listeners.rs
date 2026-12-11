@@ -16,6 +16,9 @@ fn saves_updates_and_deletes_listeners() {
         tls_client_cert: String::new(),
         tls_client_key: String::new(),
         client_tls: "allow".into(),
+        client_tls_source: "ca".into(),
+        client_tls_cert: "/etc/my-ca.pem".into(),
+        client_tls_key: "/etc/my-ca.key".into(),
         capture: CaptureLevel::Responses,
     };
     let saved = store.save_listener(&def).unwrap();

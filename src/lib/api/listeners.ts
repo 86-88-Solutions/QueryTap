@@ -16,6 +16,10 @@ export type ListenerDef = {
   tlsClientCert: string;
   tlsClientKey: string;
   clientTls: 'off' | 'allow' | 'require';
+  /** `local`: QueryTap's CA. `ca`: your CA files sign it. `certificate`: used as is. Paths to PEM files. */
+  clientTlsSource: 'local' | 'ca' | 'certificate';
+  clientTlsCert: string;
+  clientTlsKey: string;
 };
 
 export type ListenerState = 'running' | 'stopped' | 'error';

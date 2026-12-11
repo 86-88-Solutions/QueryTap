@@ -18,6 +18,9 @@ const def: ListenerDef = {
   tlsClientCert: '',
   tlsClientKey: '',
   clientTls: 'off',
+  clientTlsSource: 'local',
+  clientTlsCert: '',
+  clientTlsKey: '',
 };
 
 test('keeps the form open and shows a start error', async () => {
@@ -80,4 +83,35 @@ test('shows the TLS fields for the selected mode', async () => {
   expect(screen.getByLabelText(/Client certificate/)).toBeTruthy();
   await fireEvent.change(screen.getByLabelText('TLS mode'), { target: { value: 'no-verify' } });
   expect(screen.queryByLabelText(/CA bundle/)).toBeNull();
+});
+
+test('sends the paths of your own certificate files', async () => {
+  const saved: ListenerDef[] = [];
+  mockIPC((cmd, args) => {
+    if (cmd === 'save_listener') {
+      saved.push((args as { def: ListenerDef }).def);
+      return { ...saved[0], state: 'running', error: null, connections: 0 };
+    }
+  });
+  render(ListenerForm, { def, running: false, onclose: () => {} });
+  expect(screen.queryByLabelText('Certificate file')).toBeNull();
+  await fireEvent.change(screen.getByLabelText('Encrypt connections from your apps'), {
+    target: { value: 'require' },
+  });
+  expect(screen.queryByLabelText('Certificate file')).toBeNull();
+  await fireEvent.change(screen.getByLabelText('Certificate'), { target: { value: 'ca' } });
+  await fireEvent.input(screen.getByLabelText('Certificate file'), {
+    target: { value: '/certs/my-ca.pem' },
+  });
+  await fireEvent.input(screen.getByLabelText('Private key file'), {
+    target: { value: '/certs/my-ca.key' },
+  });
+  await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await vi.waitFor(() => expect(saved).toHaveLength(1));
+  expect(saved[0]).toMatchObject({
+    clientTls: 'require',
+    clientTlsSource: 'ca',
+    clientTlsCert: '/certs/my-ca.pem',
+    clientTlsKey: '/certs/my-ca.key',
+  });
 });
