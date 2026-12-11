@@ -1,9 +1,9 @@
 ---
 title: Client TLS and the local CA
-description: Let apps connect to QueryTap over TLS with a certificate from QueryTap's local certificate authority.
+description: Let apps connect to QueryTap over TLS with a certificate from QueryTap's local CA, your own CA, or your own server certificate.
 ---
 
-_Added in 0.2.0._
+_Added in 0.2.0. Your own CA or certificate: added in 0.3.0._
 
 Apps that insist on TLS, such as those using `sslmode=require` or `sslmode=verify-full`, can connect to a QueryTap listener once you turn on client TLS for it. This page covers the connection between your app and QueryTap. The connection from QueryTap to your database has its own setting under Upstream TLS on the listener.
 
@@ -20,6 +20,30 @@ Edit a listener and choose a mode under **Client TLS**.
 | Require | Refuses apps that don't use TLS, with a message that names the fix. |
 
 QueryTap accepts both ways PostgreSQL clients start TLS: the usual `SSLRequest` and direct TLS (`sslnegotiation=direct`, ALPN `postgresql`) from libpq 17 and later.
+
+## Use your own CA or certificate
+
+By default QueryTap signs the listener certificate with its local CA. If your team already runs a private CA, or you have a certificate for the name your apps use, pick it under **Certificate** on the listener.
+
+![The Client TLS setting with Your own CA signs it, and the CA certificate and private key paths](../../../assets/screenshots/tls/own-ca.png)
+
+| Source | What you give QueryTap | What it does |
+| --- | --- | --- |
+| QueryTap's local CA | Nothing. This is the default. | Issues a certificate for `localhost`, `127.0.0.1` and `::1`, as described below. |
+| Your own CA signs it | A CA certificate and its private key, as PEM files. | Issues a new listener certificate from your CA each time the listener starts. It names `localhost`, `127.0.0.1`, `::1` and the bind address of the listener. |
+| Your own server certificate | A server certificate and its private key, as PEM files. The certificate file may hold the whole chain, server certificate first. | Shows the certificate as it is. |
+
+QueryTap reads the files when the listener starts and saves only their paths, so private keys never go into the QueryTap settings. Keep the key files readable by your user only. Keys must be unencrypted PEM. Apps trust the listener when they trust your CA, so you don't need to export anything from QueryTap.
+
+QueryTap checks the files when you save the listener and shows what is wrong:
+
+- The private key is not the key of the certificate.
+- The certificate has expired or is not valid yet.
+- The CA file is not a certificate authority, or the CA has expired.
+- A server certificate has only IP addresses in its subject alternative names and none is the bind address of the listener. Certificates that name hosts by DNS name pass, because apps reach those through a hosts file or local DNS.
+- A file is missing, unreadable or not PEM.
+
+If you change a file, save the listener again to restart it with the new certificate.
 
 ## The local CA
 
@@ -80,5 +104,5 @@ On Linux, the system trust store is the one `update-ca-certificates` (Debian, Ub
 
 - **"QueryTap requires TLS on this listener."** The listener is set to Require. Add `sslmode=require` or `sslmode=verify-full` to the connection string.
 - **Certificate verify failed or "unknown CA".** The app doesn't trust the CA. Pass the PEM as above, or trust the CA in the system store.
-- **Host name mismatch.** Connect to `localhost`, `127.0.0.1` or `::1`, not the computer's network name.
+- **Host name mismatch.** With the local CA, connect to `localhost`, `127.0.0.1` or `::1`, not the computer's network name. With your own certificate, connect with a name the certificate lists.
 - **The CA private key is missing from the OS keychain.** Someone removed it. Choose **Regenerate CA**.
