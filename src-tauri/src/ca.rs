@@ -195,6 +195,7 @@ pub enum Elevation {
     /// Ask the user through the OS prompt.
     Prompt,
     /// Use `sudo`. For unattended runs such as CI, on macOS and Linux.
+    #[cfg_attr(windows, allow(dead_code))]
     Sudo,
 }
 
