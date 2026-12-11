@@ -25,6 +25,19 @@ test('saves rule changes', async () => {
         writeWithoutWhere: true,
         leadingWildcardLike: true,
         limitWithoutOrder: true,
+        idleInTransaction: true,
+        chattyTransaction: true,
+        chattyTransactionStatements: 100,
+        connectionChurn: true,
+        connectionChurnCount: 20,
+        connectionChurnWindowMs: 10000,
+        connectionChurnQueries: 5,
+        tooManyConnections: true,
+        maxConnectionsPerClient: 50,
+        errorSpike: true,
+        errorSpikeCount: 10,
+        errorSpikeWindowMs: 10000,
+        lockConflict: true,
       };
     }
     if (cmd === 'set_rules') saved.push((args as { rules: RuleSettings }).rules);
@@ -49,5 +62,13 @@ test('saves rule changes', async () => {
   await fireEvent.click(screen.getByRole('checkbox', { name: 'Unknown traffic' }));
   await waitFor(() =>
     expect(saved.at(-1)).toMatchObject({ idleInTransactionMs: 2000, unknownTraffic: false }),
+  );
+
+  const statements = screen.getByLabelText('Statements');
+  await fireEvent.input(statements, { target: { value: '30' } });
+  await fireEvent.change(statements);
+  await fireEvent.click(screen.getByRole('checkbox', { name: 'Deadlock or lock conflict' }));
+  await waitFor(() =>
+    expect(saved.at(-1)).toMatchObject({ chattyTransactionStatements: 30, lockConflict: false }),
   );
 });

@@ -134,8 +134,8 @@
     <h2>Check stored queries again</h2>
     <p class="muted">
       Pick a time range and run the rules on the queries captured in it with your current settings.
-      The slow query, N+1, SELECT *, UPDATE or DELETE without WHERE, LIKE and LIMIT rules are
-      replaced. Rules that need live connection data keep what they found.
+      The slow query, N+1, SELECT *, UPDATE or DELETE without WHERE, LIKE, LIMIT, error spike and
+      lock conflict rules are replaced. Rules that need live connection data keep what they found.
     </p>
     <div class="range">
       <label>
