@@ -17,13 +17,17 @@ You point your app at a QueryTap listener instead of the database. QueryTap forw
 
 - **Transparent proxy** for PostgreSQL. Add a listener, point your app at its local port, and QueryTap forwards every message unchanged. See [Listeners](https://querytap.app/docs/listeners/).
 - **Listeners configured in the app.** Add, start and stop listeners from the UI. No config files to edit.
-- **Query log** with timings, parameters, row counts and errors, live as your app runs, with search and filters. See [Query log](https://querytap.app/docs/query-log/).
-- **Detection rules** for slow queries, N+1 bursts, `SELECT *` without `LIMIT`, writes without `WHERE`, leading wildcard `LIKE`, `LIMIT` without `ORDER BY`, long open transactions, unbounded results and unknown traffic, grouped by query shape on the Issues screen. Tune rules per listener, mute queries and exclude tables. See [Detection rules](https://querytap.app/docs/detection-rules/).
+- **Query log** with timings, parameters, row counts and errors, live as your app runs, with search and filters. Copy a query with its parameters, export the log, and see request context from SQL comments. See [Query log](https://querytap.app/docs/query-log/).
+- **Query groups** show each query shape with its calls, total time, mean, p95, rows and errors. See [Query groups](https://querytap.app/docs/query-groups/).
+- **Explain a query.** Edit a captured query and run `EXPLAIN` on it, or let Auto-EXPLAIN check slow queries for full scans, bad estimates, plans that got worse and lock waits, with index suggestions. See [Explain a query](https://querytap.app/docs/explain/).
+- **Ask AI** about a query, a plan or an issue, with the provider you pick. See [Ask AI](https://querytap.app/docs/ask-ai/).
+- **Detection rules** for slow queries, N+1 bursts, `SELECT *` without `LIMIT`, writes without `WHERE`, leading wildcard `LIKE`, `LIMIT` without `ORDER BY`, long open transactions, unbounded results, unknown traffic, query shape, repetition, transaction, connection and error problems, grouped by query shape on the Issues screen. Tune rules per listener, mute queries and exclude tables. See [Detection rules](https://querytap.app/docs/detection-rules/).
 - **TLS to your database** with certificate checks, CA bundles and client certificates, for servers such as Amazon RDS, Supabase and Neon. See [Upstream TLS](https://querytap.app/docs/upstream-tls/).
-- **TLS from your apps** with a local certificate authority that you trust once. See [Client TLS](https://querytap.app/docs/tls/).
+- **TLS from your apps** with a local certificate authority that you trust once, or your own CA or certificate. See [Client TLS](https://querytap.app/docs/tls/).
 - **Capture and masking.** Choose what each listener keeps, and mask sensitive values such as passwords, emails and card numbers before anything is stored. See [Settings](https://querytap.app/docs/settings/#capture-and-masking).
 - **Local storage** with a retention period and size cap. Passwords and sign-in messages are never stored. See [Settings](https://querytap.app/docs/settings/).
 - **Update notice.** QueryTap tells you when a newer release exists. It never downloads or installs anything. See [Settings](https://querytap.app/docs/settings/#updates).
+- **CI mode.** Run QueryTap headless in CI with a `querytap.toml`, write the query log to a file, fail the build when a rule fires, and compare queries and time per test with a baseline. See [CI mode](https://querytap.app/docs/ci-mode/).
 - **System tray / menu bar app** that keeps listeners running when the window is closed.
 
 ## Platforms
