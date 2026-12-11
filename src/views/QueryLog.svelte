@@ -53,6 +53,8 @@
   let rule = $state<Rule | undefined>(initial.rule);
   // svelte-ignore state_referenced_locally
   let fingerprint = $state<string | undefined>(initial.fingerprint);
+  let tag = $state('');
+  let debouncedTag = $state('');
 
   const filter = $derived<QueryFilter>({
     text: debouncedText || undefined,
@@ -65,6 +67,7 @@
     issuesOnly,
     rule,
     fingerprint,
+    tag: debouncedTag || undefined,
   });
   const names = $derived(new Map(listeners.map((l) => [l.id, l.name])));
   const name = (id: number) => names.get(id) ?? `listener ${id}`;
@@ -74,6 +77,13 @@
     const value = text;
     clearTimeout(textTimer);
     textTimer = setTimeout(() => (debouncedText = value), 200);
+  });
+
+  let tagTimer: ReturnType<typeof setTimeout>;
+  $effect(() => {
+    const value = tag.trim();
+    clearTimeout(tagTimer);
+    tagTimer = setTimeout(() => (debouncedTag = value), 200);
   });
 
   $effect(() => {
@@ -153,6 +163,13 @@
       placeholder="Search SQL"
       aria-label="Search SQL"
       bind:value={text}
+    />
+    <input
+      class="search tag-filter"
+      type="search"
+      placeholder="Tag: key=value"
+      aria-label="Filter by tag"
+      bind:value={tag}
     />
     <select aria-label="Listener" bind:value={listener}>
       <option value={undefined}>All listeners</option>
@@ -264,6 +281,7 @@
       listenerName={name(selected.listener)}
       onconnection={(id) => (connection = id)}
       onexplain={() => (explaining = selected)}
+      ontag={(t) => (tag = debouncedTag = t)}
     />
   {/if}
 </div>
@@ -332,6 +350,10 @@
 
   .search {
     width: 220px;
+  }
+
+  .tag-filter {
+    width: 140px;
   }
 
   .split {

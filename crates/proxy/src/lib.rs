@@ -5,6 +5,7 @@ mod capture;
 mod event;
 mod listener;
 pub mod pg;
+mod tags;
 mod tls;
 
 pub use capture::{Capture, CaptureLevel, MAX_RESPONSE_ROWS, MaskConfig, MaskMode};
@@ -12,4 +13,5 @@ pub use event::{
     ConnectionInfo, DbError, Event, EventSink, Protocol, QueryEvent, Response, channel,
 };
 pub use listener::{Listener, ListenerConfig};
+pub use tags::{Tag, parse_tags};
 pub use tls::{ClientTls, ClientTlsMode, TlsConfig, TlsMode, Upstream};

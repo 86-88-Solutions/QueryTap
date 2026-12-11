@@ -19,6 +19,7 @@ const query: QueryRecord = {
   protocol: 'extended',
   fingerprint: 'f',
   issues: [],
+  tags: [],
 };
 
 const node = (kind: string, extra = {}) => ({

@@ -173,3 +173,41 @@ fn unknown_traffic_is_stored_once_per_connection() {
     assert_eq!(records[0].issues[0].rule, Rule::UnknownTraffic);
     assert_eq!(store.issue_groups().unwrap().len(), 1);
 }
+
+#[test]
+fn stores_request_tags_and_filters_by_them() {
+    let mut store = Store::open_in_memory().unwrap();
+    let tagged = "select * from orders where id = $1 /*action='show',route='%2Forders'*/";
+    store
+        .insert(&[
+            opened(1),
+            query(1, 1_000, tagged),
+            query(
+                1,
+                2_000,
+                "select * from orders where id = $1 /*action='index',route='%2Forders'*/",
+            ),
+            query(1, 3_000, "select 1"),
+        ])
+        .unwrap();
+    let by = |tag: &str| {
+        store
+            .queries(&QueryFilter {
+                tag: Some(tag.into()),
+                ..latest(10)
+            })
+            .unwrap()
+    };
+    assert_eq!(by("route").len(), 2);
+    assert_eq!(by("route=/orders").len(), 2);
+    let show = by("action=show");
+    assert_eq!(show.len(), 1);
+    assert_eq!(show[0].tags[0].key, "action");
+    assert_eq!(show[0].tags[1].value, "/orders");
+    assert!(by("action=missing").is_empty());
+    assert!(by("rou").is_empty());
+    assert!(store.queries(&latest(10)).unwrap()[0].tags.is_empty());
+    // The comment does not change the shape.
+    let all = store.queries(&latest(10)).unwrap();
+    assert_eq!(all[1].fingerprint, all[2].fingerprint);
+}
