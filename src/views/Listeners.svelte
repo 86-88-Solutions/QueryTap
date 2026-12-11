@@ -44,6 +44,10 @@
       upstreamHost: 'localhost',
       upstreamPort: 5432,
       autoStart: true,
+      tlsMode: 'verify',
+      tlsCaFile: '',
+      tlsClientCert: '',
+      tlsClientKey: '',
     };
   }
 

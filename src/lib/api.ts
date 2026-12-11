@@ -13,6 +13,10 @@ export type ListenerDef = {
   upstreamHost: string;
   upstreamPort: number;
   autoStart: boolean;
+  tlsMode: 'off' | 'no-verify' | 'verify';
+  tlsCaFile: string;
+  tlsClientCert: string;
+  tlsClientKey: string;
 };
 export type ListenerState = 'running' | 'stopped' | 'error';
 export type ListenerStatus = ListenerDef & {

@@ -83,6 +83,12 @@ const MIGRATIONS: &[&str] = &[
     create index issues_query on issues (query_id);
     create index issues_group on issues (rule, fingerprint);
 ",
+    r"
+    alter table listeners add column tls_mode text not null default 'off';
+    alter table listeners add column tls_ca_file text not null default '';
+    alter table listeners add column tls_client_cert text not null default '';
+    alter table listeners add column tls_client_key text not null default '';
+",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]

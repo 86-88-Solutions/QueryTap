@@ -94,7 +94,41 @@
           <input type="number" min="1" max="65535" bind:value={form.upstreamPort} required />
         </label>
       </div>
-      <p class="muted">QueryTap 0.1 connects to the server without TLS.</p>
+    </section>
+
+    <section class="panel">
+      <h2>Upstream TLS</h2>
+      <label class="field">
+        <span class="label">TLS mode</span>
+        <select bind:value={form.tlsMode}>
+          <option value="verify">TLS, verify (certificate and host name)</option>
+          <option value="no-verify">TLS, no verify (encrypted, certificate not checked)</option>
+          <option value="off">Off (plain connection)</option>
+        </select>
+      </label>
+      {#if form.tlsMode === 'no-verify'}
+        <p class="pill warn">
+          The server certificate is not checked, so anyone in the middle could read your traffic.
+        </p>
+      {/if}
+      {#if form.tlsMode !== 'off'}
+        {#if form.tlsMode === 'verify'}
+          <label class="field">
+            <span class="label">CA bundle (optional, PEM file)</span>
+            <input bind:value={form.tlsCaFile} placeholder="/path/to/rds-global-bundle.pem" />
+          </label>
+        {/if}
+        <div class="row">
+          <label class="field">
+            <span class="label">Client certificate (optional)</span>
+            <input bind:value={form.tlsClientCert} placeholder="/path/to/client.crt" />
+          </label>
+          <label class="field">
+            <span class="label">Client key</span>
+            <input bind:value={form.tlsClientKey} placeholder="/path/to/client.key" />
+          </label>
+        </div>
+      {/if}
     </section>
 
     <section class="panel">
