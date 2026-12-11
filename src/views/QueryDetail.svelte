@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { QueryRecord } from '../lib/api';
+  import { api, type QueryRecord } from '../lib/api';
   import { formatCount, formatDuration, formatTime } from '../lib/format';
   import { ruleTitle } from '../lib/rules';
   import { prettySql } from '../lib/sql';
@@ -11,12 +11,19 @@
   }: { query: QueryRecord; listenerName: string; onconnection: (id: number) => void } = $props();
 
   let copied = $state(false);
+  let copiedInlined = $state(false);
   const sql = $derived(prettySql(query.sql));
 
   async function copy() {
     await navigator.clipboard.writeText(query.sql);
     copied = true;
     setTimeout(() => (copied = false), 1500);
+  }
+
+  async function copyInlined() {
+    await navigator.clipboard.writeText(await api.inlineParams(query.sql, query.params));
+    copiedInlined = true;
+    setTimeout(() => (copiedInlined = false), 1500);
   }
 </script>
 
@@ -104,6 +111,11 @@
 
   <div class="actions">
     <button class="small" onclick={copy}>{copied ? 'Copied' : 'Copy SQL'}</button>
+    {#if query.params.length}
+      <button class="small" onclick={copyInlined}>
+        {copiedInlined ? 'Copied' : 'Copy with parameters'}
+      </button>
+    {/if}
     <button class="small" onclick={() => onconnection(query.connection)}>
       Only this connection
     </button>
@@ -195,6 +207,7 @@
 
   .actions {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
   }
 </style>

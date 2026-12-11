@@ -1,5 +1,6 @@
 //! Local storage for captured queries and settings, in one SQLite file.
 
+mod export;
 mod issues;
 mod listeners;
 mod masking;
@@ -7,6 +8,7 @@ mod retention;
 mod tuning;
 mod writer;
 
+pub use export::{Exporter, Format, export_queries, inline_params, iso_time};
 pub use issues::{IssueGroup, Rechecked};
 pub use listeners::ListenerDef;
 pub use querytap_detect::{Exclusion, Issue, Rule, Rules, RulesOverride, Tuning};
@@ -31,6 +33,8 @@ pub enum Error {
     Sqlite(#[from] rusqlite::Error),
     #[error(transparent)]
     Json(#[from] serde_json::Error),
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;

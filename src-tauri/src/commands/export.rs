@@ -1,0 +1,47 @@
+use std::fs::File;
+use std::io::BufWriter;
+use std::path::Path;
+
+use querytap_store::{Format, QueryFilter, export_queries};
+use tauri::{AppHandle, Manager, State};
+
+use super::{CmdResult, err};
+use crate::state::AppState;
+
+/// Writes the matching queries to a file in the Downloads folder (or the home folder when there is none) and returns its path. An empty
+/// `ids` exports the whole filtered view.
+#[tauri::command]
+pub async fn export_log(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    filter: QueryFilter,
+    ids: Vec<i64>,
+    format: Format,
+    file_name: String,
+) -> CmdResult<String> {
+    let name = Path::new(&file_name)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| !n.is_empty() && *n != "..")
+        .ok_or("Enter a file name without folders.")?;
+    let path = {
+        let paths = app.path();
+        paths
+            .download_dir()
+            .or_else(|_| paths.home_dir())
+            .map_err(err)?
+            .join(name)
+    };
+    let names = state.defs().into_iter().map(|d| (d.id, d.name)).collect();
+    let out = BufWriter::new(File::create(&path).map_err(err)?);
+    export_queries(out, format, names, &filter, &ids, |f| {
+        state.store().queries(f)
+    })
+    .map_err(err)?;
+    Ok(path.display().to_string())
+}
+
+#[tauri::command]
+pub fn inline_params(sql: String, params: Vec<Option<String>>) -> String {
+    querytap_store::inline_params(&sql, &params)
+}

@@ -12,6 +12,7 @@
   import { formatCount, formatDuration, formatTime } from '../lib/format';
   import { ruleLabel, ruleTitle } from '../lib/rules';
   import VirtualList from '../lib/VirtualList.svelte';
+  import ExportDialog from './ExportDialog.svelte';
   import QueryDetail from './QueryDetail.svelte';
 
   let { initial = {} }: { initial?: QueryFilter } = $props();
@@ -29,6 +30,8 @@
   let listeners = $state<ListenerStatus[]>([]);
   let selected = $state<QueryRecord>();
   let paused = $state(false);
+  let exporting = $state(false);
+  let menu = $state<{ q: QueryRecord; x: number; y: number }>();
   let atTop = $state(true);
   let exhausted = $state(false);
   let loading = false;
@@ -113,6 +116,10 @@
     selected = undefined;
   }
 
+  async function copyWithParams(q: QueryRecord) {
+    await navigator.clipboard.writeText(await api.inlineParams(q.sql, q.params));
+  }
+
   let unlisten: (() => void)[] = [];
   onMount(async () => {
     unlisten = [
@@ -182,6 +189,7 @@
     {/if}
     <button onclick={togglePause}>{paused ? 'Resume' : 'Pause'}</button>
     <button onclick={clear}>Clear</button>
+    <button onclick={() => (exporting = true)}>Export</button>
   </div>
 </header>
 
@@ -219,6 +227,11 @@
             class:on={selected?.id === q.id}
             aria-pressed={selected?.id === q.id}
             onclick={() => (selected = q)}
+            oncontextmenu={(e) => {
+              e.preventDefault();
+              selected = q;
+              menu = { q, x: e.clientX, y: e.clientY };
+            }}
           >
             <span class="mono muted">{formatTime(q.startedAtMs)}</span>
             <span class="clip">{name(q.listener)} <span class="muted">#{q.connection}</span></span>
@@ -248,7 +261,36 @@
   {/if}
 </div>
 
+<svelte:window
+  onclick={() => (menu = undefined)}
+  onkeydown={(e) => e.key === 'Escape' && (menu = undefined)}
+/>
+
+{#if menu}
+  {@const target = menu.q}
+  <div class="menu" role="menu" style:left="{menu.x}px" style:top="{menu.y}px">
+    <button role="menuitem" onclick={() => copyWithParams(target)}>
+      Copy query with parameters
+    </button>
+    <button role="menuitem" onclick={() => (exporting = true)}>Export this query</button>
+  </div>
+{/if}
+
+{#if exporting}
+  <ExportDialog {filter} selectedId={selected?.id} onclose={() => (exporting = false)} />
+{/if}
+
 <style>
+  .menu {
+    position: fixed;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    min-width: 220px;
+    border: 1px solid var(--rule);
+    background: var(--side);
+  }
+
   header {
     display: flex;
     flex-wrap: wrap;
