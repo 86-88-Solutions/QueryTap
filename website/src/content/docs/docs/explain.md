@@ -75,6 +75,16 @@ When a new plan for a query shape is worse than the one before it, QueryTap rais
 
 The issue says which of the two happened. Mute the query or exclude the table in [tuning](/docs/detection-rules/#tuning), as with any other rule.
 
+### Blocked by another session
+
+When a query keeps running past the [slow query](/docs/detection-rules/) limit, QueryTap uses the Auto-EXPLAIN login to ask the database whether another session blocks it. If one does, the query gets a **Blocked by another session** issue. The issue shows the lock mode, the table, how long the query waited, the waiting query and the blocking query. When the blocking session is one of your captured connections, the issue shows its latest captured query and a button that lists that connection's queries.
+
+- Queries from other sessions get the listener's [masking](/docs/settings/#capture-and-masking).
+- QueryTap only reads from the database. It never cancels or ends a session.
+- Nothing runs unless Auto-EXPLAIN is on for the listener.
+- To see the query text of other sessions, the login needs permission to read their activity, for example the `pg_read_all_stats` role. Without it, the issue shows the blocker without its text.
+- A listener checks each connection at most once a minute, and runs one lookup at a time.
+
 ## Limits
 
 PostgreSQL only for now. Statements that PostgreSQL cannot explain, such as `CREATE TABLE`, return the database's error message in the editor.
