@@ -13,7 +13,7 @@ A listener is one local port that QueryTap accepts connections on, tied to one P
 
 Choose **Add listener**, or **Edit** on an existing one. You set up listeners in the app. There are no config files to edit.
 
-![The Edit listener form with the capture level set to statements, parameters and responses](../../../assets/screenshots/listeners/edit-listener.png)
+![The Edit listener form with client TLS, upstream TLS and capture settings](../../../assets/screenshots/listeners/edit-listener.png)
 
 | Setting | What it does |
 | --- | --- |
@@ -22,6 +22,7 @@ Choose **Add listener**, or **Edit** on an existing one. You set up listeners in
 | Local port | The port your app connects to, such as `6543`. |
 | Client TLS | Whether apps may or must use TLS to reach this listener. See [Client TLS](/docs/tls/). Off by default. |
 | Upstream host and port | Your PostgreSQL server. |
+| Upstream TLS | Whether QueryTap encrypts the connection to your server and checks its certificate. See [Upstream TLS](/docs/upstream-tls/). New listeners verify the certificate. |
 | What to keep | How much of each query the listener captures. See [Capture levels](#capture-levels). |
 | Start when QueryTap opens | Starts the listener each time QueryTap launches. On by default. |
 
@@ -51,7 +52,7 @@ your app  ──▶  QueryTap listener (127.0.0.1:6543)  ──▶  PostgreSQL (
 
 QueryTap reads the wire protocol as it forwards each message unchanged. It never stores sign-in messages or passwords. If the capture store falls behind, QueryTap drops captures rather than slow down your traffic.
 
-Apps can connect to a listener over TLS when you turn on [client TLS](/docs/tls/). By default a listener declines TLS requests and apps carry on in plain text.
+QueryTap can connect to your server over TLS with [upstream TLS](/docs/upstream-tls/). Apps can connect to a listener over TLS when you turn on [client TLS](/docs/tls/). By default a listener declines TLS requests and apps carry on in plain text.
 
 ## Start, stop and the tray
 

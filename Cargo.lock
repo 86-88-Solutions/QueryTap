@@ -3114,7 +3114,7 @@ checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
 
 [[package]]
 name = "querytap"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "getrandom 0.3.4",
  "keyring",
@@ -3134,7 +3134,7 @@ dependencies = [
 
 [[package]]
 name = "querytap-ca"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "getrandom 0.3.4",
  "rcgen",
@@ -3146,7 +3146,7 @@ dependencies = [
 
 [[package]]
 name = "querytap-detect"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3155,7 +3155,7 @@ dependencies = [
 
 [[package]]
 name = "querytap-proxy"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bytes",
  "futures-util",
@@ -3175,7 +3175,7 @@ dependencies = [
 
 [[package]]
 name = "querytap-store"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "querytap-detect",
  "querytap-proxy",

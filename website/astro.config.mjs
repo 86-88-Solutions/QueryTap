@@ -42,6 +42,7 @@ export default defineConfig({
           label: 'Using QueryTap',
           items: [
             { label: 'Listeners', slug: 'docs/listeners' },
+            { label: 'Upstream TLS', slug: 'docs/upstream-tls' },
             { label: 'Client TLS', slug: 'docs/tls' },
             { label: 'Query log', slug: 'docs/query-log' },
             { label: 'Detection rules', slug: 'docs/detection-rules' },

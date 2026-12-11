@@ -62,11 +62,23 @@
 {/if}
 
 <style>
+  section {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-width: 720px;
+    padding: 16px;
+  }
+
+  p,
+  h2 {
+    margin: 0;
+  }
+
   .row {
     display: flex;
     align-items: center;
     gap: 12px;
-    margin-top: 12px;
   }
 
   .link {

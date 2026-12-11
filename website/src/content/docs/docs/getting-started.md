@@ -22,7 +22,7 @@ QueryTap starts in the system tray or menu bar and opens its main window.
 
 ### First launch on macOS and Windows
 
-The 0.1 builds are not code signed yet, so macOS and Windows warn you the first time you open QueryTap.
+These builds are not code signed yet, so macOS and Windows warn you the first time you open QueryTap.
 
 - **macOS:** Gatekeeper says Apple could not check QueryTap for malicious software. Open the app once, then go to **System Settings > Privacy & Security**, scroll to the message about QueryTap and choose **Open Anyway**. Confirm with your password.
 - **Windows:** SmartScreen shows "Windows protected your PC". Choose **More info**, then **Run anyway**.
