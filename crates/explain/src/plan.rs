@@ -16,11 +16,20 @@ pub struct Detail {
     pub value: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TableRef {
+    pub schema: Option<String>,
+    pub name: String,
+    pub alias: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlanNode {
     pub kind: String,
     pub relation: Option<String>,
+    /// The raw name, schema and alias behind `relation`, for building SQL against the table.
+    pub table: Option<TableRef>,
     pub details: Vec<Detail>,
     pub total_cost: Option<f64>,
     pub rows: Option<f64>,
@@ -74,6 +83,14 @@ fn node(v: &Value) -> Option<PlanNode> {
                 _ => r.to_owned(),
             }
         }),
+        table: v
+            .get("Relation Name")
+            .and_then(Value::as_str)
+            .map(|name| TableRef {
+                schema: v.get("Schema").and_then(Value::as_str).map(str::to_owned),
+                name: name.to_owned(),
+                alias: v.get("Alias").and_then(Value::as_str).map(str::to_owned),
+            }),
         details: DETAILS
             .iter()
             .filter_map(|label| {

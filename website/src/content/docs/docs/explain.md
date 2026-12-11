@@ -50,6 +50,18 @@ When a slow query is captured, QueryTap:
 
 Auto-EXPLAIN never changes your data. Statements that write get the estimated plan only, and never run. **Also run EXPLAIN ANALYZE on SELECT statements** is off by default. It adds real timings and row counts, runs the query a second time in a read-only transaction, and stops after 30 seconds. Muting a query or excluding a table in [tuning](/docs/detection-rules/#tuning) hides its findings like any other issue.
 
+### Index suggestions
+
+When the big sequential scan has a filter on plain columns of the scanned table, the **Full scan of a big table** issue ends with a suggested statement such as `CREATE INDEX ON orders (status, customer_id);`. Copy it from the issue and run it yourself once you have checked it.
+
+![A full scan issue with a suggested index](../../../assets/screenshots/explain/index-suggestion.png)
+
+- Columns compared for equality (`=`, `IN`, `IS NULL`) come first, then one range column (`<`, `>`, `<=`, `>=`, `BETWEEN`). A suggestion has three columns at most.
+- Filters that are only `OR` conditions, functions or expressions on a column (`lower(email) = ...`), and `LIKE` patterns are skipped, because a plain index would not serve them.
+- Columns that an index scan elsewhere in the same plan already reaches are left out.
+
+The suggestion is a hint from one plan. It does not know your other queries, how often the table is written to, or which indexes exist but were not used. QueryTap never creates an index.
+
 ## Limits
 
 PostgreSQL only for now. Statements that PostgreSQL cannot explain, such as `CREATE TABLE`, return the database's error message in the editor.
