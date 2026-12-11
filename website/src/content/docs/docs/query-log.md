@@ -30,6 +30,7 @@ Select a row to open its details:
 - The first 100 rows of the result, for listeners set to keep responses.
 - The error severity, code and message, if the query failed.
 - The issues it raised, with the reason.
+- The request context, when the SQL carries [tags in a comment](#request-context-from-sql-comments).
 
 ![The details of a query on a listener that keeps responses, with the email column masked](../../../assets/screenshots/query-log/response.png)
 
@@ -39,7 +40,34 @@ Values hidden by [masking](/docs/settings/#capture-and-masking) show as `***`. *
 
 - **Search SQL** matches text anywhere in the query, ignoring case.
 - Filter by listener, by status (OK or errors), and by minimum duration (10 ms, 100 ms or 1 s).
+- **Filter by tag** shows queries with a [request tag](#request-context-from-sql-comments). Type `key` for every query that has the tag, or `key=value` for an exact value.
 - **Issues only** shows queries that a rule flagged.
+
+## Request context from SQL comments
+
+_Added in 0.3.0._
+
+Many apps and database drivers append tags to each statement as a trailing block comment, so the database log shows which request ran it. QueryTap reads these tags and shows them under **Request context** in the details. Click a value to filter the log to queries with the same tag.
+
+![The details of a query with its request context: route, action, controller and traceparent](../../../assets/screenshots/query-log/request-context.png)
+
+The format is a list of `key='value'` pairs separated by commas, inside one `/* */` comment. Keys and values are URL-encoded, so a `/` becomes `%2F`, a space `%20` and a quote `%27`:
+
+```sql
+SELECT * FROM orders WHERE id = $1
+/*controller='orders',action='show',route='%2Forders%2F%3Aid',traceparent='00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01'*/
+```
+
+To add tags in your own code, build the list from the current request, encode each key and value, and append the comment to the statement before you send it. Any keys work. These are common:
+
+| Key | Holds |
+| --- | --- |
+| `route`, `controller`, `action` | Where in the app the request was handled. |
+| `framework`, `db_driver` | The framework and driver that built the query. |
+| `file`, `line` | The code location that ran the query. |
+| `traceparent` | The trace context of the request, to find it in your tracing system. |
+
+Tags do not change how queries are grouped: two queries that differ only in their tags have the same query shape, and [detection rules](/docs/detection-rules/) ignore the comment. [Masking](/docs/settings/#capture-and-masking) applies to tag values. With masking set to all values, they show as `***`, and a value that matches a masking pattern is hidden. Comments in any other format are left alone.
 
 ## Copy a query with its parameters
 

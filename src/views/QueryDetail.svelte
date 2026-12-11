@@ -1,20 +1,33 @@
 <script lang="ts">
-  import { api, type QueryRecord } from '../lib/api';
+  import { api, type Plan, type QueryRecord } from '../lib/api';
   import { formatCount, formatDuration, formatTime } from '../lib/format';
   import { ruleTitle } from '../lib/rules';
   import { prettySql } from '../lib/sql';
+  import PlanNodeRow from './PlanNodeRow.svelte';
 
   let {
     query,
     listenerName,
     onconnection,
     onexplain,
+    ontag,
   }: {
     query: QueryRecord;
     listenerName: string;
     onconnection: (id: number) => void;
     onexplain: () => void;
+    ontag: (tag: string) => void;
   } = $props();
+
+  let plan = $state<Plan | null>(null);
+
+  $effect(() => {
+    const id = query.id;
+    plan = null;
+    api.queryPlan(id).then((p) => {
+      if (id === query.id) plan = p;
+    });
+  });
 
   let copied = $state(false);
   let copiedInlined = $state(false);
@@ -58,12 +71,44 @@
     </div>
   </dl>
 
+  {#if query.tags.length}
+    <h2>Request context</h2>
+    <table class="tags">
+      <tbody>
+        {#each query.tags as tag, i (i)}
+          <tr>
+            <th scope="row">{tag.key}</th>
+            <td class="mono">
+              <button
+                class="tag"
+                title="Show queries with this tag"
+                onclick={() => ontag(`${tag.key}=${tag.value}`)}
+              >
+                {tag.value}
+              </button>
+            </td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  {/if}
+
   {#each query.issues as issue (issue.rule)}
     <div class="issue">
       <span class="pill warn">{ruleTitle[issue.rule]}</span>
       <p>{issue.detail}</p>
     </div>
   {/each}
+
+  {#if plan}
+    <h2>Plan</h2>
+    <p class="muted">
+      {plan.analyzed ? 'EXPLAIN ANALYZE' : 'EXPLAIN'}, run automatically because the query was slow
+    </p>
+    <ul class="tree">
+      <PlanNodeRow node={plan.root} total={plan.executionMs} />
+    </ul>
+  {/if}
 
   {#if query.error}
     <div class="error" role="alert">
@@ -130,6 +175,11 @@
 </aside>
 
 <style>
+  .tree {
+    margin: 0;
+    padding: 0;
+  }
+
   .scroll {
     overflow-x: auto;
   }
@@ -137,6 +187,10 @@
   .rows th {
     text-align: left;
     white-space: nowrap;
+  }
+
+  aside > :global(*) {
+    flex-shrink: 0;
   }
 
   aside {
@@ -157,6 +211,7 @@
   }
 
   pre {
+    flex-shrink: 0;
     margin: 0;
     padding: 12px;
     overflow-x: auto;
@@ -203,6 +258,20 @@
     background: var(--amber-bg);
   }
 
+  .tags th {
+    width: auto;
+    padding-right: 12px;
+    white-space: nowrap;
+  }
+  .tag {
+    all: unset;
+    cursor: pointer;
+    text-decoration: underline dotted;
+    overflow-wrap: anywhere;
+  }
+  .tag:focus-visible {
+    outline: 2px solid currentColor;
+  }
   table th {
     width: 48px;
     text-transform: none;

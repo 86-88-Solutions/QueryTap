@@ -19,6 +19,7 @@ const query: QueryRecord = {
   protocol: 'extended',
   fingerprint: 'f',
   issues: [],
+  tags: [],
 };
 
 const node = (kind: string, extra = {}) => ({
@@ -85,7 +86,7 @@ test('opens with the inlined query and the captured login, and shows the plan', 
   await fireEvent.input(screen.getByLabelText('Password'), { target: { value: 'secret' } });
   await fireEvent.click(screen.getByRole('button', { name: 'Explain analyze' }));
   expect(await screen.findByText('Nested Loop')).toBeTruthy();
-  expect(screen.getByText('Seq scan on 50,000 rows')).toBeTruthy();
+  expect(screen.getByText('Full scan of a big table')).toBeTruthy();
   expect(screen.getByText('(total > 10)')).toBeTruthy();
   expect(calls[0]).toMatchObject({
     listener: 1,

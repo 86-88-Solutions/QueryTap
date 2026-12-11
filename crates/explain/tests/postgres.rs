@@ -1,5 +1,5 @@
 //! Needs `QUERYTAP_TEST_PG`, for example `postgres://postgres:postgres@localhost:5432/postgres`.
-use querytap_explain::{Engine, Target, explain};
+use querytap_explain::{Engine, Kind, Target, explain, findings};
 use tokio_postgres::{Config, NoTls, config::Host};
 
 fn config() -> Config {
@@ -126,4 +126,31 @@ async fn a_wrong_password_is_reported() {
             .await
             .is_err()
     );
+}
+
+#[tokio::test]
+#[ignore = "needs a database"]
+async fn findings_flag_a_scan_of_a_big_table_and_a_bad_estimate() {
+    let db = client().await;
+    db.batch_execute(
+        "drop table if exists explain_big;
+         create table explain_big (a int, b int);
+         insert into explain_big select i, 0 from generate_series(1, 50000) i;
+         analyze explain_big;
+         update explain_big set b = 1 where a <= 20000;",
+    )
+    .await
+    .unwrap();
+    let sql = "select * from explain_big where b = 1";
+    let plain = explain(Engine::Postgres, &target(), sql, false, false)
+        .await
+        .unwrap();
+    let kinds: Vec<_> = findings(&plain).iter().map(|f| f.kind).collect();
+    assert_eq!(kinds, [Kind::FullScan]);
+    let analyzed = explain(Engine::Postgres, &target(), sql, true, false)
+        .await
+        .unwrap();
+    let kinds: Vec<_> = findings(&analyzed).iter().map(|f| f.kind).collect();
+    assert!(kinds.contains(&Kind::FullScan) && kinds.contains(&Kind::BadEstimate));
+    db.batch_execute("drop table explain_big").await.unwrap();
 }

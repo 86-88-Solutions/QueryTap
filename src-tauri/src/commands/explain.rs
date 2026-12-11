@@ -1,5 +1,6 @@
 use querytap_explain::{Engine, Plan, Target};
 use querytap_proxy::Upstream;
+use querytap_store::ListenerDef;
 use serde::Serialize;
 use tauri::State;
 
@@ -11,6 +12,24 @@ use crate::state::AppState;
 pub struct Login {
     user: String,
     database: String,
+}
+
+/// Where to run `EXPLAIN` for a listener: its upstream, with the listener's TLS settings.
+pub fn target(
+    def: ListenerDef,
+    user: String,
+    database: String,
+    password: String,
+) -> CmdResult<Target> {
+    let tls = Upstream::new(&def.upstream_host, &tls_config(&def)?).map_err(err)?;
+    Ok(Target {
+        host: def.upstream_host,
+        port: def.upstream_port,
+        user,
+        database,
+        password,
+        tls,
+    })
 }
 
 /// The user and database to prefill in the editor for a captured connection.
@@ -45,15 +64,7 @@ pub async fn explain_query(
         .into_iter()
         .find(|d| d.id == listener)
         .ok_or("This listener no longer exists.")?;
-    let tls = Upstream::new(&def.upstream_host, &tls_config(&def)?).map_err(err)?;
-    let target = Target {
-        host: def.upstream_host,
-        port: def.upstream_port,
-        user,
-        database,
-        password,
-        tls,
-    };
+    let target = target(def, user, database, password)?;
     querytap_explain::explain(Engine::Postgres, &target, &sql, analyze, confirm_writes)
         .await
         .map_err(err)

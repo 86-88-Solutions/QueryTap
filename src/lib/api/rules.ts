@@ -19,6 +19,8 @@ export type Rule =
   | 'repeated_query'
   | 'repeated_prepare'
   | 'repeated_count'
+  | 'full_scan'
+  | 'bad_estimate'
   | 'idle_in_transaction'
   | 'chatty_transaction'
   | 'connection_churn'

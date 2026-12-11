@@ -47,6 +47,8 @@ pub enum Rule {
     RepeatedQuery,
     RepeatedPrepare,
     RepeatedCount,
+    FullScan,
+    BadEstimate,
     IdleInTransaction,
     ChattyTransaction,
     ConnectionChurn,
@@ -56,7 +58,7 @@ pub enum Rule {
 }
 
 impl Rule {
-    pub const ALL: [Rule; 24] = [
+    pub const ALL: [Rule; 26] = [
         Rule::SlowQuery,
         Rule::NPlusOne,
         Rule::SelectStar,
@@ -75,6 +77,8 @@ impl Rule {
         Rule::RepeatedQuery,
         Rule::RepeatedPrepare,
         Rule::RepeatedCount,
+        Rule::FullScan,
+        Rule::BadEstimate,
         Rule::IdleInTransaction,
         Rule::ChattyTransaction,
         Rule::ConnectionChurn,
@@ -103,6 +107,8 @@ impl Rule {
             Rule::RepeatedQuery => "repeated_query",
             Rule::RepeatedPrepare => "repeated_prepare",
             Rule::RepeatedCount => "repeated_count",
+            Rule::FullScan => "full_scan",
+            Rule::BadEstimate => "bad_estimate",
             Rule::IdleInTransaction => "idle_in_transaction",
             Rule::ChattyTransaction => "chatty_transaction",
             Rule::ConnectionChurn => "connection_churn",

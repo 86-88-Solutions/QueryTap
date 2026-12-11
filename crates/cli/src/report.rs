@@ -95,6 +95,8 @@ pub fn hint(rule: Rule) -> &'static str {
             "Reuse the prepared statement or enable the driver's statement cache."
         }
         Rule::RepeatedCount => "Count once and reuse it, or keep a counter or estimate.",
+        Rule::FullScan => "Add an index on the columns the query filters or joins on.",
+        Rule::BadEstimate => "Run ANALYZE on the table so the planner has current statistics.",
         Rule::IdleInTransaction => "Commit or roll back right after the last statement.",
         Rule::ChattyTransaction => "Batch the statements or use one set-based statement.",
         Rule::ConnectionChurn => "Reuse connections with a connection pool.",
@@ -203,6 +205,7 @@ impl Collector {
                         protocol: q.protocol,
                         fingerprint: analysis.fingerprint.clone(),
                         issues: analysis.issues.clone(),
+                        tags: Vec::new(),
                     };
                     if let Err(e) = log.exporter.push(&record) {
                         log.error = Some(e.to_string());

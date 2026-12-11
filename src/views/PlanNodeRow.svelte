@@ -10,7 +10,9 @@
   }: { node: PlanNode; total: number | null; depth?: number } = $props();
 
   const share = $derived(total && node.actualMs !== null ? Math.min(1, node.actualMs / total) : 0);
-  const seqScan = $derived(node.kind === 'Seq Scan' && (node.rows ?? 0) >= 10000);
+  const seqScan = $derived(
+    node.kind === 'Seq Scan' && ((node.rows ?? 0) >= 10000 || (node.totalCost ?? 0) >= 500),
+  );
   const misestimate = $derived.by(() => {
     if (node.actualRows === null || node.rows === null) return false;
     return node.actualRows >= 10 * Math.max(node.rows, 1);
@@ -21,7 +23,7 @@
   <div class="row">
     <span class="kind">{node.kind}</span>
     {#if node.relation}<span class="mono">{node.relation}</span>{/if}
-    {#if seqScan}<span class="pill warn">Seq scan on {formatCount(node.rows ?? 0)} rows</span>{/if}
+    {#if seqScan}<span class="pill warn">Full scan of a big table</span>{/if}
     {#if misestimate}<span class="pill warn">Rows underestimated</span>{/if}
     <span class="spacer"></span>
     <span class="muted mono">

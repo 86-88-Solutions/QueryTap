@@ -24,6 +24,20 @@ impl Visitor for Writes {
     }
 }
 
+/// Whether `EXPLAIN` takes the statement: a query or a write, not `BEGIN`, `SET` or `VACUUM`.
+pub fn explainable(sql: &str) -> bool {
+    let word: String = sql
+        .trim_start()
+        .chars()
+        .take_while(char::is_ascii_alphabetic)
+        .collect();
+    [
+        "select", "with", "values", "table", "insert", "update", "delete", "merge",
+    ]
+    .iter()
+    .any(|k| word.eq_ignore_ascii_case(k))
+}
+
 /// Whether running the statement could change data. Anything that does not parse counts as a
 /// write, so the caller asks for confirmation.
 pub fn writes(sql: &str) -> bool {
@@ -37,7 +51,16 @@ pub fn writes(sql: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::writes;
+    use super::{explainable, writes};
+
+    #[test]
+    fn explainable_statements() {
+        assert!(explainable("  SELECT 1"));
+        assert!(explainable("update t set a = 1"));
+        assert!(!explainable("begin"));
+        assert!(!explainable("vacuum t"));
+        assert!(!explainable(""));
+    }
 
     #[test]
     fn reads_do_not_write() {

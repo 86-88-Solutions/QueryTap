@@ -1,5 +1,6 @@
 //! Local storage for captured queries and settings, in one SQLite file.
 
+mod autoexplain;
 mod export;
 mod issues;
 mod listeners;
@@ -11,6 +12,7 @@ mod stats;
 mod tuning;
 mod writer;
 
+pub use autoexplain::AutoExplain;
 pub use export::{Exporter, Format, export_queries, inline_params, iso_time};
 pub use issues::{IssueGroup, Rechecked};
 pub use listeners::ListenerDef;
@@ -25,7 +27,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use querytap_detect::{Analysis, Detector, Runtime};
-use querytap_proxy::{DbError, Event, Protocol, QueryEvent, Response};
+use querytap_proxy::{DbError, Event, Protocol, QueryEvent, Response, Tag, parse_tags};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, Transaction, params, params_from_iter};
 use serde::de::DeserializeOwned;
@@ -114,6 +116,15 @@ const MIGRATIONS: &[&str] = &[
     alter table listeners add column client_tls_cert text not null default '';
     alter table listeners add column client_tls_key text not null default '';
 ",
+    r"
+    alter table queries add column tags text not null default '[]';
+",
+    r"
+    create table plans (
+        query_id integer primary key references queries (id) on delete cascade,
+        plan text not null
+    );
+",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -135,6 +146,8 @@ pub struct QueryFilter {
     pub issues_only: bool,
     pub rule: Option<Rule>,
     pub fingerprint: Option<String>,
+    /// Only queries with this request tag: `key` or `key=value`.
+    pub tag: Option<String>,
     /// Only queries with a smaller id, for paging back.
     pub before: Option<i64>,
     /// Only queries with a larger id, for a cleared log.
@@ -161,6 +174,7 @@ pub struct QueryRecord {
     pub protocol: Protocol,
     pub fingerprint: String,
     pub issues: Vec<Issue>,
+    pub tags: Vec<Tag>,
 }
 
 pub struct Store {
@@ -347,7 +361,7 @@ impl Store {
                (select json_group_array(json_object('rule', rule, 'detail', detail))
                 from issues where query_id = queries.id
                  and fingerprint not in (select value from json_each(?))),
-               response
+               response, tags
              from queries where id < ? and id > ?",
         );
         let muted = serde_json::to_string(&self.tuning()?.muted)?;
@@ -393,6 +407,19 @@ impl Store {
             sql.push_str(" and fingerprint = ?");
             args.push(fingerprint.clone().into());
         }
+        if let Some(tag) = filter.tag.as_deref().filter(|t| !t.is_empty()) {
+            let (key, value) = tag.split_once('=').unzip();
+            sql.push_str(
+                " and exists (select 1 from json_each(queries.tags)
+                  where json_extract(value, '$.key') = ?",
+            );
+            args.push(key.unwrap_or(tag).to_owned().into());
+            if let Some(value) = value {
+                sql.push_str(" and json_extract(value, '$.value') = ?");
+                args.push(value.to_owned().into());
+            }
+            sql.push(')');
+        }
         if let Some(min) = filter.min_duration_us {
             sql.push_str(" and duration_us >= ?");
             args.push((min as i64).into());
@@ -429,15 +456,18 @@ impl Store {
                     },
                     fingerprint: r.get(11)?,
                     issues: Vec::new(),
+                    tags: Vec::new(),
                 },
                 r.get::<_, String>(6)?,
                 r.get::<_, Option<String>>(9)?,
                 r.get::<_, String>(12)?,
                 r.get::<_, Option<String>>(13)?,
+                r.get::<_, String>(14)?,
             ))
         })?;
         rows.map(|row| {
-            let (mut record, params, error, issues, response) = row?;
+            let (mut record, params, error, issues, response, tags) = row?;
+            record.tags = serde_json::from_str(&tags)?;
             record.response = response.as_deref().map(serde_json::from_str).transpose()?;
             record.params = serde_json::from_str(&params)?;
             record.error = error.as_deref().map(serde_json::from_str).transpose()?;
@@ -490,7 +520,13 @@ fn protocol_name(protocol: Protocol) -> &'static str {
     }
 }
 
-fn record(id: i64, connection: u64, q: &QueryEvent, analysis: Analysis) -> QueryRecord {
+fn record(
+    id: i64,
+    connection: u64,
+    q: &QueryEvent,
+    analysis: Analysis,
+    tags: Vec<Tag>,
+) -> QueryRecord {
     QueryRecord {
         id,
         listener: q.listener,
@@ -506,12 +542,13 @@ fn record(id: i64, connection: u64, q: &QueryEvent, analysis: Analysis) -> Query
         protocol: q.protocol,
         fingerprint: analysis.fingerprint,
         issues: analysis.issues,
+        tags,
     }
 }
 
 const INSERT_QUERY: &str = "insert into queries
-    (listener, connection, started_at, duration_us, sql, params, rows, command, error, protocol, fingerprint, response)
-    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+    (listener, connection, started_at, duration_us, sql, params, rows, command, error, protocol, fingerprint, response, tags)
+    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 const INSERT_ISSUE: &str = "insert into issues (query_id, rule, detail, fingerprint, started_at)
     values (?, ?, ?, ?, ?)";
 const UNKNOWN_SQL: &str = "/* unknown traffic */";
@@ -575,6 +612,7 @@ fn unknown_traffic(
 /// Stores a query with its issues and returns it.
 fn save(tx: &Transaction, base: u64, q: &QueryEvent, analysis: Analysis) -> Result<QueryRecord> {
     let connection = base + q.connection;
+    let tags = parse_tags(&q.sql);
     tx.prepare_cached(INSERT_QUERY)?.execute(params![
         q.listener,
         connection,
@@ -588,6 +626,7 @@ fn save(tx: &Transaction, base: u64, q: &QueryEvent, analysis: Analysis) -> Resu
         protocol_name(q.protocol),
         analysis.fingerprint,
         q.response.as_ref().map(serde_json::to_string).transpose()?,
+        serde_json::to_string(&tags)?,
     ])?;
     let id = tx.last_insert_rowid();
     for i in &analysis.issues {
@@ -602,7 +641,7 @@ fn save(tx: &Transaction, base: u64, q: &QueryEvent, analysis: Analysis) -> Resu
     if let Some(burst) = &analysis.burst {
         nplusone::save_burst(tx, connection, &analysis.fingerprint, id, burst)?;
     }
-    Ok(record(id, connection, q, analysis))
+    Ok(record(id, connection, q, analysis, tags))
 }
 
 #[cfg(test)]

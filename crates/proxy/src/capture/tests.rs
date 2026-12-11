@@ -149,3 +149,15 @@ fn rejects_invalid_patterns() {
     assert!(config.validate().is_err());
     assert!(Capture::new(CaptureLevel::Parameters, &config).is_err());
 }
+
+#[test]
+fn masks_tag_values_in_comments() {
+    let sql = "select 1 /*route='%2Forders',user='jo%40example.com'*/";
+    let all = capture(CaptureLevel::Parameters, MaskMode::All);
+    assert_eq!(
+        all.query(sql.into(), Vec::new()).0.as_ref(),
+        "select '***' /*route='***',user='***'*/"
+    );
+    let off = capture(CaptureLevel::Parameters, MaskMode::Off);
+    assert_eq!(off.query(sql.into(), Vec::new()).0.as_ref(), sql);
+}
