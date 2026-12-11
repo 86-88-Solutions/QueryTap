@@ -2,6 +2,7 @@ mod commands;
 mod listeners;
 mod state;
 mod tray;
+mod updates;
 
 use tauri::{AppHandle, Manager, Runtime, WindowEvent};
 
@@ -35,6 +36,10 @@ pub fn run() {
             commands::issue_groups,
             commands::masking,
             commands::set_masking,
+            updates::update_settings,
+            updates::set_update_settings,
+            updates::check_for_updates,
+            updates::open_release,
         ])
         .setup(|app| {
             app.manage(state::AppState::new(app.handle())?);

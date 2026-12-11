@@ -2,11 +2,13 @@
   import Capture from './settings/Capture.svelte';
   import Rules from './settings/Rules.svelte';
   import Storage from './settings/Storage.svelte';
+  import Updates from './settings/Updates.svelte';
 
   const sections = [
     { id: 'storage', label: 'Storage and retention' },
     { id: 'capture', label: 'Capture and masking' },
     { id: 'rules', label: 'Detection rules' },
+    { id: 'updates', label: 'Updates' },
   ];
   let current = $state('storage');
 </script>
@@ -34,6 +36,8 @@
       <Capture />
     {:else if current === 'rules'}
       <Rules />
+    {:else if current === 'updates'}
+      <Updates />
     {/if}
   </div>
 </div>
