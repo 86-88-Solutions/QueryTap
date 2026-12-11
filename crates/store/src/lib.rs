@@ -3,6 +3,7 @@
 mod issues;
 mod listeners;
 mod masking;
+mod nplusone;
 mod retention;
 mod tuning;
 mod writer;
@@ -96,6 +97,10 @@ const MIGRATIONS: &[&str] = &[
 ",
     r"
     alter table listeners add column client_tls text not null default 'off';
+",
+    r"
+    alter table issues add column first_query integer;
+    alter table issues add column last_query integer;
 ",
 ];
 
@@ -315,6 +320,15 @@ impl Store {
                                 q.started_at_ms
                             ])?;
                         }
+                        if let Some(burst) = &analysis.burst {
+                            nplusone::save_burst(
+                                &tx,
+                                connection,
+                                &analysis.fingerprint,
+                                id,
+                                burst,
+                            )?;
+                        }
                         records.push(record(id, connection, &q, analysis));
                     }
                 }
@@ -523,6 +537,7 @@ fn unknown_traffic(
     let analysis = Analysis {
         fingerprint: "unknown traffic".into(),
         issues: vec![issue],
+        burst: None,
     };
     Some((Cow::Owned(event), analysis))
 }

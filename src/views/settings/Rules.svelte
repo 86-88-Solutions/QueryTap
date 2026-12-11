@@ -39,7 +39,8 @@
     </label>
     <p class="muted">
       Flags the same SELECT, with only its values changed, run many times in a row on one
-      connection. Usually a loop that should be one query.
+      connection. Usually a loop that should be one query. Each burst is one issue with its count
+      and total time.
     </p>
     <div class="row">
       <label class="field">

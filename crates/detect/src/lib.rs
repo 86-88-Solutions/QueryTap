@@ -1,14 +1,18 @@
 //! Query fingerprints and the detection rules that run on every captured query.
 
 mod fingerprint;
+mod nplusone;
 mod shape;
 mod tuning;
 
 pub use fingerprint::{fingerprint, select_star_without_limit, select_without_limit};
+pub use nplusone::Burst;
 pub use shape::{Shapes, shapes};
 pub use tuning::{Exclusion, RulesOverride, Tuning, tables};
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
+
+use nplusone::Bursts;
 
 use serde::{Deserialize, Serialize};
 
@@ -92,7 +96,7 @@ impl Default for Rules {
             slow_query_ms: 200,
             n_plus_one: true,
             n_plus_one_count: 10,
-            n_plus_one_window_ms: 1000,
+            n_plus_one_window_ms: 500,
             select_star: true,
             long_transaction: true,
             long_transaction_ms: 10_000,
@@ -122,13 +126,14 @@ pub struct Runtime {
 }
 
 /// What the detector found for one query.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Analysis {
     pub fingerprint: String,
     pub issues: Vec<Issue>,
+    /// The N+1 burst the query is part of, whether or not it opened it.
+    pub burst: Option<Burst>,
 }
 
-const MAX_TRACKED: usize = 50_000;
 const MAX_CACHED: usize = 10_000;
 
 /// Runs the rules over queries in the order they finished. Keeps a short history per
@@ -139,7 +144,7 @@ pub struct Detector {
     tuning: Tuning,
     /// Rules with the per-listener settings applied.
     listener_rules: HashMap<u64, Rules>,
-    recent: HashMap<(u64, String), VecDeque<u64>>,
+    bursts: Bursts,
     select_star: HashMap<String, bool>,
     unbounded: HashMap<String, bool>,
     flagged_txn: HashMap<u64, u64>,
@@ -183,7 +188,7 @@ impl Detector {
         if self.tuning.is_muted(&fingerprint) {
             return Analysis {
                 fingerprint,
-                issues,
+                ..Analysis::default()
             };
         }
         let rules = self
@@ -203,27 +208,20 @@ impl Detector {
             });
         }
 
+        let mut burst = None;
         if rules.n_plus_one && is_read(&fingerprint) {
-            if self.recent.len() >= MAX_TRACKED {
-                self.recent.clear();
-            }
-            let times = self
-                .recent
-                .entry((connection, fingerprint.clone()))
-                .or_default();
-            times.push_back(started_at_ms);
-            let since = started_at_ms.saturating_sub(rules.n_plus_one_window_ms);
-            while times.front().is_some_and(|&t| t < since) {
-                times.pop_front();
-            }
-            if times.len() >= rules.n_plus_one_count.max(2) {
+            burst = self.bursts.record(
+                connection,
+                &fingerprint,
+                started_at_ms,
+                duration_us,
+                rules.n_plus_one_count,
+                rules.n_plus_one_window_ms,
+            );
+            if let Some(b) = burst.filter(|b| b.opened) {
                 issues.push(Issue {
                     rule: Rule::NPlusOne,
-                    detail: format!(
-                        "Ran {} times on this connection within {} ms.",
-                        times.len(),
-                        rules.n_plus_one_window_ms
-                    ),
+                    detail: b.detail(),
                 });
             }
         }
@@ -282,14 +280,20 @@ impl Detector {
             }
         }
 
-        if issues.iter().any(|i| self.tuning.excludes(i.rule)) {
+        if issues.iter().any(|i| self.tuning.excludes(i.rule))
+            || (burst.is_some() && self.tuning.excludes(Rule::NPlusOne))
+        {
             let touched = tables(sql);
             issues.retain(|i| !self.tuning.is_excluded(i.rule, &touched));
+            if self.tuning.is_excluded(Rule::NPlusOne, &touched) {
+                burst = None;
+            }
         }
 
         Analysis {
             fingerprint,
             issues,
+            burst,
         }
     }
 
@@ -404,7 +408,7 @@ impl Detector {
 
     /// Drops the history of a closed connection.
     pub fn forget(&mut self, connection: u64) {
-        self.recent.retain(|(c, _), _| *c != connection);
+        self.bursts.forget(connection);
         self.flagged_txn.remove(&connection);
         self.unknown.remove(&connection);
     }

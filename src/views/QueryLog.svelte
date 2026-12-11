@@ -39,7 +39,10 @@
   let connection = $state<number>();
   let status = $state<'ok' | 'error'>();
   let minDurationUs = $state<number>();
-  let after = $state<number>();
+  // svelte-ignore state_referenced_locally
+  let after = $state<number | undefined>(initial.after);
+  // svelte-ignore state_referenced_locally
+  const before = initial.before;
   let issuesOnly = $state(false);
   // svelte-ignore state_referenced_locally
   let rule = $state<Rule | undefined>(initial.rule);
@@ -53,6 +56,7 @@
     status,
     minDurationUs,
     after,
+    before,
     issuesOnly,
     rule,
     fingerprint,

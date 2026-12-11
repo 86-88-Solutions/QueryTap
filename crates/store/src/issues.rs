@@ -2,7 +2,7 @@ use querytap_detect::{Analysis, Detector, Rule, Rules, Runtime};
 use rusqlite::params;
 use serde::Serialize;
 
-use crate::{Result, Store};
+use crate::{Result, Store, nplusone};
 
 const KEY: &str = "rules";
 
@@ -35,6 +35,9 @@ pub struct IssueGroup {
     pub last_seen_ms: u64,
     pub latest_query: i64,
     pub detail: String,
+    /// First and last query of the latest burst, for N+1 issues.
+    pub first_query: Option<i64>,
+    pub last_query: Option<i64>,
 }
 
 impl Store {
@@ -88,11 +91,15 @@ impl Store {
                 let Analysis {
                     fingerprint,
                     issues,
+                    burst,
                 } = detector.check_with(r.get(2)?, started, r.get(4)?, &sql, &runtime);
                 done.queries += 1;
                 for i in issues.iter().filter(|i| RECHECKED.contains(&i.rule)) {
                     insert.execute(params![id, i.rule.as_str(), i.detail, fingerprint, started])?;
                     done.issues += 1;
+                }
+                if let Some(burst) = &burst {
+                    nplusone::save_burst(&tx, r.get(2)?, &fingerprint, id, burst)?;
                 }
             }
         }
@@ -102,7 +109,7 @@ impl Store {
     /// Issues grouped by rule and query shape, most recently seen first.
     pub fn issue_groups(&self) -> Result<Vec<IssueGroup>> {
         let mut stmt = self.conn.prepare_cached(
-            "select rule, fingerprint, count(*), max(started_at), query_id, detail
+            "select rule, fingerprint, count(*), max(started_at), query_id, detail, first_query, last_query
              from issues where fingerprint not in (select value from json_each(?))
              group by rule, fingerprint order by 4 desc limit 500",
         )?;
@@ -117,6 +124,8 @@ impl Store {
                     last_seen_ms: r.get(3)?,
                     latest_query: r.get(4)?,
                     detail: r.get(5)?,
+                    first_query: r.get(6)?,
+                    last_query: r.get(7)?,
                 },
             ))
         })?;

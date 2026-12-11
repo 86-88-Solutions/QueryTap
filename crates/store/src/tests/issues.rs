@@ -13,14 +13,14 @@ fn stores_issues_and_groups_them() {
     }
     events.push(query(1, 2_000, "select id from users order by id limit 1"));
     let records = store.insert(&events).unwrap();
-    let rules: Vec<Rule> = records[11].issues.iter().map(|i| i.rule).collect();
+    let rules: Vec<Rule> = records[9].issues.iter().map(|i| i.rule).collect();
     assert_eq!(rules, [Rule::NPlusOne, Rule::SelectStar]);
     assert!(records[12].issues.is_empty());
 
     let groups = store.issue_groups().unwrap();
     let count = |rule| groups.iter().find(|g| g.rule == rule).map(|g| g.count);
     assert_eq!(count(Rule::SelectStar), Some(12));
-    assert_eq!(count(Rule::NPlusOne), Some(3));
+    assert_eq!(count(Rule::NPlusOne), Some(1));
     assert_eq!(groups[0].fingerprint, "select * from users where id = ?");
     assert_eq!(groups[0].latest_query, records[11].id);
 
@@ -37,7 +37,7 @@ fn stores_issues_and_groups_them() {
             rule: Some(Rule::NPlusOne),
             ..latest(0)
         }),
-        3
+        1
     );
     let fingerprint = Some("select id from users order by id limit ?".to_string());
     assert_eq!(
