@@ -47,6 +47,7 @@ export default defineConfig({
             { label: 'Query log', slug: 'docs/query-log' },
             { label: 'Detection rules', slug: 'docs/detection-rules' },
             { label: 'Settings', slug: 'docs/settings' },
+            { label: 'CI mode', slug: 'docs/ci-mode' },
           ],
         },
         {
