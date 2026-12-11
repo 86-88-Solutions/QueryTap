@@ -145,9 +145,9 @@ fn idle_in_transaction_uses_its_own_limit() {
     assert!(flagged(&d.check_with(1, 0, 100, "select 1", &idle(4_999))).is_empty());
     assert_eq!(
         flagged(&d.check_with(1, 0, 100, "select 1", &idle(5_000))),
-        [Rule::LongTransaction]
+        [Rule::IdleInTransaction]
     );
-    d.rules.long_transaction = false;
+    d.rules.idle_in_transaction = false;
     assert!(flagged(&d.check_with(1, 0, 100, "select 1", &idle(60_000))).is_empty());
 }
 

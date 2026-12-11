@@ -3,7 +3,7 @@ title: Detection rules
 description: The checks QueryTap runs on captured queries and how to tune them.
 ---
 
-_Added in 0.1.0. N+1 bursts, query shape rules and repetition rules added in 0.3.0._
+_Added in 0.1.0. N+1 bursts, query shape, repetition, transaction, connection and error rules added in 0.3.0._
 
 QueryTap checks every query against a set of rules as it stores it. Matches show as amber flags in the [query log](/docs/query-log/) and are grouped in **Issues**.
 
@@ -14,7 +14,7 @@ QueryTap checks every query against a set of rules as it stores it. Matches show
 | Slow query | Queries that take longer than a limit. | 200 ms |
 | N+1 pattern | The same `SELECT`, with only its values changed, run many times in a row on one connection. Usually a loop that should be one query. One issue per burst. | 10 repeats within 500 ms |
 | `SELECT *` without `LIMIT` | `SELECT *` with no `LIMIT` or `FETCH`. It reads every column of every matching row. | Always |
-| Long open transaction | A transaction open past a limit, or a connection idle inside one past a shorter limit. Flagged once per transaction. | 10 s open, 5 s idle |
+| Long open transaction | A transaction open past a limit. Flagged once per transaction. | 10 s |
 | Unbounded result | A `SELECT` with no `LIMIT` or `FETCH` that returns many rows or a lot of data. | Over 5,000 rows or 4 MB |
 | Unknown traffic | Protocol errors QueryTap cannot decode, and traffic it only forwards, such as `COPY` and replication. Flagged once per connection. | Always |
 | `UPDATE` or `DELETE` without `WHERE` | A write with no `WHERE`, or a `WHERE` that is always true such as `1 = 1`. It changes every row. | Always |
@@ -29,6 +29,12 @@ QueryTap checks every query against a set of rules as it stores it. Matches show
 | Same query repeated | The same `SELECT` with the same values, run again and again on one connection. A good candidate for a cache. | 3 times within 1 s |
 | Statement prepared again and again | The same statement parsed repeatedly on one connection. Reuse the prepared statement or turn on the driver's statement cache. | 5 times within 1 s |
 | Repeated `COUNT(*)` | `SELECT count(*) FROM table` with no filter, on the same table, repeatedly on one connection. | 3 times within 10 s |
+| Idle in transaction | A statement that arrives after the connection sat idle inside a transaction. The transaction held its locks the whole time. | Idle over 5 s |
+| Chatty transaction | A transaction that runs many statements. Flagged once per transaction. | 100 statements |
+| Connection churn | A client address that opens and closes many short connections. A connection that runs only a few queries before it closes counts as short. | 20 connections of 5 queries or fewer within 10 s |
+| Too many connections | A client address that holds many connections open at once. Flagged once until the count drops back under the limit. | 50 per client |
+| Error spike | A query that fails again and again, or a listener where many statements fail in a short time. | 10 errors within 10 s |
+| Deadlock or lock conflict | Deadlocks (`40P01`), lock timeouts (`55P03`) and serialization failures (`40001`), read from the error code the server returns. | Always |
 
 ### Query shape and repetition rules
 
@@ -39,6 +45,19 @@ The repetition rules count per connection. **Same query repeated** compares the 
 ![The Detection rules settings with the deep OFFSET, IN list and ORDER BY random() rules and their limits](../../../assets/screenshots/detection-rules/query-shape-settings.png)
 
 ![The Issues screen with repeated query, COUNT(*), NOT IN, join, ORDER BY random(), IN list and OFFSET flags](../../../assets/screenshots/detection-rules/query-shape-issues.png)
+
+### Transaction, connection and error rules
+
+These rules use what the proxy sees on each connection, not only the SQL text.
+
+- **Idle in transaction** is flagged on the next statement after the pause, including the `COMMIT` or `ROLLBACK`. A connection that never sends another statement is not flagged.
+- **Connection churn** and **Too many connections** count connections per client address, without the port, on each listener. Their issues appear in **Issues** and the query log on a `/* connection */` entry.
+- **Error spike** counts failed statements. Counting starts over after each flag, so a long run of failures gives one issue for every group of failures.
+- **Deadlock or lock conflict** is flagged on the failed statement.
+
+![The Detection rules settings with the transaction, connection and error rules](../../../assets/screenshots/detection-rules/runtime-rules.png)
+
+![Issues showing connection churn, a chatty and an idle transaction, a deadlock and repeated errors](../../../assets/screenshots/detection-rules/runtime-issues.png)
 
 ## Issues
 
@@ -80,4 +99,4 @@ In **Issues**, choose **Mute** on a group to stop flagging that query shape for 
 
 ### Check stored queries again
 
-Rule changes apply to new queries. To apply them to queries you already captured, open **Issues**, set a **From** and **To** time under **Check stored queries again**, and choose **Check again**. QueryTap runs the slow query, N+1, `SELECT *`, `UPDATE` or `DELETE` without `WHERE`, `LIKE`, `LIMIT`, query shape and repeated `COUNT(*)` rules on the queries in that range and replaces their issues. Long open transaction, unbounded result, unknown traffic, same query repeated and statement prepared again and again need live connection data that QueryTap does not store, so a re-check keeps what they found.
+Rule changes apply to new queries. To apply them to queries you already captured, open **Issues**, set a **From** and **To** time under **Check stored queries again**, and choose **Check again**. QueryTap runs the slow query, N+1, `SELECT *`, `UPDATE` or `DELETE` without `WHERE`, `LIKE`, `LIMIT`, query shape and repeated `COUNT(*)` rules on the queries in that range and replaces their issues. Error spike and deadlock or lock conflict also run again, using the error code stored with each query. Long open transaction, idle in transaction, chatty transaction, connection churn, too many connections, unbounded result, unknown traffic, same query repeated and statement prepared again and again need live connection data that QueryTap does not store, so a re-check keeps what they found.

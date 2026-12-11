@@ -18,7 +18,13 @@ export type Rule =
   | 'inlined_literals'
   | 'repeated_query'
   | 'repeated_prepare'
-  | 'repeated_count';
+  | 'repeated_count'
+  | 'idle_in_transaction'
+  | 'chatty_transaction'
+  | 'connection_churn'
+  | 'too_many_connections'
+  | 'error_spike'
+  | 'lock_conflict';
 
 export type Issue = { rule: Rule; detail: string };
 
@@ -70,6 +76,19 @@ export type Rules = {
   repeatedCount: boolean;
   repeatedCountTimes: number;
   repeatedCountWindowMs: number;
+  idleInTransaction: boolean;
+  chattyTransaction: boolean;
+  chattyTransactionStatements: number;
+  connectionChurn: boolean;
+  connectionChurnCount: number;
+  connectionChurnWindowMs: number;
+  connectionChurnQueries: number;
+  tooManyConnections: boolean;
+  maxConnectionsPerClient: number;
+  errorSpike: boolean;
+  errorSpikeCount: number;
+  errorSpikeWindowMs: number;
+  lockConflict: boolean;
 };
 
 export const rulesApi = {

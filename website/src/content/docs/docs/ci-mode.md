@@ -41,7 +41,7 @@ Point your tests at that host and port instead of the database. For example, set
 | `--tls off\|no-verify\|verify` | How to connect to the database. Default `off`. See [Upstream TLS](/docs/upstream-tls/). |
 | `--tls-ca <file>` | PEM file with extra trusted CA certificates. |
 
-Rule names are `slow_query`, `n_plus_one`, `select_star`, `long_transaction`, `unbounded_result`, `unknown_traffic`, `write_without_where`, `leading_wildcard_like`, `limit_without_order`, `deep_offset`, `large_in_list`, `order_by_random`, `cartesian_join`, `not_in_subquery`, `inlined_literals`, `repeated_query`, `repeated_prepare` and `repeated_count`.
+Rule names are `slow_query`, `n_plus_one`, `select_star`, `long_transaction`, `unbounded_result`, `unknown_traffic`, `write_without_where`, `leading_wildcard_like`, `limit_without_order`, `deep_offset`, `large_in_list`, `order_by_random`, `cartesian_join`, `not_in_subquery`, `inlined_literals`, `repeated_query`, `repeated_prepare`, `repeated_count`, `idle_in_transaction`, `chatty_transaction`, `connection_churn`, `too_many_connections`, `error_spike` and `lock_conflict`.
 
 ## Exit codes
 

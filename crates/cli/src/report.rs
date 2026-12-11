@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::BufWriter;
 
-use querytap_detect::{Detector, Rule, Runtime};
+use querytap_detect::{Detector, Issue, Rule, Runtime};
 use querytap_proxy::Event;
 use querytap_store::{Exporter, QueryRecord};
 use serde::Serialize;
@@ -95,6 +95,14 @@ pub fn hint(rule: Rule) -> &'static str {
             "Reuse the prepared statement or enable the driver's statement cache."
         }
         Rule::RepeatedCount => "Count once and reuse it, or keep a counter or estimate.",
+        Rule::IdleInTransaction => "Commit or roll back right after the last statement.",
+        Rule::ChattyTransaction => "Batch the statements or use one set-based statement.",
+        Rule::ConnectionChurn => "Reuse connections with a connection pool.",
+        Rule::TooManyConnections => "Lower the pool size or put a pooler in front of the database.",
+        Rule::ErrorSpike => "Fix the failing statement or the code that sends it.",
+        Rule::LockConflict => {
+            "Take locks in a consistent order, keep transactions short and retry."
+        }
     }
 }
 
@@ -170,6 +178,7 @@ impl Collector {
                     listener: q.listener,
                     params_hash: q.params_hash,
                     parsed: q.parsed,
+                    error_code: q.error.as_ref().map(|e| e.code.clone()),
                 };
                 let analysis = self.detector.check_with(
                     q.connection,
@@ -212,8 +221,27 @@ impl Collector {
                     self.add(issue.rule, "unknown traffic", &message, issue.detail);
                 }
             }
-            Event::ConnectionClosed { connection, .. } => self.detector.forget(connection),
-            Event::ConnectionOpened(_) | Event::DecoderError { .. } => {}
+            Event::ConnectionOpened(c) => {
+                let issue = self
+                    .detector
+                    .connection_opened(c.listener, c.connection, &c.client);
+                self.connection_issue(issue);
+            }
+            Event::ConnectionClosed {
+                listener,
+                connection,
+                at_ms,
+            } => {
+                let issue = self.detector.connection_closed(listener, connection, at_ms);
+                self.connection_issue(issue);
+            }
+            Event::DecoderError { .. } => {}
+        }
+    }
+
+    fn connection_issue(&mut self, issue: Option<Issue>) {
+        if let Some(issue) = issue {
+            self.add(issue.rule, "connection", "/* connection */", issue.detail);
         }
     }
 

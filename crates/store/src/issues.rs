@@ -1,4 +1,5 @@
 use querytap_detect::{Analysis, Detector, Rule, Rules, Runtime};
+use querytap_proxy::DbError;
 use rusqlite::params;
 use serde::Serialize;
 
@@ -8,7 +9,7 @@ const KEY: &str = "rules";
 
 /// Rules a re-check can run again, because they need only what is stored with a query. The
 /// others need live connection data, so a re-check leaves their issues as they were.
-const RECHECKED: [Rule; 13] = [
+const RECHECKED: [Rule; 15] = [
     Rule::SlowQuery,
     Rule::NPlusOne,
     Rule::SelectStar,
@@ -22,6 +23,8 @@ const RECHECKED: [Rule; 13] = [
     Rule::NotInSubquery,
     Rule::InlinedLiterals,
     Rule::RepeatedCount,
+    Rule::ErrorSpike,
+    Rule::LockConflict,
 ];
 
 /// What a re-check looked at and found.
@@ -79,9 +82,9 @@ impl Store {
         };
         {
             let mut select = tx.prepare(
-                "select id, listener, connection, started_at, duration_us, sql
+                "select id, listener, connection, started_at, duration_us, sql, error
                  from queries where started_at >= ?1 and started_at < ?2
-                 and sql != '/* unknown traffic */' order by started_at, id",
+                 and sql not in ('/* unknown traffic */', '/* connection */') order by started_at, id",
             )?;
             let mut insert = tx.prepare(
                 "insert into issues (query_id, rule, detail, fingerprint, started_at)
@@ -92,6 +95,10 @@ impl Store {
                 let (id, started): (i64, u64) = (r.get(0)?, r.get(3)?);
                 let runtime = Runtime {
                     listener: r.get(1)?,
+                    error_code: r
+                        .get::<_, Option<String>>(6)?
+                        .and_then(|e| serde_json::from_str::<DbError>(&e).ok())
+                        .map(|e| e.code),
                     ..Runtime::default()
                 };
                 let sql: String = r.get(5)?;

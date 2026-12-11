@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { api, type Rules } from '../../lib/api';
+  import RuntimeRules from './RuntimeRules.svelte';
   import Tuning from './Tuning.svelte';
 
   type Keys<T> = { [K in keyof Rules]: Rules[K] extends T ? K : never }[keyof Rules];
@@ -218,8 +219,7 @@
       <h2>Long open transaction</h2>
     </label>
     <p class="muted">
-      Flags a transaction that stays open too long, or a connection that sits idle inside one. Open
-      transactions hold locks and block vacuum.
+      Flags a transaction that stays open too long. Open transactions hold locks and block vacuum.
     </p>
     <div class="row">
       <label class="field">
@@ -228,16 +228,6 @@
           type="number"
           min="1"
           bind:value={rules.longTransactionMs}
-          onchange={save}
-          disabled={!rules.longTransaction}
-        />
-      </label>
-      <label class="field">
-        <span class="label">Idle longer than (ms)</span>
-        <input
-          type="number"
-          min="1"
-          bind:value={rules.idleInTransactionMs}
           onchange={save}
           disabled={!rules.longTransaction}
         />
@@ -287,6 +277,7 @@
       <code>COPY</code> and replication.
     </p>
   </section>
+  <RuntimeRules {rules} {save} />
   <Tuning {rules} />
 {/if}
 

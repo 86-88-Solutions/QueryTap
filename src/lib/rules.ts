@@ -19,6 +19,12 @@ export const ruleLabel: Record<Rule, string> = {
   repeated_query: 'Repeated',
   repeated_prepare: 'Re-prepared',
   repeated_count: 'Repeated COUNT',
+  idle_in_transaction: 'Idle in txn',
+  chatty_transaction: 'Chatty txn',
+  connection_churn: 'Churn',
+  too_many_connections: 'Connections',
+  error_spike: 'Errors',
+  lock_conflict: 'Lock conflict',
 };
 
 export const ruleTitle: Record<Rule, string> = {
@@ -40,4 +46,10 @@ export const ruleTitle: Record<Rule, string> = {
   repeated_query: 'Same query repeated',
   repeated_prepare: 'Statement prepared again and again',
   repeated_count: 'Repeated COUNT(*) on one table',
+  idle_in_transaction: 'Idle in transaction',
+  chatty_transaction: 'Chatty transaction',
+  connection_churn: 'Connection churn',
+  too_many_connections: 'Too many connections',
+  error_spike: 'Error spike',
+  lock_conflict: 'Deadlock or lock conflict',
 };

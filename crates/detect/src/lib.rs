@@ -1,11 +1,15 @@
 //! Query fingerprints and the detection rules that run on every captured query.
 
+mod connections;
+mod errors;
 mod fingerprint;
 mod nplusone;
 mod repeats;
 mod shape;
 mod shape_rules;
 mod tuning;
+mod txn;
+mod window;
 
 pub use fingerprint::{fingerprint, select_star_without_limit, select_without_limit};
 pub use nplusone::Burst;
@@ -14,8 +18,11 @@ pub use tuning::{Exclusion, RulesOverride, Tuning, tables};
 
 use std::collections::{HashMap, HashSet};
 
+use connections::Connections;
+use errors::{Errors, lock_conflict};
 use nplusone::Bursts;
 use repeats::Repeats;
+use txn::{Chatty, idle_in_transaction};
 
 use serde::{Deserialize, Serialize};
 
@@ -40,10 +47,16 @@ pub enum Rule {
     RepeatedQuery,
     RepeatedPrepare,
     RepeatedCount,
+    IdleInTransaction,
+    ChattyTransaction,
+    ConnectionChurn,
+    TooManyConnections,
+    ErrorSpike,
+    LockConflict,
 }
 
 impl Rule {
-    pub const ALL: [Rule; 18] = [
+    pub const ALL: [Rule; 24] = [
         Rule::SlowQuery,
         Rule::NPlusOne,
         Rule::SelectStar,
@@ -62,6 +75,12 @@ impl Rule {
         Rule::RepeatedQuery,
         Rule::RepeatedPrepare,
         Rule::RepeatedCount,
+        Rule::IdleInTransaction,
+        Rule::ChattyTransaction,
+        Rule::ConnectionChurn,
+        Rule::TooManyConnections,
+        Rule::ErrorSpike,
+        Rule::LockConflict,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -84,6 +103,12 @@ impl Rule {
             Rule::RepeatedQuery => "repeated_query",
             Rule::RepeatedPrepare => "repeated_prepare",
             Rule::RepeatedCount => "repeated_count",
+            Rule::IdleInTransaction => "idle_in_transaction",
+            Rule::ChattyTransaction => "chatty_transaction",
+            Rule::ConnectionChurn => "connection_churn",
+            Rule::TooManyConnections => "too_many_connections",
+            Rule::ErrorSpike => "error_spike",
+            Rule::LockConflict => "lock_conflict",
         }
     }
 
@@ -135,6 +160,20 @@ pub struct Rules {
     pub repeated_count: bool,
     pub repeated_count_times: usize,
     pub repeated_count_window_ms: u64,
+    pub idle_in_transaction: bool,
+    pub chatty_transaction: bool,
+    pub chatty_transaction_statements: usize,
+    pub connection_churn: bool,
+    pub connection_churn_count: usize,
+    pub connection_churn_window_ms: u64,
+    /// A connection that closes after at most this many queries counts as short-lived.
+    pub connection_churn_queries: usize,
+    pub too_many_connections: bool,
+    pub max_connections_per_client: usize,
+    pub error_spike: bool,
+    pub error_spike_count: usize,
+    pub error_spike_window_ms: u64,
+    pub lock_conflict: bool,
 }
 
 impl Default for Rules {
@@ -174,12 +213,25 @@ impl Default for Rules {
             repeated_count: true,
             repeated_count_times: 3,
             repeated_count_window_ms: 10_000,
+            idle_in_transaction: true,
+            chatty_transaction: true,
+            chatty_transaction_statements: 100,
+            connection_churn: true,
+            connection_churn_count: 20,
+            connection_churn_window_ms: 10_000,
+            connection_churn_queries: 5,
+            too_many_connections: true,
+            max_connections_per_client: 50,
+            error_spike: true,
+            error_spike_count: 10,
+            error_spike_window_ms: 10_000,
+            lock_conflict: true,
         }
     }
 }
 
 /// Connection state and response data the proxy saw around one query.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Runtime {
     /// When the open transaction the query ran in began, if it ran in one.
     pub txn_started_at_ms: Option<u64>,
@@ -193,6 +245,8 @@ pub struct Runtime {
     pub params_hash: u64,
     /// The statement was parsed just before this execution.
     pub parsed: bool,
+    /// The SQLSTATE of the error the server answered with, if it failed.
+    pub error_code: Option<String>,
 }
 
 /// What the detector found for one query.
@@ -220,6 +274,9 @@ pub struct Detector {
     unbounded: HashMap<String, bool>,
     flagged_txn: HashMap<u64, u64>,
     unknown: HashSet<u64>,
+    chatty: Chatty,
+    errors: Errors,
+    connections: Connections,
 }
 
 impl Detector {
@@ -255,6 +312,7 @@ impl Detector {
         runtime: &Runtime,
     ) -> Analysis {
         let fingerprint = fingerprint(sql);
+        self.connections.query(connection);
         let mut issues = Vec::new();
         if self.tuning.is_muted(&fingerprint) {
             return Analysis {
@@ -262,11 +320,7 @@ impl Detector {
                 ..Analysis::default()
             };
         }
-        let rules = self
-            .listener_rules
-            .get(&runtime.listener)
-            .copied()
-            .unwrap_or(self.rules);
+        let rules = self.rules_for(runtime.listener);
 
         if rules.slow_query && duration_us >= rules.slow_query_ms * 1000 {
             issues.push(Issue {
@@ -313,6 +367,24 @@ impl Detector {
             }
         }
 
+        issues.extend(idle_in_transaction(&rules, runtime));
+        issues.extend(self.chatty.record(&rules, connection, runtime));
+        if let Some(code) = &runtime.error_code {
+            if rules.lock_conflict
+                && let Some(detail) = lock_conflict(code)
+            {
+                issues.push(Issue {
+                    rule: Rule::LockConflict,
+                    detail: detail.into(),
+                });
+            }
+            issues.extend(self.errors.record(
+                &rules,
+                runtime.listener,
+                &fingerprint,
+                started_at_ms,
+            ));
+        }
         self.check_transaction(
             &rules,
             connection,
@@ -390,17 +462,6 @@ impl Detector {
         if !rules.long_transaction {
             return;
         }
-        if let Some(idle) = runtime.idle_in_txn_ms
-            && idle >= rules.idle_in_transaction_ms
-        {
-            issues.push(Issue {
-                rule: Rule::LongTransaction,
-                detail: format!(
-                    "Idle in a transaction for {} ms, over the {} ms limit.",
-                    idle, rules.idle_in_transaction_ms
-                ),
-            });
-        }
         if let Some(begun) = runtime.txn_started_at_ms {
             let open = (started_at_ms + duration_us / 1000).saturating_sub(begun);
             if open >= rules.long_transaction_ms
@@ -466,6 +527,38 @@ impl Detector {
         })
     }
 
+    fn rules_for(&self, listener: u64) -> Rules {
+        self.listener_rules
+            .get(&listener)
+            .copied()
+            .unwrap_or(self.rules)
+    }
+
+    /// Notes a new connection. Flags a client that holds too many open at once.
+    pub fn connection_opened(
+        &mut self,
+        listener: u64,
+        connection: u64,
+        client: &str,
+    ) -> Option<Issue> {
+        let rules = self.rules_for(listener);
+        self.connections
+            .opened(&rules, listener, connection, client)
+    }
+
+    /// Drops what is known about a closed connection. Flags a client that keeps opening
+    /// connections for a few queries each.
+    pub fn connection_closed(
+        &mut self,
+        listener: u64,
+        connection: u64,
+        at_ms: u64,
+    ) -> Option<Issue> {
+        self.forget(connection);
+        let rules = self.rules_for(listener);
+        self.connections.closed(&rules, connection, at_ms)
+    }
+
     /// Sets the per-listener rules, muted queries and excluded tables.
     pub fn set_tuning(&mut self, tuning: Tuning) {
         self.tuning = tuning;
@@ -493,6 +586,7 @@ impl Detector {
         self.repeats.forget(connection);
         self.flagged_txn.remove(&connection);
         self.unknown.remove(&connection);
+        self.chatty.forget(connection);
     }
 }
 
@@ -502,5 +596,7 @@ fn is_read(fingerprint: &str) -> bool {
 
 #[cfg(test)]
 mod query_rules_tests;
+#[cfg(test)]
+mod runtime_tests;
 #[cfg(test)]
 mod tests;
