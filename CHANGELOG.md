@@ -26,6 +26,7 @@ The release workflow uses that section as the GitHub release notes.
 ### Added
 
 - Three more detection rules flag risky query shapes: `UPDATE` or `DELETE` without `WHERE`, `LIKE` with a leading wildcard, and `LIMIT` without `ORDER BY`. Turn each on or off in Settings. See [Detection rules](https://querytap.app/docs/detection-rules/). (#42)
+- Detection rules for long open transactions, idle connections inside a transaction, unbounded `SELECT` results and traffic QueryTap cannot decode or only forwards, with limits you can edit in Settings. See [Detection rules](https://querytap.app/docs/detection-rules/). (#49)
 
 ## [0.1.0] - 2026-12-10
 

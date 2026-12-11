@@ -135,6 +135,96 @@ fn rules_deserialize_with_defaults() {
     assert_eq!(r.n_plus_one_count, 10);
 }
 
+fn runtime(f: impl FnOnce(&mut Runtime)) -> Runtime {
+    let mut r = Runtime::default();
+    f(&mut r);
+    r
+}
+
+#[test]
+fn long_transaction_flags_once_per_transaction() {
+    let mut d = Detector::new(Rules::default());
+    let mut run = |at: u64, begun: u64| {
+        flagged(&d.check_with(
+            1,
+            at,
+            1000,
+            "update t set a = 1 where id = 1",
+            &runtime(|r| {
+                r.txn_started_at_ms = Some(begun);
+            }),
+        ))
+    };
+    assert_eq!(run(5_000, 0), []);
+    assert_eq!(run(11_000, 0), [Rule::LongTransaction]);
+    assert_eq!(run(12_000, 0), []);
+    assert_eq!(
+        run(30_000, 20_000),
+        [Rule::LongTransaction],
+        "a new transaction"
+    );
+}
+
+#[test]
+fn idle_in_transaction_uses_its_own_limit() {
+    let mut d = Detector::new(Rules::default());
+    let idle = |ms| runtime(|r| r.idle_in_txn_ms = Some(ms));
+    assert!(flagged(&d.check_with(1, 0, 100, "select 1", &idle(4_999))).is_empty());
+    assert_eq!(
+        flagged(&d.check_with(1, 0, 100, "select 1", &idle(5_000))),
+        [Rule::LongTransaction]
+    );
+    d.rules.long_transaction = false;
+    assert!(flagged(&d.check_with(1, 0, 100, "select 1", &idle(60_000))).is_empty());
+}
+
+#[test]
+fn unbounded_result_needs_many_rows_or_bytes_and_no_limit() {
+    let mut d = Detector::new(Rules::default());
+    let big = runtime(|r| r.rows = Some(5_001));
+    let heavy = runtime(|r| r.bytes = (4 << 20) + 1);
+    let small = runtime(|r| r.rows = Some(5_000));
+    assert_eq!(
+        flagged(&d.check_with(1, 0, 100, "select id from t", &big)),
+        [Rule::UnboundedResult]
+    );
+    assert_eq!(
+        flagged(&d.check_with(1, 0, 100, "select id from t", &heavy)),
+        [Rule::UnboundedResult]
+    );
+    assert!(flagged(&d.check_with(1, 0, 100, "select id from t", &small)).is_empty());
+    assert!(
+        flagged(&d.check_with(1, 0, 100, "select id from t order by id limit 10000", &big))
+            .is_empty()
+    );
+    assert!(
+        flagged(&d.check_with(
+            1,
+            0,
+            100,
+            "select id from t order by id fetch first 9 rows only",
+            &big
+        ))
+        .is_empty()
+    );
+    assert!(flagged(&d.check_with(1, 0, 100, "update t set a = 1 where id = 1", &big)).is_empty());
+}
+
+#[test]
+fn unknown_traffic_is_flagged_once_per_connection() {
+    let mut d = Detector::new(Rules::default());
+    assert!(
+        d.unknown_traffic(1, "COPY data is forwarded without decoding.")
+            .is_some()
+    );
+    assert!(d.unknown_traffic(1, "again").is_none());
+    assert!(d.unknown_traffic(2, "other").is_some());
+    d.forget(1);
+    assert!(d.unknown_traffic(1, "reused id").is_some());
+    d.rules.unknown_traffic = false;
+    assert!(d.unknown_traffic(3, "off").is_none());
+}
+
 fn rules_hit(sql: &str) -> Vec<Rule> {
     Detector::default()
         .check(1, 0, 0, sql)

@@ -15,6 +15,13 @@ test('saves rule changes', async () => {
         nPlusOneCount: 10,
         nPlusOneWindowMs: 1000,
         selectStar: true,
+        longTransaction: true,
+        longTransactionMs: 10000,
+        idleInTransactionMs: 5000,
+        unboundedResult: true,
+        unboundedResultRows: 5000,
+        unboundedResultBytes: 4194304,
+        unknownTraffic: true,
         writeWithoutWhere: true,
         leadingWildcardLike: true,
         limitWithoutOrder: true,
@@ -34,5 +41,13 @@ test('saves rule changes', async () => {
       selectStar: false,
       limitWithoutOrder: false,
     }),
+  );
+
+  const idle = screen.getByLabelText('Idle longer than (ms)');
+  await fireEvent.input(idle, { target: { value: '2000' } });
+  await fireEvent.change(idle);
+  await fireEvent.click(screen.getByRole('checkbox', { name: 'Unknown traffic' }));
+  await waitFor(() =>
+    expect(saved.at(-1)).toMatchObject({ idleInTransactionMs: 2000, unknownTraffic: false }),
   );
 });
