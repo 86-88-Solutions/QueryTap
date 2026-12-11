@@ -6,7 +6,7 @@ use tokio_postgres::{Client, Config, NoTls};
 
 use crate::plan::{Plan, parse_postgres};
 use crate::tls::Io;
-use crate::{Error, Target};
+use crate::{Blocker, Blocking, Error, Target};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 const STATEMENT_TIMEOUT: &str = "30s";
@@ -90,4 +90,61 @@ async fn run(target: &Target, sql: &str, analyze: bool, writes: bool) -> Result<
     })?;
     parse_postgres(&value)
         .ok_or_else(|| Error::new("The server returned a plan in an unknown format."))
+}
+
+const WAITING: &str =
+    "select a.pid, pg_blocking_pids(a.pid), a.wait_event_type, a.wait_event, a.state, a.query,
+        (extract(epoch from (now() - a.query_start)) * 1000)::bigint,
+        l.locktype, l.mode, l.relation::regclass::text
+     from pg_stat_activity a
+     left join pg_locks l on l.pid = a.pid and not l.granted
+     where a.pid = $1
+     limit 1";
+
+const BLOCKERS: &str = "select pid, state, query from pg_stat_activity where pid = any($1)";
+
+pub async fn blocking(target: &Target, pid: i32) -> Result<Option<Blocking>, Error> {
+    tokio::time::timeout(TIMEOUT * 2, async {
+        let client = tokio::time::timeout(TIMEOUT, connect(target))
+            .await
+            .map_err(|_| Error::new("The database did not answer in time."))??;
+        client
+            .batch_execute("set statement_timeout = '5s'")
+            .await
+            .map_err(|e| fail("Could not look up locks", e))?;
+        let Some(row) = client
+            .query_opt(WAITING, &[&pid])
+            .await
+            .map_err(|e| fail("Could not look up locks", e))?
+        else {
+            return Ok(None);
+        };
+        let blocking_pids: Vec<i32> = row.get(1);
+        if blocking_pids.is_empty() {
+            return Ok(None);
+        }
+        let blockers = client
+            .query(BLOCKERS, &[&blocking_pids])
+            .await
+            .map_err(|e| fail("Could not look up locks", e))?
+            .iter()
+            .map(|r| Blocker {
+                pid: r.get(0),
+                state: r.get(1),
+                query: r.get(2),
+            })
+            .collect();
+        Ok(Some(Blocking {
+            waiting_pid: row.get(0),
+            blocking_pids,
+            wait_event: row.get(3),
+            waited_ms: row.get::<_, Option<i64>>(6).unwrap_or(0).max(0) as u64,
+            lock_type: row.get(7),
+            lock_mode: row.get(8),
+            relation: row.get(9),
+            blockers,
+        }))
+    })
+    .await
+    .map_err(|_| Error::new("The database did not answer in time."))?
 }

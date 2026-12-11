@@ -115,6 +115,9 @@ pub fn hint(rule: Rule) -> &'static str {
         Rule::RepeatedCount => "Count once and reuse it, or keep a counter or estimate.",
         Rule::FullScan => "Add an index on the columns the query filters or joins on.",
         Rule::BadEstimate => "Run ANALYZE on the table so the planner has current statistics.",
+        Rule::BlockedByLock => {
+            "Find what the blocking session is doing and keep its transaction short."
+        }
         Rule::PlanRegressed => {
             "Compare the two plans, then check for a dropped index or stale statistics."
         }
@@ -264,7 +267,7 @@ impl Collector {
                 let issue = self.detector.connection_closed(listener, connection, at_ms);
                 self.connection_issue(issue);
             }
-            Event::DecoderError { .. } => {}
+            Event::DecoderError { .. } | Event::BackendKey { .. } | Event::QueryWaiting { .. } => {}
         }
     }
 

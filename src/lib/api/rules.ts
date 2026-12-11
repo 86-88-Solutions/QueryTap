@@ -22,6 +22,7 @@ export type Rule =
   | 'full_scan'
   | 'bad_estimate'
   | 'plan_regressed'
+  | 'blocked_by_lock'
   | 'idle_in_transaction'
   | 'chatty_transaction'
   | 'connection_churn'

@@ -15,6 +15,20 @@ pub enum Event {
         at_ms: u64,
     },
     Query(QueryEvent),
+    /// The server process that serves the connection, from its `BackendKeyData` message.
+    BackendKey {
+        listener: u64,
+        connection: u64,
+        pid: u32,
+    },
+    /// A query has been running for longer than the listener's waiting threshold and has not
+    /// finished. Sent once per query.
+    QueryWaiting {
+        listener: u64,
+        connection: u64,
+        started_at_ms: u64,
+        waited_ms: u64,
+    },
     /// Traffic that is forwarded without being decoded, such as COPY or replication.
     Passthrough {
         listener: u64,

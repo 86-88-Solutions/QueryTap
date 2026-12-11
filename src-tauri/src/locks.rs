@@ -1,0 +1,177 @@
+//! Finds out which session blocks a query that is still running past the slow threshold, on
+//! listeners that opted in to auto-EXPLAIN, and files a "blocked by another session" issue on
+//! the query once it finishes. Only reads; never cancels or ends a session.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use querytap_explain::{BlockerView, Blocking, Engine, blocked_detail, blocking};
+use querytap_proxy::Capture;
+use querytap_store::{Issue, QueryRecord, Rule, Store, Wait, inline_params};
+use tauri::async_runtime::Mutex as AsyncMutex;
+use tracing::warn;
+
+use crate::commands::explain::target;
+
+/// A connection is looked up again only after this long.
+const WINDOW: Duration = Duration::from_secs(60);
+/// A lookup waits this long for its query to finish before it is dropped.
+const KEEP: Duration = Duration::from_secs(900);
+
+type Gates = Mutex<HashMap<u64, Arc<AsyncMutex<()>>>>;
+
+static GATES: OnceLock<Gates> = OnceLock::new();
+static SEEN: OnceLock<Mutex<HashMap<(u64, u64), Instant>>> = OnceLock::new();
+/// Lookups whose query has not finished, by stored connection and start time.
+static PENDING: OnceLock<Mutex<HashMap<(u64, u64), Found>>> = OnceLock::new();
+
+struct Found {
+    at: Instant,
+    blocking: Blocking,
+    blockers: Vec<BlockerView>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn claim(listener: u64, connection: u64) -> bool {
+    let mut seen = lock(SEEN.get_or_init(Default::default));
+    seen.retain(|_, at| at.elapsed() < WINDOW);
+    seen.insert((listener, connection), Instant::now())
+        .is_none()
+}
+
+/// One lookup at a time per listener.
+fn gate(listener: u64) -> Arc<AsyncMutex<()>> {
+    lock(GATES.get_or_init(Default::default))
+        .entry(listener)
+        .or_default()
+        .clone()
+}
+
+/// Starts a lookup for each query that is still running past the threshold. Returns at once.
+pub fn schedule(store: &Arc<Mutex<Store>>, waits: Vec<Wait>) {
+    for wait in waits {
+        let Some(pid) = wait.pid else { continue };
+        if !claim(wait.listener, wait.connection) {
+            continue;
+        }
+        let store = store.clone();
+        tauri::async_runtime::spawn(async move {
+            let _gate = gate(wait.listener).lock_owned().await;
+            if let Err(e) = lookup(&store, &wait, pid).await {
+                warn!(listener = wait.listener, "lock lookup failed: {e}");
+            }
+        });
+    }
+}
+
+async fn lookup(store: &Mutex<Store>, wait: &Wait, pid: i32) -> Result<(), String> {
+    let (config, def, masking) = {
+        let store = lock(store);
+        let config = store
+            .auto_explain(wait.listener)
+            .map_err(|e| e.to_string())?;
+        let defs = store.listeners().map_err(|e| e.to_string())?;
+        let masking = store.masking().map_err(|e| e.to_string())?;
+        (
+            config,
+            defs.into_iter().find(|d| d.id == wait.listener),
+            masking,
+        )
+    };
+    // Nothing runs without the opt-in login.
+    let Some(def) = def.filter(|_| config.enabled) else {
+        return Ok(());
+    };
+    let capture = Capture::new(def.capture, &masking)?;
+    let password = crate::autoexplain::password(wait.listener)?
+        .ok_or("no password saved for the EXPLAIN login")?;
+    let target = target(def, config.user, config.database, password)?;
+    let Some(found) = blocking(Engine::Postgres, &target, pid)
+        .await
+        .map_err(|e| e.to_string())?
+    else {
+        return Ok(());
+    };
+    let mut store = lock(store);
+    let blockers = found
+        .blocking_pids
+        .iter()
+        .map(|&pid| {
+            let mapped = store
+                .mapped_blocker(wait.listener, pid)
+                .map_err(|e| e.to_string())?;
+            let text = found.blockers.iter().find(|b| b.pid == pid);
+            Ok(BlockerView {
+                pid,
+                connection: mapped.as_ref().map(|m| m.connection),
+                // A captured query is already masked; the database's own text is masked here.
+                query: mapped.and_then(|m| m.sql).or_else(|| {
+                    text.and_then(|b| b.query.as_deref())
+                        .map(|q| capture.mask_sql(q))
+                }),
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let key = (wait.connection, wait.started_at_ms);
+    // The query may have finished while the lookup ran.
+    match store.find_query(key.0, key.1).map_err(|e| e.to_string())? {
+        Some((id, sql)) => {
+            let issue = issue(&sql, &found, &blockers);
+            store.add_issue(id, &issue).map_err(|e| e.to_string())
+        }
+        None => {
+            let mut pending = lock(PENDING.get_or_init(Default::default));
+            pending.retain(|_, f| f.at.elapsed() < KEEP);
+            pending.insert(
+                key,
+                Found {
+                    at: Instant::now(),
+                    blocking: found,
+                    blockers,
+                },
+            );
+            Ok(())
+        }
+    }
+}
+
+fn issue(waiting: &str, blocking: &Blocking, blockers: &[BlockerView]) -> Issue {
+    Issue {
+        rule: Rule::BlockedByLock,
+        detail: blocked_detail(waiting, blocking, blockers),
+    }
+}
+
+/// Files the issue on queries that finished after a lookup found them blocked. The records are
+/// updated too, so the window shows the issue at once.
+pub fn file(store: &Mutex<Store>, records: &mut [QueryRecord]) {
+    let Some(pending) = PENDING.get() else { return };
+    // Taken out first, so the pending lock is never held together with the store lock.
+    let found: Vec<_> = {
+        let mut pending = lock(pending);
+        if pending.is_empty() {
+            return;
+        }
+        records
+            .iter()
+            .enumerate()
+            .filter_map(|(i, r)| Some((i, pending.remove(&(r.connection, r.started_at_ms))?)))
+            .collect()
+    };
+    for (i, found) in found {
+        let record = &mut records[i];
+        let issue = issue(
+            &inline_params(&record.sql, &record.params),
+            &found.blocking,
+            &found.blockers,
+        );
+        match lock(store).add_issue(record.id, &issue) {
+            Ok(()) => record.issues.push(issue),
+            Err(e) => warn!("could not file the lock issue: {e}"),
+        }
+    }
+}

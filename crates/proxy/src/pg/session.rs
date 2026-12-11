@@ -18,11 +18,11 @@ fn keep_frontend(tag: u8) -> bool {
 }
 
 fn keep_backend(tag: u8) -> bool {
-    matches!(tag, b'C' | b'E' | b't' | b'Z')
+    matches!(tag, b'C' | b'E' | b't' | b'Z' | b'K')
 }
 
 fn keep_backend_rows(tag: u8) -> bool {
-    matches!(tag, b'C' | b'E' | b't' | b'Z' | b'T' | b'D')
+    matches!(tag, b'C' | b'E' | b't' | b'Z' | b'T' | b'D' | b'K')
 }
 
 #[derive(Debug, Clone)]
@@ -161,6 +161,14 @@ impl Session {
             idle_ms: None,
             passthrough_reported: false,
         }
+    }
+
+    /// The oldest statement sent and not yet answered: when it started and how long ago.
+    pub fn in_flight(&self) -> Option<(SystemTime, std::time::Duration)> {
+        self.pending.iter().find_map(|p| match p {
+            Pending::Query(e) | Pending::Execute(e) => Some((e.started_at, e.started.elapsed())),
+            _ => None,
+        })
     }
 
     /// Bytes from the client, after the startup packet.
@@ -335,6 +343,13 @@ impl Session {
         emit: &mut impl FnMut(Event),
     ) -> Result<(), DecodeError> {
         match (frame.tag(), &frame) {
+            (b'K', Frame::Message { body, .. }) => {
+                emit(Event::BackendKey {
+                    listener: self.listener,
+                    connection: self.connection,
+                    pid: Reader::new(body).i32()? as u32,
+                });
+            }
             (b't', Frame::Message { body, .. }) => {
                 if let Some(Pending::Describe {
                     statement: true,

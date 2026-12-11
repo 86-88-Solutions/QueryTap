@@ -27,6 +27,7 @@ pub async fn run(run: Run, collector: Collector) -> io::Result<Report> {
         capture: Arc::new(Capture::default()),
         tls: run.tls,
         client_tls: None,
+        waiting_after: None,
     };
     let listener = Listener::start(config, sink.clone()).await?;
     let addr = listener.local_addr();

@@ -173,6 +173,7 @@ async fn reports_unreachable_upstream_to_the_client() {
         upstream,
         tls: common::off(),
         client_tls: None,
+        waiting_after: None,
         capture: Default::default(),
     };
     let listener = querytap_proxy::Listener::start(config, sink).await.unwrap();
@@ -246,4 +247,45 @@ async fn masks_values_in_both_protocols() {
         q.response.unwrap().rows,
         vec![vec![Some("ann".into()), Some("***".into())]]
     );
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL"]
+async fn reports_the_backend_pid_and_a_query_that_keeps_running() {
+    let mut proxy = common::start_all(
+        1024,
+        Default::default(),
+        None,
+        Some(Duration::from_millis(200)),
+    )
+    .await;
+    let client = proxy.client().await;
+    let pid: i32 = client
+        .query_one("select pg_backend_pid()", &[])
+        .await
+        .unwrap()
+        .get(0);
+    let seen = proxy
+        .until(|e| matches!(e, Event::Query(q) if q.sql.contains("pg_backend_pid")))
+        .await;
+    assert!(
+        seen.iter()
+            .any(|e| matches!(e, Event::BackendKey { pid: p, .. } if *p as i32 == pid))
+    );
+
+    client.simple_query("select pg_sleep(1)").await.unwrap();
+    let seen = proxy
+        .until(|e| matches!(e, Event::Query(q) if q.sql.contains("pg_sleep")))
+        .await;
+    let waiting: Vec<_> = seen
+        .iter()
+        .filter(|e| matches!(e, Event::QueryWaiting { .. }))
+        .collect();
+    assert_eq!(waiting.len(), 1, "reported once: {seen:#?}");
+    // A quick query is never reported.
+    client.simple_query("select 1").await.unwrap();
+    let seen = proxy
+        .until(|e| matches!(e, Event::Query(q) if &*q.sql == "select 1"))
+        .await;
+    assert!(!seen.iter().any(|e| matches!(e, Event::QueryWaiting { .. })));
 }

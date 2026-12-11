@@ -4,6 +4,7 @@ mod autoexplain;
 mod export;
 mod issues;
 mod listeners;
+mod locks;
 mod login;
 mod masking;
 mod nplusone;
@@ -16,11 +17,12 @@ pub use autoexplain::{AutoExplain, PlanEntry};
 pub use export::{Exporter, Format, export_queries, inline_params, iso_time};
 pub use issues::{IssueGroup, Rechecked};
 pub use listeners::ListenerDef;
+pub use locks::{Mapped, Wait};
 pub use querytap_detect::{Exclusion, Issue, Rule, Rules, RulesOverride, Tuning};
 pub use querytap_proxy::{CaptureLevel, MaskConfig, MaskMode};
 pub use retention::{Pruned, Retention, Usage};
 pub use stats::{QueryStats, StatsFilter};
-pub use writer::spawn_writer;
+pub use writer::{spawn_writer, spawn_writer_with};
 
 use std::borrow::Cow;
 use std::path::Path;
@@ -139,6 +141,7 @@ const MIGRATIONS: &[&str] = &[
     );
     create index plan_history_shape on plan_history (listener, fingerprint, id);
 ",
+    "alter table connections add column backend_pid integer;",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -196,6 +199,8 @@ pub struct Store {
     /// Connection ids restart at 1 each run; stored ids are offset past the ones already kept.
     connection_base: u64,
     detector: Detector,
+    /// Queries that passed the waiting threshold, until the writer takes them.
+    waits: Vec<Wait>,
 }
 
 impl Store {
@@ -230,6 +235,7 @@ impl Store {
             conn,
             connection_base,
             detector: Detector::default(),
+            waits: Vec::new(),
         };
         store.detector.rules = store.rules()?;
         let tuning = store.tuning()?;
@@ -299,6 +305,23 @@ impl Store {
                             records.push(save(&tx, base, &q, analysis)?);
                         }
                     }
+                    Event::BackendKey {
+                        connection, pid, ..
+                    } => {
+                        tx.prepare_cached("update connections set backend_pid = ? where id = ?")?
+                            .execute(params![pid, base + connection])?;
+                    }
+                    Event::QueryWaiting {
+                        listener,
+                        connection,
+                        started_at_ms,
+                        ..
+                    } => self.waits.push(Wait {
+                        listener: *listener,
+                        connection: base + connection,
+                        started_at_ms: *started_at_ms,
+                        pid: None,
+                    }),
                     Event::Query(_) | Event::Passthrough { .. } | Event::DecoderError { .. } => {
                         let (q, analysis) = match event {
                             Event::Query(q) => {

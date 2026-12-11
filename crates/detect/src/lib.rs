@@ -50,6 +50,7 @@ pub enum Rule {
     FullScan,
     BadEstimate,
     PlanRegressed,
+    BlockedByLock,
     IdleInTransaction,
     ChattyTransaction,
     ConnectionChurn,
@@ -59,7 +60,7 @@ pub enum Rule {
 }
 
 impl Rule {
-    pub const ALL: [Rule; 27] = [
+    pub const ALL: [Rule; 28] = [
         Rule::SlowQuery,
         Rule::NPlusOne,
         Rule::SelectStar,
@@ -81,6 +82,7 @@ impl Rule {
         Rule::FullScan,
         Rule::BadEstimate,
         Rule::PlanRegressed,
+        Rule::BlockedByLock,
         Rule::IdleInTransaction,
         Rule::ChattyTransaction,
         Rule::ConnectionChurn,
@@ -112,6 +114,7 @@ impl Rule {
             Rule::FullScan => "full_scan",
             Rule::BadEstimate => "bad_estimate",
             Rule::PlanRegressed => "plan_regressed",
+            Rule::BlockedByLock => "blocked_by_lock",
             Rule::IdleInTransaction => "idle_in_transaction",
             Rule::ChattyTransaction => "chatty_transaction",
             Rule::ConnectionChurn => "connection_churn",
