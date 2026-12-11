@@ -115,6 +115,9 @@ pub fn hint(rule: Rule) -> &'static str {
         Rule::RepeatedCount => "Count once and reuse it, or keep a counter or estimate.",
         Rule::FullScan => "Add an index on the columns the query filters or joins on.",
         Rule::BadEstimate => "Run ANALYZE on the table so the planner has current statistics.",
+        Rule::PlanRegressed => {
+            "Compare the two plans, then check for a dropped index or stale statistics."
+        }
         Rule::IdleInTransaction => "Commit or roll back right after the last statement.",
         Rule::ChattyTransaction => "Batch the statements or use one set-based statement.",
         Rule::ConnectionChurn => "Reuse connections with a connection pool.",

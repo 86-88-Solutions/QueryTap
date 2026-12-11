@@ -21,6 +21,7 @@ export type Rule =
   | 'repeated_count'
   | 'full_scan'
   | 'bad_estimate'
+  | 'plan_regressed'
   | 'idle_in_transaction'
   | 'chatty_transaction'
   | 'connection_churn'

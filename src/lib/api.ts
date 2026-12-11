@@ -1,5 +1,6 @@
 import { askAiApi } from './api/askai';
 import { autoExplainApi } from './api/autoexplain';
+import { planHistoryApi } from './api/planhistory';
 import { caApi } from './api/ca';
 import { explainApi } from './api/explain';
 import { exportApi } from './api/export';
@@ -17,6 +18,7 @@ export * from './api/explain';
 export * from './api/export';
 export * from './api/listeners';
 export * from './api/masking';
+export * from './api/planhistory';
 export * from './api/queries';
 export * from './api/rules';
 export * from './api/stats';
@@ -38,4 +40,5 @@ export const api = {
   ...explainApi,
   ...statsApi,
   ...autoExplainApi,
+  ...planHistoryApi,
 };

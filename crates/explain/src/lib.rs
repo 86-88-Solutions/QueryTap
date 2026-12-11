@@ -2,6 +2,7 @@
 //! engine-neutral tree. Each engine lives in its own module with the same shape as `postgres`.
 
 mod classify;
+mod compare;
 mod findings;
 mod plan;
 mod postgres;
@@ -13,6 +14,7 @@ use std::fmt;
 use querytap_proxy::Upstream;
 
 pub use classify::{explainable, writes};
+pub use compare::{COST_FACTOR, COST_FLOOR, worse};
 pub use findings::{Finding, Kind, findings};
 pub use plan::{Detail, Plan, PlanNode, TableRef};
 
