@@ -1,20 +1,24 @@
 <script lang="ts">
+  import AskAi from './settings/AskAi.svelte';
   import AutoExplain from './settings/AutoExplain.svelte';
   import Capture from './settings/Capture.svelte';
   import Rules from './settings/Rules.svelte';
   import TlsCa from './settings/TlsCa.svelte';
   import Storage from './settings/Storage.svelte';
   import Updates from './settings/Updates.svelte';
+  import { nav } from '../lib/nav.svelte';
 
   const sections = [
     { id: 'storage', label: 'Storage and retention' },
     { id: 'capture', label: 'Capture and masking' },
     { id: 'rules', label: 'Detection rules' },
     { id: 'autoexplain', label: 'Auto-EXPLAIN' },
+    { id: 'askai', label: 'Ask AI' },
     { id: 'tls', label: 'TLS and local CA' },
     { id: 'updates', label: 'Updates' },
   ];
-  let current = $state('storage');
+  let current = $state(nav.settingsSection || 'storage');
+  nav.settingsSection = '';
 </script>
 
 <header>
@@ -42,6 +46,8 @@
       <Rules />
     {:else if current === 'autoexplain'}
       <AutoExplain />
+    {:else if current === 'askai'}
+      <AskAi />
     {:else if current === 'tls'}
       <TlsCa />
     {:else if current === 'updates'}

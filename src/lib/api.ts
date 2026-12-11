@@ -1,3 +1,4 @@
+import { askAiApi } from './api/askai';
 import { autoExplainApi } from './api/autoexplain';
 import { caApi } from './api/ca';
 import { explainApi } from './api/explain';
@@ -9,6 +10,7 @@ import { rulesApi } from './api/rules';
 import { statsApi } from './api/stats';
 import { storageApi } from './api/storage';
 import { tuningApi } from './api/tuning';
+export * from './api/askai';
 export * from './api/autoexplain';
 export * from './api/ca';
 export * from './api/explain';
@@ -24,6 +26,7 @@ export * from './api/tuning';
 // One file per feature in ./api. Add a feature's types and calls there, then list it here.
 
 export const api = {
+  ...askAiApi,
   ...storageApi,
   ...listenersApi,
   ...queriesApi,

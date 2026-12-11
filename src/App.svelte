@@ -2,6 +2,7 @@
   import Mark from './lib/Mark.svelte';
   import UpdateNotice from './lib/UpdateNotice.svelte';
   import type { QueryFilter } from './lib/api';
+  import { nav } from './lib/nav.svelte';
   import Issues from './views/Issues.svelte';
   import Listeners from './views/Listeners.svelte';
   import QueryGroups from './views/QueryGroups.svelte';
@@ -19,6 +20,13 @@
   ];
   let current = $state('listeners');
   let logFilter = $state<QueryFilter>({});
+
+  $effect(() => {
+    if (nav.view) {
+      current = nav.view;
+      nav.view = '';
+    }
+  });
 </script>
 
 <div class="app">

@@ -1,3 +1,4 @@
+mod askai;
 mod autoexplain;
 mod ca;
 mod client_cert;
@@ -48,6 +49,12 @@ pub fn run() {
             commands::explain::explain_login,
             commands::explain::explain_writes,
             commands::explain::explain_query,
+            commands::askai::ask_ai_settings,
+            commands::askai::set_ask_ai_settings,
+            commands::askai::ask_ai_models,
+            commands::askai::test_ask_ai,
+            commands::askai::ask_ai_preview,
+            commands::askai::ask_ai,
             commands::autoexplain::auto_explain,
             commands::autoexplain::set_auto_explain,
             commands::autoexplain::query_plan,
