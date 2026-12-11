@@ -50,6 +50,8 @@ pub struct CaStatus {
     /// Seconds since the Unix epoch.
     pub expires: i64,
     pub cert_path: String,
+    /// Whether the system trust store holds this CA.
+    pub trusted: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -125,6 +127,7 @@ impl CaStore {
         };
         let info = ca.info().map_err(|e| e.to_string())?;
         Ok(Some(CaStatus {
+            trusted: self.is_trusted(&info.thumbprint),
             name: info.name,
             fingerprint: info.fingerprint,
             expires: info.expires,
@@ -167,56 +170,178 @@ impl CaStore {
     }
 
     /// Adds the CA to the system trust store. The OS asks for administrator rights.
-    pub fn trust(&self) -> Result<(), String> {
+    pub fn trust(&self, how: Elevation) -> Result<(), String> {
         self.ensure()?;
-        let output = trust_command(&self.cert_path)
-            .output()
-            .map_err(|e| format!("Could not start the trust command: {e}"))?;
-        if output.status.success() {
-            return Ok(());
-        }
-        let text = String::from_utf8_lossy(&output.stderr);
-        let text = text.trim();
-        Err(if text.is_empty() {
-            "The CA was not added. Administrator approval was declined or failed.".into()
-        } else {
-            format!("The CA was not added: {text}")
-        })
+        run(store::trust(&self.cert_path, how), "add the CA")
+    }
+
+    /// Removes the CA from the system trust store.
+    pub fn untrust(&self, how: Elevation) -> Result<(), String> {
+        let thumbprint = self.ensure()?.info().map_err(|e| e.to_string())?.thumbprint;
+        run(
+            store::untrust(&self.cert_path, &thumbprint, how),
+            "remove the CA",
+        )
+    }
+
+    fn is_trusted(&self, thumbprint: &str) -> bool {
+        store::is_trusted(&self.cert_path, thumbprint)
     }
 }
 
-#[cfg(target_os = "macos")]
-fn trust_command(cert: &Path) -> Command {
-    let script = format!(
-        "do shell script \"security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain '{}'\" with administrator privileges",
-        cert.display()
-    );
-    let mut command = Command::new("osascript");
-    command.args(["-e", &script]);
+/// How a command that needs administrator rights gets them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Elevation {
+    /// Ask the user through the OS prompt.
+    Prompt,
+    /// Use `sudo`. For unattended runs such as CI, on macOS and Linux.
+    Sudo,
+}
+
+fn run(mut command: Command, what: &str) -> Result<(), String> {
+    let output = command
+        .output()
+        .map_err(|e| format!("Could not start the command to {what}: {e}"))?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let text = String::from_utf8_lossy(&output.stderr);
+    let text = text.trim();
+    Err(if text.is_empty() {
+        format!("Could not {what}. Administrator approval was declined or failed.")
+    } else {
+        format!("Could not {what}: {text}")
+    })
+}
+
+#[cfg(unix)]
+fn quote(path: &Path) -> String {
+    format!("'{}'", path.display().to_string().replace('\'', "'\\''"))
+}
+
+#[cfg(unix)]
+fn sudo(script: &str) -> Command {
+    let mut command = Command::new("sudo");
+    command.args(["sh", "-c", script]);
     command
+}
+
+#[cfg(target_os = "macos")]
+mod store {
+    use super::*;
+
+    const KEYCHAIN: &str = "/Library/Keychains/System.keychain";
+
+    fn elevate(script: String, how: Elevation) -> Command {
+        if how == Elevation::Sudo {
+            return sudo(&script);
+        }
+        let mut command = Command::new("osascript");
+        command.args([
+            "-e",
+            &format!("do shell script \"{script}\" with administrator privileges"),
+        ]);
+        command
+    }
+
+    pub fn trust(cert: &Path, how: Elevation) -> Command {
+        let script = format!(
+            "security add-trusted-cert -d -r trustRoot -k {KEYCHAIN} {}",
+            quote(cert)
+        );
+        elevate(script, how)
+    }
+
+    pub fn untrust(cert: &Path, thumbprint: &str, how: Elevation) -> Command {
+        let script = format!(
+            "security remove-trusted-cert -d {}; security delete-certificate -Z {thumbprint} -t {KEYCHAIN}",
+            quote(cert)
+        );
+        elevate(script, how)
+    }
+
+    pub fn is_trusted(_: &Path, thumbprint: &str) -> bool {
+        Command::new("security")
+            .args(["find-certificate", "-a", "-Z", KEYCHAIN])
+            .output()
+            .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains(thumbprint))
+    }
 }
 
 #[cfg(windows)]
-fn trust_command(cert: &Path) -> Command {
-    let script = format!(
-        "$p = Start-Process certutil -ArgumentList '-addstore','-f','Root','{}' -Verb RunAs -Wait -PassThru -WindowStyle Hidden; exit $p.ExitCode",
-        cert.display()
-    );
-    let mut command = Command::new("powershell");
-    command.args(["-NoProfile", "-Command", &script]);
-    command
+mod store {
+    use super::*;
+
+    fn elevate(arguments: String) -> Command {
+        let script = format!(
+            "$p = Start-Process certutil -ArgumentList '{}' -Verb RunAs -Wait -PassThru -WindowStyle Hidden; exit $p.ExitCode",
+            arguments.replace('\'', "''")
+        );
+        let mut command = Command::new("powershell");
+        command.args(["-NoProfile", "-Command", &script]);
+        command
+    }
+
+    pub fn trust(cert: &Path, _: Elevation) -> Command {
+        elevate(format!("-addstore -f Root \"{}\"", cert.display()))
+    }
+
+    pub fn untrust(_: &Path, thumbprint: &str, _: Elevation) -> Command {
+        elevate(format!("-delstore Root {thumbprint}"))
+    }
+
+    pub fn is_trusted(_: &Path, thumbprint: &str) -> bool {
+        Command::new("certutil")
+            .args(["-store", "Root", thumbprint])
+            .output()
+            .is_ok_and(|o| o.status.success())
+    }
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]
-fn trust_command(cert: &Path) -> Command {
-    let script = r#"if [ -d /etc/pki/ca-trust/source/anchors ]; then
-  cp "$1" /etc/pki/ca-trust/source/anchors/querytap-local-ca.pem && update-ca-trust
-else
-  cp "$1" /usr/local/share/ca-certificates/querytap-local-ca.crt && update-ca-certificates
-fi"#;
-    let mut command = Command::new("pkexec");
-    command.args(["sh", "-c", script, "sh"]).arg(cert);
-    command
+mod store {
+    use super::*;
+
+    const DEBIAN: &str = "/usr/local/share/ca-certificates/querytap-local-ca.crt";
+    const FEDORA: &str = "/etc/pki/ca-trust/source/anchors/querytap-local-ca.pem";
+
+    fn fedora() -> bool {
+        Path::new("/etc/pki/ca-trust/source/anchors").is_dir()
+    }
+
+    fn elevate(script: String, how: Elevation) -> Command {
+        if how == Elevation::Sudo {
+            return sudo(&script);
+        }
+        let mut command = Command::new("pkexec");
+        command.args(["sh", "-c", &script]);
+        command
+    }
+
+    pub fn trust(cert: &Path, how: Elevation) -> Command {
+        let cert = quote(cert);
+        let script = if fedora() {
+            format!("cp {cert} {FEDORA} && update-ca-trust")
+        } else {
+            format!("cp {cert} {DEBIAN} && update-ca-certificates")
+        };
+        elevate(script, how)
+    }
+
+    pub fn untrust(_: &Path, _: &str, how: Elevation) -> Command {
+        let script = if fedora() {
+            format!("rm -f {FEDORA} && update-ca-trust")
+        } else {
+            format!("rm -f {DEBIAN} && update-ca-certificates --fresh")
+        };
+        elevate(script, how)
+    }
+
+    pub fn is_trusted(cert: &Path, _: &str) -> bool {
+        [DEBIAN, FEDORA]
+            .iter()
+            .any(|p| std::fs::read(p).is_ok_and(|b| std::fs::read(cert).is_ok_and(|c| b == c)))
+    }
 }
 
 #[cfg(test)]
@@ -286,6 +411,23 @@ mod tests {
         assert_eq!(jks.password.as_ref().map(String::len), Some(12));
         assert_eq!(fs::read(&jks.path).unwrap()[..4], [0xFE, 0xED, 0xFE, 0xED]);
         assert!(store.export("p12", &dir).is_err());
+    }
+
+    /// Changes the real system trust store, so CI runs it on throwaway runners only.
+    #[test]
+    #[ignore = "changes the system trust store and needs administrator rights"]
+    fn trusts_and_untrusts_in_the_system_store() {
+        let store = store(&tempdir("system-trust"));
+        let thumbprint = store.ensure().unwrap().info().unwrap().thumbprint;
+        assert!(!store.is_trusted(&thumbprint));
+        store.trust(Elevation::Sudo).unwrap();
+        assert!(store.is_trusted(&thumbprint), "the CA is not in the store");
+        assert!(store.status().unwrap().unwrap().trusted);
+        store.untrust(Elevation::Sudo).unwrap();
+        assert!(
+            !store.is_trusted(&thumbprint),
+            "the CA is still in the store"
+        );
     }
 
     fn tempdir(name: &str) -> PathBuf {

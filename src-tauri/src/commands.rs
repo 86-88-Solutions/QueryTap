@@ -5,7 +5,7 @@ use querytap_store::{
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
-use crate::ca::{CaStatus, Export};
+use crate::ca::{CaStatus, Elevation, Export};
 use crate::listeners::{ListenerStatus, validate};
 use crate::state::{AppState, listeners_changed, now_ms};
 
@@ -228,7 +228,15 @@ pub async fn export_ca(
 #[tauri::command]
 pub async fn trust_ca(state: State<'_, AppState>) -> CmdResult<()> {
     let ca = state.ca.clone();
-    tauri::async_runtime::spawn_blocking(move || ca.trust())
+    tauri::async_runtime::spawn_blocking(move || ca.trust(Elevation::Prompt))
+        .await
+        .map_err(err)?
+}
+
+#[tauri::command]
+pub async fn untrust_ca(state: State<'_, AppState>) -> CmdResult<()> {
+    let ca = state.ca.clone();
+    tauri::async_runtime::spawn_blocking(move || ca.untrust(Elevation::Prompt))
         .await
         .map_err(err)?
 }

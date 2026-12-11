@@ -43,7 +43,14 @@
   const trust = () =>
     run(async () => {
       await api.trustCa();
+      await load();
       return 'Added the CA to the system trust store.';
+    });
+  const untrust = () =>
+    run(async () => {
+      await api.untrustCa();
+      await load();
+      return 'Removed the CA from the system trust store.';
     });
   const save = (format: 'pem' | 'jks') =>
     run(async () => {
@@ -68,15 +75,21 @@
       <dd><code>{ca.fingerprint}</code></dd>
       <dt>Certificate</dt>
       <dd><code>{ca.certPath}</code></dd>
+      <dt>System store</dt>
+      <dd>{ca.trusted ? 'Trusted' : 'Not trusted'}</dd>
     </dl>
     <div class="actions">
-      <button class="primary" disabled={busy} onclick={trust}>Trust in system store</button>
+      {#if ca.trusted}
+        <button disabled={busy} onclick={untrust}>Remove from system store</button>
+      {:else}
+        <button class="primary" disabled={busy} onclick={trust}>Trust in system store</button>
+      {/if}
       <button disabled={busy} onclick={() => save('pem')}>Export PEM</button>
       <button disabled={busy} onclick={() => save('jks')}>Export Java truststore</button>
     </div>
     <p class="muted">
-      Trusting asks for administrator rights. Exports go to your Downloads folder. Each Java
-      truststore export shows its password once.
+      Trusting and removing ask for administrator rights. Exports go to your Downloads folder. Each
+      Java truststore export shows its password once.
     </p>
     <div class="actions">
       {#if confirming}

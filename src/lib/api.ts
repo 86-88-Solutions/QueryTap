@@ -36,6 +36,7 @@ export type CaStatus = {
   fingerprint: string;
   expires: number;
   certPath: string;
+  trusted: boolean;
 };
 
 export type CaExport = { path: string; password: string | null };
@@ -140,6 +141,7 @@ export const api = {
   regenerateCa: () => invoke<CaStatus>('regenerate_ca'),
   exportCa: (format: 'pem' | 'jks') => invoke<CaExport>('export_ca', { format }),
   trustCa: () => invoke<void>('trust_ca'),
+  untrustCa: () => invoke<void>('untrust_ca'),
   tuning: () => invoke<Tuning>('tuning'),
   setTuning: (tuning: Tuning) => invoke<void>('set_tuning', { tuning }),
   muteQuery: (fingerprint: string) => invoke<void>('mute_query', { fingerprint }),

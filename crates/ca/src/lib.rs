@@ -9,6 +9,7 @@ use rcgen::{
     BasicConstraints, CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose,
     GeneralSubtree, IsCa, Issuer, KeyPair, KeyUsagePurpose, NameConstraints, SanType,
 };
+use sha1::Sha1;
 use sha2::{Digest, Sha256};
 use time::{Duration, OffsetDateTime};
 
@@ -67,6 +68,8 @@ pub struct Leaf {
 pub struct Info {
     pub name: String,
     pub fingerprint: String,
+    /// SHA-1 thumbprint in upper case hex, the id Windows and macOS use for a certificate.
+    pub thumbprint: String,
     /// Seconds since the Unix epoch.
     pub expires: i64,
 }
@@ -150,6 +153,10 @@ impl Ca {
         Ok(Info {
             name: CA_NAME.into(),
             fingerprint,
+            thumbprint: Sha1::digest(&der)
+                .iter()
+                .map(|b| format!("{b:02X}"))
+                .collect(),
             expires: cert.validity().not_after.timestamp(),
         })
     }
@@ -219,6 +226,7 @@ mod tests {
         let info = ca.info().unwrap();
         assert_eq!(info.name, "QueryTap local CA");
         assert_eq!(info.fingerprint.split(':').count(), 32);
+        assert_eq!(info.thumbprint.len(), 40);
         assert!(info.expires > OffsetDateTime::now_utc().unix_timestamp() + 86_400 * 3_000);
         assert!(again.issue_loopback().is_ok());
     }

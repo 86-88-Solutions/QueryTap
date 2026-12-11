@@ -33,12 +33,25 @@ Open **Settings, TLS and local CA** to manage it.
 
 | Action | What it does |
 | --- | --- |
-| Trust in system store | Adds the CA to the system trust store. The OS asks for administrator rights. |
+| Trust in system store | Adds the CA to the system trust store. The OS asks for administrator rights. Once trusted, the button changes to **Remove from system store**. |
 | Export PEM | Saves `querytap-local-ca.pem` to your Downloads folder. |
 | Export Java truststore | Saves `querytap-local-ca.jks` to your Downloads folder. QueryTap shows a new random password for the file after the export. |
 | Regenerate CA | Replaces the CA after you confirm. Running listeners restart. Trust and export the new CA again. |
 
 The CA lasts 10 years. Each listener certificate lasts one year and QueryTap issues a new one whenever the listener starts.
+
+### Trust it by hand
+
+If the button fails, or you prefer to do it yourself, export the PEM and add it with the OS tools. Run these as an administrator.
+
+| System | Add | Remove |
+| --- | --- | --- |
+| macOS | `sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain querytap-local-ca.pem` | Open Keychain Access, find QueryTap local CA in System and delete it. |
+| Windows | `certutil -addstore -f Root querytap-local-ca.pem` | `certutil -delstore Root "QueryTap local CA"` |
+| Debian and Ubuntu | `sudo cp querytap-local-ca.pem /usr/local/share/ca-certificates/querytap-local-ca.crt && sudo update-ca-certificates` | `sudo rm /usr/local/share/ca-certificates/querytap-local-ca.crt && sudo update-ca-certificates --fresh` |
+| Fedora and RHEL | `sudo cp querytap-local-ca.pem /etc/pki/ca-trust/source/anchors/ && sudo update-ca-trust` | `sudo rm /etc/pki/ca-trust/source/anchors/querytap-local-ca.pem && sudo update-ca-trust` |
+
+Regenerating the CA does not remove the old one from the system store. Remove it first.
 
 ## Connect your app
 

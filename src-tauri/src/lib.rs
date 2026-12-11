@@ -38,6 +38,7 @@ pub fn run() {
             commands::regenerate_ca,
             commands::export_ca,
             commands::trust_ca,
+            commands::untrust_ca,
             commands::masking,
             commands::set_masking,
         ])

@@ -92,6 +92,11 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked
 
+      # Adds the local CA to the runner's system trust store and removes it again.
+      # The runner is a throwaway VM with administrator rights and no prompt.
+      - name: Trust and untrust the local CA
+        run: cargo test -p querytap --lib --locked -- --ignored trusts_and_untrusts
+
   frontend:
     name: Frontend
     needs: changes
