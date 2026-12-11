@@ -1,8 +1,10 @@
 //! Query fingerprints and the detection rules that run on every captured query.
 
 mod fingerprint;
+mod shape;
 
 pub use fingerprint::{fingerprint, select_star_without_limit, select_without_limit};
+pub use shape::{Shapes, shapes};
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -17,6 +19,9 @@ pub enum Rule {
     LongTransaction,
     UnboundedResult,
     UnknownTraffic,
+    WriteWithoutWhere,
+    LeadingWildcardLike,
+    LimitWithoutOrder,
 }
 
 impl Rule {
@@ -28,6 +33,9 @@ impl Rule {
             Rule::LongTransaction => "long_transaction",
             Rule::UnboundedResult => "unbounded_result",
             Rule::UnknownTraffic => "unknown_traffic",
+            Rule::WriteWithoutWhere => "write_without_where",
+            Rule::LeadingWildcardLike => "leading_wildcard_like",
+            Rule::LimitWithoutOrder => "limit_without_order",
         }
     }
 
@@ -39,6 +47,9 @@ impl Rule {
             Rule::LongTransaction,
             Rule::UnboundedResult,
             Rule::UnknownTraffic,
+            Rule::WriteWithoutWhere,
+            Rule::LeadingWildcardLike,
+            Rule::LimitWithoutOrder,
         ]
         .into_iter()
         .find(|r| r.as_str() == s)
@@ -67,6 +78,9 @@ pub struct Rules {
     pub unbounded_result_rows: u64,
     pub unbounded_result_bytes: u64,
     pub unknown_traffic: bool,
+    pub write_without_where: bool,
+    pub leading_wildcard_like: bool,
+    pub limit_without_order: bool,
 }
 
 impl Default for Rules {
@@ -85,6 +99,9 @@ impl Default for Rules {
             unbounded_result_rows: 5_000,
             unbounded_result_bytes: 4 << 20,
             unknown_traffic: true,
+            write_without_where: true,
+            leading_wildcard_like: true,
+            limit_without_order: true,
         }
     }
 }
@@ -212,6 +229,34 @@ impl Detector {
 
         self.check_transaction(connection, started_at_ms, duration_us, runtime, &mut issues);
         self.check_unbounded(&fingerprint, sql, runtime, &mut issues);
+        if rules.write_without_where || rules.leading_wildcard_like || rules.limit_without_order {
+            let found = shapes(sql);
+            let hits = [
+                (
+                    rules.write_without_where && found.write_without_where,
+                    Rule::WriteWithoutWhere,
+                    "Updates or deletes every row: no WHERE, or a WHERE that is always true.",
+                ),
+                (
+                    rules.leading_wildcard_like && found.leading_wildcard_like,
+                    Rule::LeadingWildcardLike,
+                    "LIKE pattern starts with a wildcard, so an index cannot be used.",
+                ),
+                (
+                    rules.limit_without_order && found.limit_without_order,
+                    Rule::LimitWithoutOrder,
+                    "LIMIT with no ORDER BY returns an arbitrary set of rows.",
+                ),
+            ];
+            for (hit, rule, detail) in hits {
+                if hit {
+                    issues.push(Issue {
+                        rule,
+                        detail: detail.into(),
+                    });
+                }
+            }
+        }
 
         Analysis {
             fingerprint,

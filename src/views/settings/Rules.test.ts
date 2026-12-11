@@ -22,6 +22,9 @@ test('saves rule changes', async () => {
         unboundedResultRows: 5000,
         unboundedResultBytes: 4194304,
         unknownTraffic: true,
+        writeWithoutWhere: true,
+        leadingWildcardLike: true,
+        limitWithoutOrder: true,
       };
     }
     if (cmd === 'set_rules') saved.push((args as { rules: RuleSettings }).rules);
@@ -31,7 +34,14 @@ test('saves rule changes', async () => {
   await fireEvent.input(limit, { target: { value: '50' } });
   await fireEvent.change(limit);
   await fireEvent.click(screen.getByRole('checkbox', { name: 'SELECT * without LIMIT' }));
-  await waitFor(() => expect(saved.at(-1)).toMatchObject({ slowQueryMs: 50, selectStar: false }));
+  await fireEvent.click(screen.getByRole('checkbox', { name: 'LIMIT without ORDER BY' }));
+  await waitFor(() =>
+    expect(saved.at(-1)).toMatchObject({
+      slowQueryMs: 50,
+      selectStar: false,
+      limitWithoutOrder: false,
+    }),
+  );
 
   const idle = screen.getByLabelText('Idle longer than (ms)');
   await fireEvent.input(idle, { target: { value: '2000' } });

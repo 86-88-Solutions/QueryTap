@@ -21,11 +21,12 @@ At release time, rename "Unreleased" to the version and date, for example
 The release workflow uses that section as the GitHub release notes.
 -->
 
-## [Unreleased]
+## Unreleased
 
 ### Added
 
-- Detection rules for long open transactions, idle connections inside a transaction, unbounded `SELECT` results and traffic QueryTap cannot decode or only forwards, with limits you can edit in Settings. See [Detection rules](https://querytap.app/docs/detection-rules/).
+- Three more detection rules flag risky query shapes: `UPDATE` or `DELETE` without `WHERE`, `LIKE` with a leading wildcard, and `LIMIT` without `ORDER BY`. Turn each on or off in Settings. See [Detection rules](https://querytap.app/docs/detection-rules/). (#42)
+- Detection rules for long open transactions, idle connections inside a transaction, unbounded `SELECT` results and traffic QueryTap cannot decode or only forwards, with limits you can edit in Settings. See [Detection rules](https://querytap.app/docs/detection-rules/). (#49)
 
 ## [0.1.0] - 2026-12-10
 
@@ -40,5 +41,4 @@ The first release: a PostgreSQL proxy with a query log and detection rules, for 
 - Detection rules for slow queries, N+1 patterns and `SELECT *` without `LIMIT`, with an Issues screen that groups them by query shape. See [Detection rules](https://querytap.app/docs/detection-rules/). (#28)
 - Local capture storage with a retention period and size cap. See [Settings](https://querytap.app/docs/settings/). (#26)
 
-[Unreleased]: https://github.com/86-88-Solutions/QueryTap/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/86-88-Solutions/QueryTap/releases/tag/v0.1.0
