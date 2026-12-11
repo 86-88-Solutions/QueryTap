@@ -36,6 +36,10 @@ The shape rules read the SQL text, so they also see queries inside subqueries an
 
 The repetition rules count per connection. **Same query repeated** compares the SQL together with the parameter values, so `where id = $1` with different ids is not a repeat. It ignores writes. **Statement prepared again and again** counts executions that came right after a new `Parse` message. A statement prepared once and executed many times is fine. **Repeated `COUNT(*)`** counts unfiltered counts per table, ignoring the schema prefix. Each of these raises one issue when a run reaches the limit, and the next run after a pause raises a new one.
 
+![The Detection rules settings with the deep OFFSET, IN list and ORDER BY random() rules and their limits](../../../assets/screenshots/detection-rules/query-shape-settings.png)
+
+![The Issues screen with repeated query, COUNT(*), NOT IN, join, ORDER BY random(), IN list and OFFSET flags](../../../assets/screenshots/detection-rules/query-shape-issues.png)
+
 ## Issues
 
 **Issues** groups flagged queries by rule and query shape. A query shape is the query with its values replaced by `?`, so `where id = 7` and `where id = 9` count as one shape.
