@@ -110,3 +110,34 @@ test('flags issues and filters to one query shape', async () => {
   await fireEvent.click(screen.getByRole('button', { name: /N\+1 pattern/ }));
   await waitFor(() => expect(filters.at(-1)?.rule).toBeUndefined());
 });
+
+test('copies a query with its parameters inlined from the detail and the context menu', async () => {
+  const written: string[] = [];
+  Object.assign(navigator, { clipboard: { writeText: async (t: string) => void written.push(t) } });
+  mockIPC(
+    (cmd, args) => {
+      if (cmd === 'listeners') return [{ id: 1, name: 'orders-db' }];
+      if (cmd === 'queries')
+        return [record(2, 'select * from orders where id = $1', { params: ['42'] })];
+      if (cmd === 'inline_params') return (args as { sql: string }).sql.replace('$1', '42');
+    },
+    { shouldMockEvents: true },
+  );
+  render(QueryLog);
+  const row = await screen.findByText('select * from orders where id = $1');
+  await fireEvent.click(row);
+  await fireEvent.click(screen.getByRole('button', { name: 'Copy with parameters' }));
+  await fireEvent.contextMenu(row);
+  await fireEvent.click(
+    await screen.findByRole('menuitem', { name: 'Copy query with parameters' }),
+  );
+  await waitFor(() => expect(written).toHaveLength(2));
+  expect(written[1]).toBe('select * from orders where id = 42');
+});
+
+test('opens the export dialog from the toolbar', async () => {
+  backend([record(1, 'select 1')]);
+  render(QueryLog);
+  await fireEvent.click(await screen.findByRole('button', { name: 'Export' }));
+  expect(screen.getByRole('dialog', { name: 'Export queries' })).toBeTruthy();
+});

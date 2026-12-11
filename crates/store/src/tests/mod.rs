@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use querytap_proxy::pg::Session;
@@ -5,6 +6,7 @@ use querytap_proxy::{Capture, ConnectionInfo, DbError, Event, Protocol, QueryEve
 
 use super::*;
 
+mod export;
 mod issues;
 mod listeners;
 mod masking;

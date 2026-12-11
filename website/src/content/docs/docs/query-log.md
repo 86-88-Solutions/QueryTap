@@ -41,6 +41,35 @@ Values hidden by [masking](/docs/settings/#capture-and-masking) show as `***`. *
 - Filter by listener, by status (OK or errors), and by minimum duration (10 ms, 100 ms or 1 s).
 - **Issues only** shows queries that a rule flagged.
 
+## Copy a query with its parameters
+
+A query sent with bound parameters shows `$1`, `$2` and so on in its SQL. **Copy with parameters** in the details, or **Copy query with parameters** in the menu you get by right-clicking a row, copies the statement with the values written in as SQL literals, so it runs as is in a SQL console.
+
+![The row menu with Copy query with parameters and Export this query](../../../assets/screenshots/query-log/copy-with-parameters.png)
+
+- `NULL` stays `NULL`. Plain numbers are written as numbers. Everything else is a string in single quotes, with quotes inside doubled (`'O''Brien'`).
+- Placeholders inside strings, quoted names, comments and dollar-quoted text are left alone.
+- Masked values are copied as `'***'`.
+
+## Export the log
+
+_Added in 0.3.0._
+
+**Export** in the toolbar saves queries to a file in your Downloads folder. Choose what to export:
+
+- **The current view**, with the search and filters you have set. Every matching query is written, not only the rows loaded on screen. Large logs are written in pages, so they never need to fit in memory.
+- **The selected query**, also in the row menu as **Export this query**.
+
+![The Export queries dialog with the current view, JSON format and a file name](../../../assets/screenshots/query-log/export-dialog.png)
+
+Each query has these fields: time (UTC, ISO 8601), duration in microseconds, connection, listener, statement, parameters, row count, error and issues. Result rows are not exported. Values masked when captured are masked in the file too.
+
+| Format | Layout |
+| --- | --- |
+| JSON | One array with an object per query. Parameters are an array, with `null` for `NULL`. Error and issues are objects. |
+| CSV | A header row and one line per query, quoted as in RFC 4180, so newlines and commas in SQL are safe. Parameters are a JSON array in one column. |
+| Markdown | A section per query with the SQL in a code block, the parameters as a list, and any error or issue. Fits a bug report. |
+
 ## Pause and clear
 
 **Pause** stops live updates so the list holds still. Resume to load what arrived in the meantime. If you scroll down, new queries wait behind a button at the top instead of moving the list.

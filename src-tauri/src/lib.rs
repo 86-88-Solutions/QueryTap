@@ -42,6 +42,8 @@ pub fn run() {
             commands::ca::untrust_ca,
             commands::masking::masking,
             commands::masking::set_masking,
+            commands::export::export_log,
+            commands::export::inline_params,
             updates::update_settings,
             updates::set_update_settings,
             updates::check_for_updates,
