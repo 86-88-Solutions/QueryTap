@@ -130,7 +130,6 @@ jobs:
     env:
       QUERYTAP_TEST_PG: postgres://postgres:postgres@localhost:5432/postgres
       QUERYTAP_TEST_PG_TLS: postgres://postgres:postgres@localhost:5433/postgres
-      QUERYTAP_TEST_PG_CA: ${{ runner.temp }}/tls/ca.crt
       QUERYTAP_PGJDBC_JAR: ${{ github.workspace }}/target/postgresql.jar
       PGJDBC_VERSION: 42.7.8
     steps:
@@ -167,6 +166,7 @@ jobs:
         run: |
           d="$RUNNER_TEMP/tls"
           mkdir "$d"
+          echo "QUERYTAP_TEST_PG_CA=$d/ca.crt" >> "$GITHUB_ENV"
           cd "$d"
           openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.crt -subj "/CN=QueryTap test CA" -days 2
           openssl req -newkey rsa:2048 -nodes -keyout server.key -out server.csr -subj "/CN=localhost"
