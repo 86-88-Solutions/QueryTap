@@ -2,7 +2,9 @@
 
 mod issues;
 mod listeners;
+mod masking;
 mod retention;
+mod tuning;
 mod writer;
 
 pub use issues::{IssueGroup, Rechecked};

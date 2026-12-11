@@ -1,0 +1,79 @@
+use super::*;
+
+#[test]
+fn settings_round_trip_with_defaults() {
+    let store = Store::open_in_memory().unwrap();
+    assert_eq!(store.retention().unwrap(), Retention::default());
+    let custom = Retention {
+        max_age_days: None,
+        max_bytes: Some(1 << 20),
+    };
+    store.set_retention(&custom).unwrap();
+    assert_eq!(store.retention().unwrap(), custom);
+}
+
+#[test]
+fn prunes_by_age() {
+    let mut store = Store::open_in_memory().unwrap();
+    let day = 24 * 60 * 60 * 1000;
+    let now = 30 * day;
+    store
+        .insert(&[
+            opened(1),
+            query(1, now - 8 * day, "old"),
+            closed(1, now - 8 * day),
+            opened(2),
+            query(2, now - day, "new"),
+        ])
+        .unwrap();
+    assert_eq!(store.prune(now).unwrap().queries, 1);
+    let left: Vec<_> = store.queries(&latest(10)).unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(&*left[0].sql, "new");
+
+    store
+        .set_retention(&Retention {
+            max_age_days: None,
+            max_bytes: None,
+        })
+        .unwrap();
+    assert_eq!(store.prune(now * 10).unwrap().queries, 0);
+}
+
+#[test]
+fn prunes_oldest_first_to_fit_the_size_cap() {
+    let mut store = Store::open_in_memory().unwrap();
+    let sql = "x".repeat(2000);
+    let events: Vec<_> = (0..3000).map(|i| query(1, i, &sql)).collect();
+    store.insert(&events).unwrap();
+    let before = store.usage().unwrap();
+    assert_eq!(before.queries, 3000);
+
+    let cap = before.bytes / 2;
+    store
+        .set_retention(&Retention {
+            max_age_days: None,
+            max_bytes: Some(cap),
+        })
+        .unwrap();
+    let pruned = store.prune(0).unwrap();
+    let after = store.usage().unwrap();
+    assert!(after.bytes <= cap, "{after:?} over {cap}");
+    assert_eq!(after.queries, 3000 - pruned.queries);
+    let newest = store.queries(&latest(1)).unwrap();
+    assert_eq!(newest[0].started_at_ms, 2999);
+}
+
+#[test]
+fn clear_deletes_captures_and_keeps_settings() {
+    let mut store = Store::open_in_memory().unwrap();
+    let custom = Retention {
+        max_age_days: Some(1),
+        max_bytes: None,
+    };
+    store.set_retention(&custom).unwrap();
+    store.insert(&[opened(1), query(1, 1, "select 1")]).unwrap();
+    store.clear().unwrap();
+    assert_eq!(store.usage().unwrap().queries, 0);
+    assert_eq!(store.retention().unwrap(), custom);
+}

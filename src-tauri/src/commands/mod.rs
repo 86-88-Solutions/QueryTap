@@ -1,0 +1,16 @@
+//! Tauri commands, one module per feature. Add a feature's commands in its own file and list it
+//! here and in the handler list in `lib.rs`.
+
+pub mod ca;
+pub mod listeners;
+pub mod masking;
+pub mod queries;
+pub mod rules;
+pub mod storage;
+pub mod tuning;
+
+pub(crate) type CmdResult<T> = Result<T, String>;
+
+pub(crate) fn err(e: impl ToString) -> String {
+    e.to_string()
+}

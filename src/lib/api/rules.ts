@@ -1,0 +1,51 @@
+import { invoke } from '@tauri-apps/api/core';
+
+export type Rule =
+  | 'slow_query'
+  | 'n_plus_one'
+  | 'select_star'
+  | 'long_transaction'
+  | 'unbounded_result'
+  | 'unknown_traffic'
+  | 'write_without_where'
+  | 'leading_wildcard_like'
+  | 'limit_without_order';
+
+export type Issue = { rule: Rule; detail: string };
+
+export type IssueGroup = {
+  rule: Rule;
+  fingerprint: string;
+  count: number;
+  lastSeenMs: number;
+  latestQuery: number;
+  detail: string;
+};
+
+export type Rechecked = { queries: number; issues: number };
+
+export type Rules = {
+  slowQuery: boolean;
+  slowQueryMs: number;
+  nPlusOne: boolean;
+  nPlusOneCount: number;
+  nPlusOneWindowMs: number;
+  selectStar: boolean;
+  longTransaction: boolean;
+  longTransactionMs: number;
+  idleInTransactionMs: number;
+  unboundedResult: boolean;
+  unboundedResultRows: number;
+  unboundedResultBytes: number;
+  unknownTraffic: boolean;
+  writeWithoutWhere: boolean;
+  leadingWildcardLike: boolean;
+  limitWithoutOrder: boolean;
+};
+
+export const rulesApi = {
+  rules: () => invoke<Rules>('rules'),
+  setRules: (rules: Rules) => invoke<void>('set_rules', { rules }),
+  recheck: (fromMs: number, toMs: number) => invoke<Rechecked>('recheck', { fromMs, toMs }),
+  issueGroups: () => invoke<IssueGroup[]>('issue_groups'),
+};
