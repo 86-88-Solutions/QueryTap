@@ -4,6 +4,7 @@
   import type { QueryFilter } from './lib/api';
   import Issues from './views/Issues.svelte';
   import Listeners from './views/Listeners.svelte';
+  import QueryGroups from './views/QueryGroups.svelte';
   import QueryLog from './views/QueryLog.svelte';
   import Settings from './views/Settings.svelte';
 
@@ -12,6 +13,7 @@
   const views: View[] = [
     { id: 'listeners', label: 'Listeners' },
     { id: 'log', label: 'Query log' },
+    { id: 'groups', label: 'Query groups' },
     { id: 'issues', label: 'Issues' },
     { id: 'settings', label: 'Settings' },
   ];
@@ -41,6 +43,13 @@
       {#key logFilter}
         <QueryLog initial={logFilter} />
       {/key}
+    {:else if current === 'groups'}
+      <QueryGroups
+        onshow={(fingerprint, listener) => {
+          logFilter = { fingerprint, listener };
+          current = 'log';
+        }}
+      />
     {:else if current === 'issues'}
       <Issues
         onshow={(g) => {
