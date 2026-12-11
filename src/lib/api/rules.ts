@@ -11,7 +11,13 @@ export type Rule =
   | 'leading_wildcard_like'
   | 'limit_without_order'
   | 'full_scan'
-  | 'bad_estimate';
+  | 'bad_estimate'
+  | 'idle_in_transaction'
+  | 'chatty_transaction'
+  | 'connection_churn'
+  | 'too_many_connections'
+  | 'error_spike'
+  | 'lock_conflict';
 
 export type Issue = { rule: Rule; detail: string };
 
@@ -45,6 +51,19 @@ export type Rules = {
   writeWithoutWhere: boolean;
   leadingWildcardLike: boolean;
   limitWithoutOrder: boolean;
+  idleInTransaction: boolean;
+  chattyTransaction: boolean;
+  chattyTransactionStatements: number;
+  connectionChurn: boolean;
+  connectionChurnCount: number;
+  connectionChurnWindowMs: number;
+  connectionChurnQueries: number;
+  tooManyConnections: boolean;
+  maxConnectionsPerClient: number;
+  errorSpike: boolean;
+  errorSpikeCount: number;
+  errorSpikeWindowMs: number;
+  lockConflict: boolean;
 };
 
 export const rulesApi = {

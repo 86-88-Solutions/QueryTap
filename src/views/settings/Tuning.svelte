@@ -38,10 +38,7 @@
     {
       toggle: 'longTransaction',
       title: 'Long open transaction',
-      limits: [
-        { key: 'longTransactionMs', label: 'Open longer than (ms)' },
-        { key: 'idleInTransactionMs', label: 'Idle longer than (ms)' },
-      ],
+      limits: [{ key: 'longTransactionMs', label: 'Open longer than (ms)' }],
     },
     {
       toggle: 'unboundedResult',
@@ -52,6 +49,39 @@
       ],
     },
     { toggle: 'unknownTraffic', title: 'Unknown traffic', limits: [] },
+    {
+      toggle: 'idleInTransaction',
+      title: 'Idle in transaction',
+      limits: [{ key: 'idleInTransactionMs', label: 'Idle longer than (ms)' }],
+    },
+    {
+      toggle: 'chattyTransaction',
+      title: 'Chatty transaction',
+      limits: [{ key: 'chattyTransactionStatements', label: 'Statements' }],
+    },
+    {
+      toggle: 'connectionChurn',
+      title: 'Connection churn',
+      limits: [
+        { key: 'connectionChurnCount', label: 'Connections' },
+        { key: 'connectionChurnWindowMs', label: 'Within (ms)' },
+        { key: 'connectionChurnQueries', label: 'Queries or fewer' },
+      ],
+    },
+    {
+      toggle: 'tooManyConnections',
+      title: 'Too many connections',
+      limits: [{ key: 'maxConnectionsPerClient', label: 'Open per client' }],
+    },
+    {
+      toggle: 'errorSpike',
+      title: 'Error spike',
+      limits: [
+        { key: 'errorSpikeCount', label: 'Errors' },
+        { key: 'errorSpikeWindowMs', label: 'Within (ms)' },
+      ],
+    },
+    { toggle: 'lockConflict', title: 'Deadlock or lock conflict', limits: [] },
   ];
   const excludable = (Object.keys(ruleTitle) as Rule[]).filter((r) => r !== 'unknown_traffic');
 

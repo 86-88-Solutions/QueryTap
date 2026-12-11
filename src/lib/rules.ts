@@ -12,6 +12,12 @@ export const ruleLabel: Record<Rule, string> = {
   limit_without_order: 'No ORDER BY',
   full_scan: 'Full scan',
   bad_estimate: 'Estimate',
+  idle_in_transaction: 'Idle in txn',
+  chatty_transaction: 'Chatty txn',
+  connection_churn: 'Churn',
+  too_many_connections: 'Connections',
+  error_spike: 'Errors',
+  lock_conflict: 'Lock conflict',
 };
 
 export const ruleTitle: Record<Rule, string> = {
@@ -26,4 +32,10 @@ export const ruleTitle: Record<Rule, string> = {
   limit_without_order: 'LIMIT without ORDER BY',
   full_scan: 'Full scan of a big table',
   bad_estimate: 'Row estimate far off',
+  idle_in_transaction: 'Idle in transaction',
+  chatty_transaction: 'Chatty transaction',
+  connection_churn: 'Connection churn',
+  too_many_connections: 'Too many connections',
+  error_spike: 'Error spike',
+  lock_conflict: 'Deadlock or lock conflict',
 };
