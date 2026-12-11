@@ -15,6 +15,16 @@ test('saves rule changes', async () => {
         nPlusOneCount: 10,
         nPlusOneWindowMs: 1000,
         selectStar: true,
+        longTransaction: true,
+        longTransactionMs: 10000,
+        idleInTransactionMs: 5000,
+        unboundedResult: true,
+        unboundedResultRows: 5000,
+        unboundedResultBytes: 4194304,
+        unknownTraffic: true,
+        writeWithoutWhere: true,
+        leadingWildcardLike: true,
+        limitWithoutOrder: true,
       };
     }
     if (cmd === 'set_rules') saved.push((args as { rules: RuleSettings }).rules);
@@ -24,5 +34,20 @@ test('saves rule changes', async () => {
   await fireEvent.input(limit, { target: { value: '50' } });
   await fireEvent.change(limit);
   await fireEvent.click(screen.getByRole('checkbox', { name: 'SELECT * without LIMIT' }));
-  await waitFor(() => expect(saved.at(-1)).toMatchObject({ slowQueryMs: 50, selectStar: false }));
+  await fireEvent.click(screen.getByRole('checkbox', { name: 'LIMIT without ORDER BY' }));
+  await waitFor(() =>
+    expect(saved.at(-1)).toMatchObject({
+      slowQueryMs: 50,
+      selectStar: false,
+      limitWithoutOrder: false,
+    }),
+  );
+
+  const idle = screen.getByLabelText('Idle longer than (ms)');
+  await fireEvent.input(idle, { target: { value: '2000' } });
+  await fireEvent.change(idle);
+  await fireEvent.click(screen.getByRole('checkbox', { name: 'Unknown traffic' }));
+  await waitFor(() =>
+    expect(saved.at(-1)).toMatchObject({ idleInTransactionMs: 2000, unknownTraffic: false }),
+  );
 });

@@ -18,11 +18,11 @@ fn keep_frontend(tag: u8) -> bool {
 }
 
 fn keep_backend(tag: u8) -> bool {
-    matches!(tag, b'C' | b'E' | b't')
+    matches!(tag, b'C' | b'E' | b't' | b'Z')
 }
 
 fn keep_backend_rows(tag: u8) -> bool {
-    matches!(tag, b'C' | b'E' | b't' | b'T' | b'D')
+    matches!(tag, b'C' | b'E' | b't' | b'Z' | b'T' | b'D')
 }
 
 #[derive(Debug, Clone)]
@@ -46,6 +46,8 @@ struct Exec {
     columns: Option<Columns>,
     rows: Vec<Vec<Option<String>>>,
     rows_truncated: bool,
+    bytes: u64,
+    idle_in_txn_ms: Option<u64>,
     command: Option<String>,
     error: Option<DbError>,
 }
@@ -63,6 +65,8 @@ impl Exec {
             columns: None,
             rows: Vec::new(),
             rows_truncated: false,
+            bytes: 0,
+            idle_in_txn_ms: None,
             command: None,
             error: None,
         }
@@ -116,6 +120,11 @@ pub struct Session {
     capture: Arc<Capture>,
     responses: bool,
     failed: bool,
+    txn_started: Option<(SystemTime, Instant)>,
+    txn_candidate: Option<(SystemTime, Instant)>,
+    idle_since: Option<Instant>,
+    idle_ms: Option<u64>,
+    passthrough_reported: bool,
 }
 
 impl Session {
@@ -140,6 +149,11 @@ impl Session {
             capture,
             responses,
             failed: false,
+            txn_started: None,
+            txn_candidate: None,
+            idle_since: None,
+            idle_ms: None,
+            passthrough_reported: false,
         }
     }
 
@@ -188,6 +202,14 @@ impl Session {
     }
 
     fn on_frontend(&mut self, frame: Frame) -> Result<(), DecodeError> {
+        if matches!(frame.tag(), b'Q' | b'P' | b'B' | b'E' | b'F') {
+            if let Some(since) = self.idle_since.take() {
+                self.idle_ms = Some(since.elapsed().as_millis() as u64);
+            }
+            if self.txn_started.is_none() && self.txn_candidate.is_none() {
+                self.txn_candidate = Some((SystemTime::now(), Instant::now()));
+            }
+        }
         let body = match &frame {
             Frame::Message { body, .. } => Some(body.as_ref()),
             Frame::Skipped { .. } => None,
@@ -195,9 +217,9 @@ impl Session {
         let pending = match (frame.tag(), body) {
             (b'Q', Some(body)) => {
                 let sql = Reader::new(body).cstr()?;
-                Pending::Query(Exec::new(sql.into(), Vec::new(), Protocol::Simple))
+                Pending::Query(self.exec(sql.into(), Vec::new(), Protocol::Simple))
             }
-            (b'Q', None) => Pending::Query(Exec::new(
+            (b'Q', None) => Pending::Query(self.exec(
                 "/* query too large to capture */".into(),
                 Vec::new(),
                 Protocol::Simple,
@@ -256,7 +278,7 @@ impl Session {
                     params: Vec::new(),
                     columns: None,
                 });
-                let mut exec = Exec::new(sql, params, Protocol::Extended);
+                let mut exec = self.exec(sql, params, Protocol::Extended);
                 exec.columns = columns;
                 exec.portal = portal.to_owned();
                 Pending::Execute(exec)
@@ -287,6 +309,12 @@ impl Session {
         };
         self.pending.push_back(pending);
         Ok(())
+    }
+
+    fn exec(&mut self, sql: Arc<str>, params: Vec<Option<String>>, protocol: Protocol) -> Exec {
+        let mut exec = Exec::new(sql, params, protocol);
+        exec.idle_in_txn_ms = self.idle_ms.take();
+        exec
     }
 
     fn on_backend(
@@ -353,6 +381,10 @@ impl Session {
                     self.pending.front_mut()
                 {
                     exec.data_rows += 1;
+                    exec.bytes += match &frame {
+                        Frame::Skipped { len, .. } => *len as u64,
+                        Frame::Message { body, .. } => body.len() as u64,
+                    };
                     if self.responses {
                         exec.columns = exec.columns.take().or(described);
                         exec.add_row(&frame);
@@ -386,8 +418,24 @@ impl Session {
                     self.pending.pop_front();
                 }
             }
+            (b'G' | b'H' | b'W', _) => {
+                if !std::mem::replace(&mut self.passthrough_reported, true) {
+                    let what = if frame.tag() == b'W' {
+                        "Replication"
+                    } else {
+                        "COPY"
+                    };
+                    emit(Event::Passthrough {
+                        listener: self.listener,
+                        connection: self.connection,
+                        at_ms: now_ms(),
+                        message: format!("{what} data is forwarded without being decoded."),
+                    });
+                }
+            }
             (b'E', Frame::Message { body, .. }) => self.on_error(parse_error(body)?, emit),
-            (b'Z', _) => {
+            (b'Z', Frame::Message { body, .. }) => {
+                let status = body.first().copied().unwrap_or(b'I');
                 while let Some(pending) = self.pending.pop_front() {
                     match pending {
                         Pending::Query(exec) => {
@@ -397,6 +445,15 @@ impl Session {
                         Pending::Sync | Pending::FunctionCall => break,
                         _ => {}
                     }
+                }
+                self.idle_ms = None;
+                if status == b'I' {
+                    self.txn_started = None;
+                    self.txn_candidate = None;
+                    self.idle_since = None;
+                } else {
+                    self.txn_started = self.txn_started.or(self.txn_candidate.take());
+                    self.idle_since = Some(Instant::now());
                 }
             }
             _ => {}
@@ -458,6 +515,9 @@ impl Session {
             command: exec.command,
             error: exec.error,
             protocol: exec.protocol,
+            bytes: exec.bytes,
+            txn_started_at_ms: self.txn_started.map(|(at, _)| to_ms(at)),
+            idle_in_txn_ms: exec.idle_in_txn_ms,
         })
     }
 }

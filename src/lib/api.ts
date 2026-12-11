@@ -26,7 +26,16 @@ export type ListenerStatus = ListenerDef & {
   connections: number;
 };
 
-export type Rule = 'slow_query' | 'n_plus_one' | 'select_star';
+export type Rule =
+  | 'slow_query'
+  | 'n_plus_one'
+  | 'select_star'
+  | 'long_transaction'
+  | 'unbounded_result'
+  | 'unknown_traffic'
+  | 'write_without_where'
+  | 'leading_wildcard_like'
+  | 'limit_without_order';
 export type Issue = { rule: Rule; detail: string };
 export type IssueGroup = {
   rule: Rule;
@@ -43,6 +52,16 @@ export type Rules = {
   nPlusOneCount: number;
   nPlusOneWindowMs: number;
   selectStar: boolean;
+  longTransaction: boolean;
+  longTransactionMs: number;
+  idleInTransactionMs: number;
+  unboundedResult: boolean;
+  unboundedResultRows: number;
+  unboundedResultBytes: number;
+  unknownTraffic: boolean;
+  writeWithoutWhere: boolean;
+  leadingWildcardLike: boolean;
+  limitWithoutOrder: boolean;
 };
 export type DbError = { severity: string; code: string; message: string };
 export type QueryResponse = {
