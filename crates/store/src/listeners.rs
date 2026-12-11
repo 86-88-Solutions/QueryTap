@@ -1,6 +1,8 @@
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
+use querytap_proxy::{CaptureLevel, MaskConfig};
+
 use crate::{Result, Store};
 
 /// A listener as the user configured it. `id` is 0 until it is first saved.
@@ -20,13 +22,15 @@ pub struct ListenerDef {
     pub tls_ca_file: String,
     pub tls_client_cert: String,
     pub tls_client_key: String,
+    #[serde(default)]
+    pub capture: CaptureLevel,
 }
 
 impl Store {
     pub fn listeners(&self) -> Result<Vec<ListenerDef>> {
         let mut stmt = self.conn.prepare_cached(
             "select id, name, bind_host, bind_port, upstream_host, upstream_port, auto_start,
-             tls_mode, tls_ca_file, tls_client_cert, tls_client_key
+             tls_mode, tls_ca_file, tls_client_cert, tls_client_key, capture
              from listeners order by name, id",
         )?;
         let rows = stmt.query_map([], |r| {
@@ -42,6 +46,7 @@ impl Store {
                 tls_ca_file: r.get(8)?,
                 tls_client_cert: r.get(9)?,
                 tls_client_key: r.get(10)?,
+                capture: CaptureLevel::parse(&r.get::<_, String>(11)?).unwrap_or_default(),
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -52,11 +57,12 @@ impl Store {
         let id = self.conn.query_row(
             "insert into listeners
              (id, name, bind_host, bind_port, upstream_host, upstream_port, auto_start,
-              tls_mode, tls_ca_file, tls_client_cert, tls_client_key)
-             values (nullif(?1, 0), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+              tls_mode, tls_ca_file, tls_client_cert, tls_client_key, capture)
+             values (nullif(?1, 0), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
              on conflict (id) do update set name = ?2, bind_host = ?3, bind_port = ?4,
                upstream_host = ?5, upstream_port = ?6, auto_start = ?7,
-               tls_mode = ?8, tls_ca_file = ?9, tls_client_cert = ?10, tls_client_key = ?11
+               tls_mode = ?8, tls_ca_file = ?9, tls_client_cert = ?10, tls_client_key = ?11,
+               capture = ?12
              returning id",
             params![
                 def.id,
@@ -69,7 +75,8 @@ impl Store {
                 def.tls_mode,
                 def.tls_ca_file,
                 def.tls_client_cert,
-                def.tls_client_key
+                def.tls_client_key,
+                def.capture.as_str()
             ],
             |r| r.get(0),
         )?;
@@ -81,5 +88,15 @@ impl Store {
         self.conn
             .execute("delete from listeners where id = ?", [id])?;
         Ok(())
+    }
+}
+
+impl Store {
+    pub fn masking(&self) -> Result<MaskConfig> {
+        self.setting("masking")
+    }
+
+    pub fn set_masking(&self, masking: &MaskConfig) -> Result<()> {
+        self.set_setting("masking", masking)
     }
 }

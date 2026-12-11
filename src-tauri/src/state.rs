@@ -47,7 +47,8 @@ impl AppState {
     }
 
     pub async fn start(&self, def: &ListenerDef) -> Result<(), String> {
-        self.listeners.start(def, self.sink.clone()).await
+        let masking = self.store().masking().map_err(|e| e.to_string())?;
+        self.listeners.start(def, &masking, self.sink.clone()).await
     }
 
     pub async fn start_all(&self, auto_start_only: bool) {

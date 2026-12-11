@@ -9,6 +9,7 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
 
+use crate::capture::Capture;
 use crate::event::{ConnectionInfo, Event, EventSink, now_ms};
 use crate::pg::Session;
 use crate::pg::startup::{self, Startup};
@@ -24,6 +25,7 @@ pub struct ListenerConfig {
     pub bind: SocketAddr,
     /// `host:port` of the real database.
     pub upstream: String,
+    pub capture: Arc<Capture>,
     pub tls: TlsConfig,
 }
 
@@ -170,7 +172,11 @@ async fn handle(mut client: TcpStream, peer: SocketAddr, shared: &Shared) -> io:
         application_name: param("application_name"),
     }));
 
-    let session = Mutex::new(Session::new(listener, connection));
+    let session = Mutex::new(Session::new(
+        listener,
+        connection,
+        shared.config.capture.clone(),
+    ));
     let decode = |from_client: bool, data: &[u8]| {
         let mut emit = |event| shared.sink.send(event);
         let mut session = session.lock().unwrap_or_else(|e| e.into_inner());

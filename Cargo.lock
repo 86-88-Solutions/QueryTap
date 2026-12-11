@@ -2826,6 +2826,7 @@ version = "0.1.0"
 dependencies = [
  "bytes",
  "futures-util",
+ "regex",
  "rustls",
  "rustls-native-certs",
  "rustls-pki-types",

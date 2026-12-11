@@ -33,6 +33,8 @@ pub fn run() {
             commands::unmute_query,
             commands::recheck,
             commands::issue_groups,
+            commands::masking,
+            commands::set_masking,
         ])
         .setup(|app| {
             app.manage(state::AppState::new(app.handle())?);

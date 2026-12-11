@@ -1,9 +1,9 @@
 ---
 title: Settings
-description: Storage, retention and detection rule settings.
+description: Storage, retention, capture and masking, and detection rule settings.
 ---
 
-_Added in 0.1.0._
+_Added in 0.1.0. Capture and masking was added in 0.2.0._
 
 Settings save as you change them.
 
@@ -19,6 +19,35 @@ QueryTap stores captured queries in a local SQLite database in its app data fold
 | Size cap | 1 GB, 10 GB, 25 GB, no cap | 10 GB |
 
 QueryTap removes expired queries every minute. At the size cap it removes the oldest queries first. **Clean up now** applies both limits straight away. **Delete all captures** removes every stored query and issue after you confirm.
+
+## Capture and masking
+
+![The Capture and masking settings with the default column names and card number pattern](../../../assets/screenshots/settings/capture-and-masking.png)
+
+Masking hides sensitive values before a query reaches the query log or the capture file. It runs inside the listener, so a masked value is never written to disk. Choose what each listener keeps in its own settings. See [Capture levels](/docs/listeners/#capture-levels).
+
+| Mode | What it masks |
+| --- | --- |
+| Mask by rule | Values that belong to a listed column or match a pattern. This is the default. |
+| Mask everything | Every literal in the SQL, every parameter and every value in a response. |
+| Off | Nothing. |
+
+In **Mask by rule** mode, QueryTap hides a value when:
+
+- It is compared with a listed column, for example `email = 'a@b.com'`, `token LIKE $1` or `email IN (...)`.
+- It is assigned to a listed column, for example `SET password = $1`, or inserted into one, for example `INSERT INTO users (name, email) VALUES ($1, $2)`.
+- It sits in a listed column of a result.
+- It matches a pattern, in the SQL, a parameter or a result.
+
+**Column names** takes one name per line. A column matches when its name contains the entry, ignoring case, so `email` also hides `billing_email`. The defaults are `password`, `passwd`, `secret`, `token`, `api_key`, `email`, `ssn` and `card`.
+
+**Patterns** takes one regular expression per line. The default finds card numbers with 13 to 19 digits. QueryTap rejects a pattern that is not valid.
+
+Masked SQL literals appear as `'***'` and masked parameters and response values as `***`. Bound parameters in the SQL stay as `$1`, `$2` and so on.
+
+Masking does not read inside functions or sub-selects, so a value you pass to a function can stay visible. If you can't rely on column names, use **Mask everything**. When QueryTap did not see a result's column names, it masks the whole result.
+
+Saving restarts the running listeners so the new rules apply to new connections. Queries stored before the change keep the values they were stored with. **Delete all captures** in Storage removes them.
 
 ## Detection rules
 

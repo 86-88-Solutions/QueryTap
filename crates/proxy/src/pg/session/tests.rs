@@ -90,7 +90,7 @@ fn simple(tag: u8) -> Vec<u8> {
 
 /// Plays alternating client and server chunks through a session and returns the query events.
 fn run(exchanges: &[(Vec<u8>, Vec<u8>)]) -> Vec<Event> {
-    let mut session = Session::new(1, 7);
+    let mut session = Session::new(1, 7, Arc::default());
     let mut events = Vec::new();
     let mut emit = |e| events.push(e);
     for (client, server) in exchanges {
@@ -301,7 +301,7 @@ fn copy_in_passes_through() {
 
 #[test]
 fn password_messages_are_never_buffered() {
-    let mut session = Session::new(1, 1);
+    let mut session = Session::new(1, 1, Arc::default());
     let mut out = Vec::new();
     session
         .frontend
@@ -321,7 +321,7 @@ fn decodes_byte_by_byte() {
         complete("SELECT 1"),
         ready(),
     ]);
-    let mut session = Session::new(1, 1);
+    let mut session = Session::new(1, 1, Arc::default());
     let mut events = Vec::new();
     let mut emit = |e| events.push(e);
     for b in &client {
@@ -336,7 +336,7 @@ fn decodes_byte_by_byte() {
 
 #[test]
 fn malformed_stream_reports_once_and_stops_decoding() {
-    let mut session = Session::new(1, 1);
+    let mut session = Session::new(1, 1, Arc::default());
     let mut events = Vec::new();
     let mut emit = |e| events.push(e);
     session.frontend(&[b'Q', 0, 0, 0, 1], &mut emit);
@@ -422,7 +422,7 @@ fn binary_params_use_described_types() {
 #[test]
 fn tracks_transactions_idle_time_and_result_size() {
     let in_txn = || msg(b'Z', b"T");
-    let mut session = Session::new(1, 7);
+    let mut session = Session::new(1, 7, Arc::default());
     let mut events = Vec::new();
     let mut emit = |e| events.push(e);
     let mut exchange = |client: Vec<u8>, server: Vec<u8>, pause: u64| {
@@ -468,4 +468,157 @@ fn reports_copy_and_replication_once() {
         .filter(|e| matches!(e, Event::Passthrough { .. }))
         .count();
     assert_eq!(passthrough, 1);
+}
+
+fn row_description(columns: &[&str]) -> Vec<u8> {
+    let mut body = (columns.len() as i16).to_be_bytes().to_vec();
+    for name in columns {
+        body.extend(cstrs(&[name]));
+        body.extend_from_slice(&[0; 6]);
+        body.extend_from_slice(&25i32.to_be_bytes());
+        body.extend_from_slice(&[0; 6]);
+        body.extend_from_slice(&0i16.to_be_bytes());
+    }
+    msg(b'T', &body)
+}
+
+fn data_row_of(values: &[&str]) -> Vec<u8> {
+    let mut body = (values.len() as i16).to_be_bytes().to_vec();
+    for v in values {
+        body.extend_from_slice(&(v.len() as i32).to_be_bytes());
+        body.extend_from_slice(v.as_bytes());
+    }
+    msg(b'D', &body)
+}
+
+fn run_with(capture: Arc<Capture>, exchanges: &[(Vec<u8>, Vec<u8>)]) -> Vec<Event> {
+    let mut session = Session::new(1, 7, capture);
+    let mut events = Vec::new();
+    let mut emit = |e| events.push(e);
+    for (client, server) in exchanges {
+        session.frontend(client, &mut emit);
+        session.backend(server, &mut emit);
+    }
+    events
+}
+
+fn level(level: CaptureLevel) -> Arc<Capture> {
+    Capture::new(level, &Default::default()).unwrap()
+}
+
+#[test]
+fn simple_query_masks_before_reporting() {
+    let events = run_with(
+        level(CaptureLevel::Responses),
+        &[(
+            query("select name, email from users where password = 'hunter2'"),
+            concat(&[
+                row_description(&["name", "email"]),
+                data_row_of(&["ann", "ann@example.com"]),
+                complete("SELECT 1"),
+                ready(),
+            ]),
+        )],
+    );
+    let q = queries(&events);
+    assert_eq!(
+        &*q[0].sql,
+        "select name, email from users where password = '***'"
+    );
+    let response = q[0].response.as_ref().unwrap();
+    assert_eq!(response.columns, ["name", "email"]);
+    assert_eq!(
+        response.rows,
+        vec![vec![Some("ann".into()), Some("***".into())]]
+    );
+    assert!(!format!("{events:?}").contains("hunter2"));
+    assert!(!format!("{events:?}").contains("ann@example.com"));
+}
+
+#[test]
+fn extended_query_masks_parameters_and_responses() {
+    let events = run_with(
+        level(CaptureLevel::Responses),
+        &[
+            (
+                concat(&[
+                    parse("s1", "select name, token from users where email = $1"),
+                    bind("", "s1", &[], &[Some(b"ann@example.com")]),
+                    describe(b'P', ""),
+                    execute("", 0),
+                    sync(),
+                ]),
+                concat(&[
+                    simple(b'1'),
+                    simple(b'2'),
+                    row_description(&["name", "token"]),
+                    data_row_of(&["ann", "tok-123"]),
+                    complete("SELECT 1"),
+                    ready(),
+                ]),
+            ),
+            (
+                concat(&[
+                    bind("", "s1", &[], &[Some(b"bob@example.com")]),
+                    execute("", 0),
+                    sync(),
+                ]),
+                concat(&[
+                    simple(b'2'),
+                    data_row_of(&["bob", "tok-9"]),
+                    complete("SELECT 1"),
+                    ready(),
+                ]),
+            ),
+        ],
+    );
+    let q = queries(&events);
+    assert_eq!(q.len(), 2);
+    for (q, name) in q.iter().zip(["ann", "bob"]) {
+        assert_eq!(q.params, vec![Some("***".to_string())]);
+        let rows = &q.response.as_ref().unwrap().rows;
+        assert_eq!(rows[0][0].as_deref(), Some(name));
+        assert_eq!(rows[0][1].as_deref(), Some("***"));
+    }
+    let dump = format!("{events:?}");
+    assert!(!dump.contains("example.com") && !dump.contains("tok-"));
+}
+
+#[test]
+fn lower_levels_leave_out_parameters_and_responses() {
+    let exchange = [(
+        concat(&[
+            parse("", "select 1 where $1 = 1"),
+            bind("", "", &[], &[Some(b"1")]),
+            execute("", 0),
+            sync(),
+        ]),
+        concat(&[
+            simple(b'1'),
+            simple(b'2'),
+            data_row(),
+            complete("SELECT 1"),
+            ready(),
+        ]),
+    )];
+    let q = &queries(&run_with(level(CaptureLevel::Parameters), &exchange))[0].clone();
+    assert_eq!(q.params, vec![Some("1".to_string())]);
+    assert!(q.response.is_none());
+    let q = &queries(&run_with(level(CaptureLevel::Statements), &exchange))[0].clone();
+    assert!(q.params.is_empty() && q.response.is_none());
+    assert_eq!(q.rows, Some(1));
+}
+
+#[test]
+fn caps_captured_rows() {
+    let mut server = vec![row_description(&["n"])];
+    server.extend((0..MAX_RESPONSE_ROWS + 5).map(|i| data_row_of(&[&i.to_string()])));
+    server.extend([complete("SELECT 105"), ready()]);
+    let events = run_with(
+        level(CaptureLevel::Responses),
+        &[(query("select n from t"), concat(&server))],
+    );
+    let response = queries(&events)[0].response.clone().unwrap();
+    assert_eq!(response.rows.len(), MAX_RESPONSE_ROWS);
+    assert!(response.truncated);
 }
