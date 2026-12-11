@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { api, type Rules } from '../../lib/api';
+  import Tuning from './Tuning.svelte';
 
   let rules = $state<Rules>();
   onMount(async () => (rules = await api.rules()));
@@ -184,6 +185,7 @@
       <code>COPY</code> and replication.
     </p>
   </section>
+  <Tuning {rules} />
 {/if}
 
 <style>

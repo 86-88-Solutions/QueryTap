@@ -49,6 +49,14 @@ export type IssueGroup = {
   latestQuery: number;
   detail: string;
 };
+export type RulesOverride = Partial<Record<keyof Rules, boolean | number>>;
+export type Exclusion = { rule: Rule; table: string };
+export type Tuning = {
+  listeners: Record<number, RulesOverride>;
+  muted: string[];
+  exclusions: Exclusion[];
+};
+export type Rechecked = { queries: number; issues: number };
 export type Rules = {
   slowQuery: boolean;
   slowQueryMs: number;
@@ -118,6 +126,11 @@ export const api = {
   queries: (filter: QueryFilter) => invoke<QueryRecord[]>('queries', { filter }),
   rules: () => invoke<Rules>('rules'),
   setRules: (rules: Rules) => invoke<void>('set_rules', { rules }),
+  tuning: () => invoke<Tuning>('tuning'),
+  setTuning: (tuning: Tuning) => invoke<void>('set_tuning', { tuning }),
+  muteQuery: (fingerprint: string) => invoke<void>('mute_query', { fingerprint }),
+  unmuteQuery: (fingerprint: string) => invoke<void>('unmute_query', { fingerprint }),
+  recheck: (fromMs: number, toMs: number) => invoke<Rechecked>('recheck', { fromMs, toMs }),
   masking: () => invoke<MaskConfig>('masking'),
   setMasking: (masking: MaskConfig) => invoke<void>('set_masking', { masking }),
   issueGroups: () => invoke<IssueGroup[]>('issue_groups'),

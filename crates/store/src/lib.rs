@@ -5,9 +5,9 @@ mod listeners;
 mod retention;
 mod writer;
 
-pub use issues::IssueGroup;
+pub use issues::{IssueGroup, Rechecked};
 pub use listeners::ListenerDef;
-pub use querytap_detect::{Issue, Rule, Rules};
+pub use querytap_detect::{Exclusion, Issue, Rule, Rules, RulesOverride, Tuning};
 pub use querytap_proxy::{CaptureLevel, MaskConfig, MaskMode};
 pub use retention::{Pruned, Retention, Usage};
 pub use writer::spawn_writer;
@@ -182,6 +182,8 @@ impl Store {
             detector: Detector::default(),
         };
         store.detector.rules = store.rules()?;
+        let tuning = store.tuning()?;
+        store.detector.set_tuning(tuning);
         Ok(store)
     }
 
@@ -235,6 +237,7 @@ impl Store {
                                     idle_in_txn_ms: q.idle_in_txn_ms,
                                     rows: q.rows,
                                     bytes: q.bytes,
+                                    listener: q.listener,
                                 };
                                 let analysis = self.detector.check_with(
                                     q.connection,
@@ -322,11 +325,14 @@ impl Store {
             "select id, listener, connection, started_at, duration_us, sql, params, rows, command, error, protocol,
                fingerprint,
                (select json_group_array(json_object('rule', rule, 'detail', detail))
-                from issues where query_id = queries.id),
+                from issues where query_id = queries.id
+                 and fingerprint not in (select value from json_each(?))),
                response
              from queries where id < ? and id > ?",
         );
+        let muted = serde_json::to_string(&self.tuning()?.muted)?;
         let mut args: Vec<Value> = vec![
+            muted.clone().into(),
             filter.before.unwrap_or(i64::MAX).into(),
             filter.after.unwrap_or(0).into(),
         ];
@@ -352,7 +358,11 @@ impl Store {
             None => {}
         }
         if filter.issues_only || filter.rule.is_some() {
-            sql.push_str(" and exists (select 1 from issues where query_id = queries.id");
+            sql.push_str(
+                " and exists (select 1 from issues where query_id = queries.id
+                  and fingerprint not in (select value from json_each(?))",
+            );
+            args.push(muted.into());
             if let Some(rule) = filter.rule {
                 sql.push_str(" and rule = ?");
                 args.push(rule.as_str().to_owned().into());

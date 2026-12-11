@@ -1,7 +1,7 @@
 <script lang="ts">
   import { listen } from '@tauri-apps/api/event';
   import { onDestroy, onMount } from 'svelte';
-  import { api, type IssueGroup, type Rule } from '../lib/api';
+  import { api, type IssueGroup, type Rechecked, type Rule } from '../lib/api';
   import { formatCount, formatTime } from '../lib/format';
   import { ruleLabel, ruleTitle } from '../lib/rules';
 
@@ -17,7 +17,38 @@
     }, {}),
   );
 
-  const refresh = async () => (groups = await api.issueGroups());
+  let muted = $state<string[]>([]);
+  let fromTime = $state('');
+  let toTime = $state('');
+  let rechecked = $state<Rechecked>();
+  let rechecking = $state(false);
+
+  const refresh = async () => {
+    [groups, muted] = [await api.issueGroups(), (await api.tuning())?.muted ?? []];
+  };
+
+  async function mute(fingerprint: string) {
+    await api.muteQuery(fingerprint);
+    await refresh();
+  }
+
+  async function unmute(fingerprint: string) {
+    await api.unmuteQuery(fingerprint);
+    await refresh();
+  }
+
+  async function recheck() {
+    const from = new Date(fromTime).getTime();
+    const to = new Date(toTime).getTime();
+    if (Number.isNaN(from) || Number.isNaN(to) || to <= from) return;
+    rechecking = true;
+    try {
+      rechecked = await api.recheck(from, to);
+      await refresh();
+    } finally {
+      rechecking = false;
+    }
+  }
   let stale = false;
   const timer = setInterval(() => {
     if (stale) {
@@ -80,16 +111,102 @@
               </td>
               <td class="mono num">{formatCount(g.count)}</td>
               <td class="mono muted">{formatTime(g.lastSeenMs)}</td>
-              <td><button class="small" onclick={() => onshow(g)}>Show queries</button></td>
+              <td class="actions">
+                <button class="small" onclick={() => onshow(g)}>Show queries</button>
+                <button class="small" onclick={() => mute(g.fingerprint)}>
+                  Mute<span class="sr-only"> this query</span>
+                </button>
+              </td>
             </tr>
           {/each}
         </tbody>
       </table>
     </div>
   {/if}
+
+  <section class="panel tools">
+    <h2>Check stored queries again</h2>
+    <p class="muted">
+      Pick a time range and run the rules on the queries captured in it with your current settings.
+      The slow query, N+1, SELECT *, UPDATE or DELETE without WHERE, LIKE and LIMIT rules are
+      replaced. Rules that need live connection data keep what they found.
+    </p>
+    <div class="range">
+      <label>
+        <span class="label">From</span>
+        <input type="datetime-local" bind:value={fromTime} />
+      </label>
+      <label>
+        <span class="label">To</span>
+        <input type="datetime-local" bind:value={toTime} />
+      </label>
+      <button onclick={recheck} disabled={rechecking || !fromTime || !toTime}>Check again</button>
+    </div>
+    {#if rechecked}
+      <p class="muted" role="status">
+        Checked {formatCount(rechecked.queries)} queries and found {formatCount(rechecked.issues)} issues.
+      </p>
+    {/if}
+  </section>
+
+  {#if muted.length > 0}
+    <section class="panel tools">
+      <h2>Muted queries</h2>
+      <ul>
+        {#each muted as fingerprint (fingerprint)}
+          <li>
+            <span class="mono shape">{fingerprint}</span>
+            <button class="small" onclick={() => unmute(fingerprint)}>
+              Unmute<span class="sr-only"> {fingerprint}</span>
+            </button>
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
 </div>
 
 <style>
+  .tools {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px;
+  }
+
+  .tools p,
+  .tools h2 {
+    margin: 0;
+  }
+
+  .range {
+    display: flex;
+    align-items: flex-end;
+    gap: 16px;
+  }
+
+  .tools ul {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .tools li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  .actions {
+    display: flex;
+    gap: 8px;
+    white-space: nowrap;
+  }
+
   header {
     padding: 16px 24px;
     border-bottom: 1px solid var(--rule);
