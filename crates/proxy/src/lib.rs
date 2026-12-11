@@ -12,4 +12,4 @@ pub use event::{
     ConnectionInfo, DbError, Event, EventSink, Protocol, QueryEvent, Response, channel,
 };
 pub use listener::{Listener, ListenerConfig};
-pub use tls::{ClientTls, ClientTlsMode, TlsConfig, TlsMode};
+pub use tls::{ClientTls, ClientTlsMode, TlsConfig, TlsMode, Upstream};

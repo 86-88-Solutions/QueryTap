@@ -3,6 +3,7 @@
 mod export;
 mod issues;
 mod listeners;
+mod login;
 mod masking;
 mod nplusone;
 mod retention;

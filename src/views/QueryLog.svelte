@@ -13,6 +13,7 @@
   import { ruleLabel, ruleTitle } from '../lib/rules';
   import VirtualList from '../lib/VirtualList.svelte';
   import ExportDialog from './ExportDialog.svelte';
+  import ExplainDialog from './ExplainDialog.svelte';
   import QueryDetail from './QueryDetail.svelte';
 
   let { initial = {} }: { initial?: QueryFilter } = $props();
@@ -31,6 +32,7 @@
   let selected = $state<QueryRecord>();
   let paused = $state(false);
   let exporting = $state(false);
+  let explaining = $state<QueryRecord>();
   let menu = $state<{ q: QueryRecord; x: number; y: number }>();
   let atTop = $state(true);
   let exhausted = $state(false);
@@ -261,6 +263,7 @@
       query={selected}
       listenerName={name(selected.listener)}
       onconnection={(id) => (connection = id)}
+      onexplain={() => (explaining = selected)}
     />
   {/if}
 </div>
@@ -276,8 +279,17 @@
     <button role="menuitem" onclick={() => copyWithParams(target)}>
       Copy query with parameters
     </button>
+    <button role="menuitem" onclick={() => (explaining = target)}>Explain this query</button>
     <button role="menuitem" onclick={() => (exporting = true)}>Export this query</button>
   </div>
+{/if}
+
+{#if explaining}
+  <ExplainDialog
+    query={explaining}
+    listenerName={name(explaining.listener)}
+    onclose={() => (explaining = undefined)}
+  />
 {/if}
 
 {#if exporting}
