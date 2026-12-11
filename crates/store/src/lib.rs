@@ -7,6 +7,7 @@ mod login;
 mod masking;
 mod nplusone;
 mod retention;
+mod stats;
 mod tuning;
 mod writer;
 
@@ -16,6 +17,7 @@ pub use listeners::ListenerDef;
 pub use querytap_detect::{Exclusion, Issue, Rule, Rules, RulesOverride, Tuning};
 pub use querytap_proxy::{CaptureLevel, MaskConfig, MaskMode};
 pub use retention::{Pruned, Retention, Usage};
+pub use stats::{QueryStats, StatsFilter};
 pub use writer::spawn_writer;
 
 use std::borrow::Cow;

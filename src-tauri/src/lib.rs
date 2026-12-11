@@ -36,6 +36,7 @@ pub fn run() {
             commands::tuning::unmute_query,
             commands::rules::recheck,
             commands::rules::issue_groups,
+            commands::stats::query_stats,
             commands::ca::ca_status,
             commands::ca::regenerate_ca,
             commands::ca::export_ca,

@@ -8,6 +8,7 @@ pub mod listeners;
 pub mod masking;
 pub mod queries;
 pub mod rules;
+pub mod stats;
 pub mod storage;
 pub mod tuning;
 
