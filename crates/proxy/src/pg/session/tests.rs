@@ -418,3 +418,54 @@ fn binary_params_use_described_types() {
     ]);
     assert_eq!(queries(&events)[0].params, vec![Some("7".into())]);
 }
+
+#[test]
+fn tracks_transactions_idle_time_and_result_size() {
+    let in_txn = || msg(b'Z', b"T");
+    let mut session = Session::new(1, 7);
+    let mut events = Vec::new();
+    let mut emit = |e| events.push(e);
+    let mut exchange = |client: Vec<u8>, server: Vec<u8>, pause: u64| {
+        std::thread::sleep(std::time::Duration::from_millis(pause));
+        session.frontend(&client, &mut emit);
+        session.backend(&server, &mut emit);
+    };
+    exchange(query("begin"), concat(&[complete("BEGIN"), in_txn()]), 0);
+    exchange(
+        query("select 1"),
+        concat(&[simple(b'T'), data_row(), complete("SELECT 1"), in_txn()]),
+        20,
+    );
+    exchange(query("commit"), concat(&[complete("COMMIT"), ready()]), 0);
+    exchange(
+        query("select 2"),
+        concat(&[complete("SELECT 0"), ready()]),
+        20,
+    );
+    let q = queries(&events);
+    assert_eq!(q.len(), 4);
+    assert_eq!(q[0].txn_started_at_ms, None);
+    assert!(q[1].txn_started_at_ms.is_some());
+    assert!(q[1].idle_in_txn_ms.is_some_and(|ms| ms >= 20));
+    assert_eq!(q[1].bytes, 7);
+    assert_eq!(q[2].txn_started_at_ms, q[1].txn_started_at_ms);
+    assert_eq!(q[2].idle_in_txn_ms.map(|ms| ms < 20), Some(true));
+    assert_eq!(q[3].txn_started_at_ms, None);
+    assert_eq!(q[3].idle_in_txn_ms, None);
+}
+
+#[test]
+fn reports_copy_and_replication_once() {
+    let events = run(&[
+        (
+            query("copy t to stdout"),
+            concat(&[simple(b'H'), simple(b'H')]),
+        ),
+        (query("x"), simple(b'W')),
+    ]);
+    let passthrough = events
+        .iter()
+        .filter(|e| matches!(e, Event::Passthrough { .. }))
+        .count();
+    assert_eq!(passthrough, 1);
+}

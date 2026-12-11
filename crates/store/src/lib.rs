@@ -11,10 +11,11 @@ pub use querytap_detect::{Issue, Rule, Rules};
 pub use retention::{Pruned, Retention, Usage};
 pub use writer::spawn_writer;
 
+use std::borrow::Cow;
 use std::path::Path;
 use std::sync::Arc;
 
-use querytap_detect::{Analysis, Detector};
+use querytap_detect::{Analysis, Detector, Runtime};
 use querytap_proxy::{DbError, Event, Protocol, QueryEvent};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
@@ -216,14 +217,62 @@ impl Store {
                         closed.execute(params![at_ms, base + connection])?;
                         self.detector.forget(*connection);
                     }
-                    Event::Query(q) => {
+                    Event::Query(_) | Event::Passthrough { .. } | Event::DecoderError { .. } => {
+                        let (q, analysis) = match event {
+                            Event::Query(q) => {
+                                let runtime = Runtime {
+                                    txn_started_at_ms: q.txn_started_at_ms,
+                                    idle_in_txn_ms: q.idle_in_txn_ms,
+                                    rows: q.rows,
+                                    bytes: q.bytes,
+                                };
+                                let analysis = self.detector.check_with(
+                                    q.connection,
+                                    q.started_at_ms,
+                                    q.duration_us,
+                                    &q.sql,
+                                    &runtime,
+                                );
+                                (Cow::Borrowed(q), analysis)
+                            }
+                            Event::Passthrough {
+                                listener,
+                                connection,
+                                at_ms,
+                                message,
+                            } => {
+                                match unknown_traffic(
+                                    &mut self.detector,
+                                    *listener,
+                                    *connection,
+                                    *at_ms,
+                                    message,
+                                ) {
+                                    Some(unknown) => unknown,
+                                    None => continue,
+                                }
+                            }
+                            Event::DecoderError {
+                                listener,
+                                connection,
+                                at_ms,
+                                message,
+                            } => {
+                                let message = format!("Could not decode the protocol: {message}");
+                                match unknown_traffic(
+                                    &mut self.detector,
+                                    *listener,
+                                    *connection,
+                                    *at_ms,
+                                    &message,
+                                ) {
+                                    Some(unknown) => unknown,
+                                    None => continue,
+                                }
+                            }
+                            _ => continue,
+                        };
                         let connection = base + q.connection;
-                        let analysis = self.detector.check(
-                            q.connection,
-                            q.started_at_ms,
-                            q.duration_us,
-                            &q.sql,
-                        );
                         query.execute(params![
                             q.listener,
                             connection,
@@ -247,9 +296,8 @@ impl Store {
                                 q.started_at_ms
                             ])?;
                         }
-                        records.push(record(id, connection, q, analysis));
+                        records.push(record(id, connection, &q, analysis));
                     }
-                    Event::DecoderError { .. } => {}
                 }
             }
         }
@@ -413,6 +461,38 @@ fn record(id: i64, connection: u64, q: &QueryEvent, analysis: Analysis) -> Query
         fingerprint: analysis.fingerprint,
         issues: analysis.issues,
     }
+}
+
+/// A placeholder query that carries the unknown traffic issue, flagged once per connection.
+fn unknown_traffic(
+    detector: &mut Detector,
+    listener: u64,
+    connection: u64,
+    at_ms: u64,
+    message: &str,
+) -> Option<(Cow<'static, QueryEvent>, Analysis)> {
+    let issue = detector.unknown_traffic(connection, message)?;
+    let sql: Arc<str> = "/* unknown traffic */".into();
+    let event = QueryEvent {
+        listener,
+        connection,
+        started_at_ms: at_ms,
+        duration_us: 0,
+        sql,
+        params: Vec::new(),
+        rows: None,
+        command: None,
+        error: None,
+        protocol: Protocol::Simple,
+        bytes: 0,
+        txn_started_at_ms: None,
+        idle_in_txn_ms: None,
+    };
+    let analysis = Analysis {
+        fingerprint: "unknown traffic".into(),
+        issues: vec![issue],
+    };
+    Some((Cow::Owned(event), analysis))
 }
 
 #[cfg(test)]

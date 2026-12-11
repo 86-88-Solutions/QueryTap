@@ -21,7 +21,13 @@ export type ListenerStatus = ListenerDef & {
   connections: number;
 };
 
-export type Rule = 'slow_query' | 'n_plus_one' | 'select_star';
+export type Rule =
+  | 'slow_query'
+  | 'n_plus_one'
+  | 'select_star'
+  | 'long_transaction'
+  | 'unbounded_result'
+  | 'unknown_traffic';
 export type Issue = { rule: Rule; detail: string };
 export type IssueGroup = {
   rule: Rule;
@@ -38,6 +44,13 @@ export type Rules = {
   nPlusOneCount: number;
   nPlusOneWindowMs: number;
   selectStar: boolean;
+  longTransaction: boolean;
+  longTransactionMs: number;
+  idleInTransactionMs: number;
+  unboundedResult: boolean;
+  unboundedResultRows: number;
+  unboundedResultBytes: number;
+  unknownTraffic: boolean;
 };
 export type DbError = { severity: string; code: string; message: string };
 export type QueryRecord = {

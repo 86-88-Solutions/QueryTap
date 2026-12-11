@@ -2,9 +2,9 @@
 
 mod fingerprint;
 
-pub use fingerprint::{fingerprint, select_star_without_limit};
+pub use fingerprint::{fingerprint, select_star_without_limit, select_without_limit};
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 
@@ -14,6 +14,9 @@ pub enum Rule {
     SlowQuery,
     NPlusOne,
     SelectStar,
+    LongTransaction,
+    UnboundedResult,
+    UnknownTraffic,
 }
 
 impl Rule {
@@ -22,13 +25,23 @@ impl Rule {
             Rule::SlowQuery => "slow_query",
             Rule::NPlusOne => "n_plus_one",
             Rule::SelectStar => "select_star",
+            Rule::LongTransaction => "long_transaction",
+            Rule::UnboundedResult => "unbounded_result",
+            Rule::UnknownTraffic => "unknown_traffic",
         }
     }
 
     pub fn parse(s: &str) -> Option<Self> {
-        [Rule::SlowQuery, Rule::NPlusOne, Rule::SelectStar]
-            .into_iter()
-            .find(|r| r.as_str() == s)
+        [
+            Rule::SlowQuery,
+            Rule::NPlusOne,
+            Rule::SelectStar,
+            Rule::LongTransaction,
+            Rule::UnboundedResult,
+            Rule::UnknownTraffic,
+        ]
+        .into_iter()
+        .find(|r| r.as_str() == s)
     }
 }
 
@@ -47,6 +60,13 @@ pub struct Rules {
     pub n_plus_one_count: usize,
     pub n_plus_one_window_ms: u64,
     pub select_star: bool,
+    pub long_transaction: bool,
+    pub long_transaction_ms: u64,
+    pub idle_in_transaction_ms: u64,
+    pub unbounded_result: bool,
+    pub unbounded_result_rows: u64,
+    pub unbounded_result_bytes: u64,
+    pub unknown_traffic: bool,
 }
 
 impl Default for Rules {
@@ -58,8 +78,26 @@ impl Default for Rules {
             n_plus_one_count: 10,
             n_plus_one_window_ms: 1000,
             select_star: true,
+            long_transaction: true,
+            long_transaction_ms: 10_000,
+            idle_in_transaction_ms: 5_000,
+            unbounded_result: true,
+            unbounded_result_rows: 5_000,
+            unbounded_result_bytes: 4 << 20,
+            unknown_traffic: true,
         }
     }
+}
+
+/// Connection state and response data the proxy saw around one query.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Runtime {
+    /// When the open transaction the query ran in began, if it ran in one.
+    pub txn_started_at_ms: Option<u64>,
+    /// How long the connection sat idle inside a transaction before the query was sent.
+    pub idle_in_txn_ms: Option<u64>,
+    pub rows: Option<u64>,
+    pub bytes: u64,
 }
 
 /// What the detector found for one query.
@@ -79,6 +117,9 @@ pub struct Detector {
     pub rules: Rules,
     recent: HashMap<(u64, String), VecDeque<u64>>,
     select_star: HashMap<String, bool>,
+    unbounded: HashMap<String, bool>,
+    flagged_txn: HashMap<u64, u64>,
+    unknown: HashSet<u64>,
 }
 
 impl Detector {
@@ -95,6 +136,23 @@ impl Detector {
         started_at_ms: u64,
         duration_us: u64,
         sql: &str,
+    ) -> Analysis {
+        self.check_with(
+            connection,
+            started_at_ms,
+            duration_us,
+            sql,
+            &Runtime::default(),
+        )
+    }
+
+    pub fn check_with(
+        &mut self,
+        connection: u64,
+        started_at_ms: u64,
+        duration_us: u64,
+        sql: &str,
+        runtime: &Runtime,
     ) -> Analysis {
         let fingerprint = fingerprint(sql);
         let mut issues = Vec::new();
@@ -152,15 +210,108 @@ impl Detector {
             }
         }
 
+        self.check_transaction(connection, started_at_ms, duration_us, runtime, &mut issues);
+        self.check_unbounded(&fingerprint, sql, runtime, &mut issues);
+
         Analysis {
             fingerprint,
             issues,
         }
     }
 
+    fn check_transaction(
+        &mut self,
+        connection: u64,
+        started_at_ms: u64,
+        duration_us: u64,
+        runtime: &Runtime,
+        issues: &mut Vec<Issue>,
+    ) {
+        let rules = self.rules;
+        if !rules.long_transaction {
+            return;
+        }
+        if let Some(idle) = runtime.idle_in_txn_ms
+            && idle >= rules.idle_in_transaction_ms
+        {
+            issues.push(Issue {
+                rule: Rule::LongTransaction,
+                detail: format!(
+                    "Idle in a transaction for {} ms, over the {} ms limit.",
+                    idle, rules.idle_in_transaction_ms
+                ),
+            });
+        }
+        if let Some(begun) = runtime.txn_started_at_ms {
+            let open = (started_at_ms + duration_us / 1000).saturating_sub(begun);
+            if open >= rules.long_transaction_ms
+                && self.flagged_txn.get(&connection) != Some(&begun)
+            {
+                self.flagged_txn.insert(connection, begun);
+                issues.push(Issue {
+                    rule: Rule::LongTransaction,
+                    detail: format!(
+                        "Transaction open for {} ms, over the {} ms limit.",
+                        open, rules.long_transaction_ms
+                    ),
+                });
+            }
+        }
+    }
+
+    fn check_unbounded(
+        &mut self,
+        fingerprint: &str,
+        sql: &str,
+        runtime: &Runtime,
+        issues: &mut Vec<Issue>,
+    ) {
+        let rules = self.rules;
+        if !rules.unbounded_result {
+            return;
+        }
+        let too_many = runtime
+            .rows
+            .is_some_and(|r| r > rules.unbounded_result_rows);
+        let too_big = runtime.bytes > rules.unbounded_result_bytes;
+        if !(too_many || too_big) {
+            return;
+        }
+        if self.unbounded.len() >= MAX_CACHED {
+            self.unbounded.clear();
+        }
+        let unbounded = *self
+            .unbounded
+            .entry(fingerprint.to_owned())
+            .or_insert_with(|| select_without_limit(sql));
+        if unbounded {
+            issues.push(Issue {
+                rule: Rule::UnboundedResult,
+                detail: format!(
+                    "Returned {} rows and {} KB with no LIMIT.",
+                    runtime.rows.unwrap_or(0),
+                    runtime.bytes / 1024
+                ),
+            });
+        }
+    }
+
+    /// Flags traffic QueryTap cannot decode or only forwards, once per connection.
+    pub fn unknown_traffic(&mut self, connection: u64, message: &str) -> Option<Issue> {
+        if !self.rules.unknown_traffic || !self.unknown.insert(connection) {
+            return None;
+        }
+        Some(Issue {
+            rule: Rule::UnknownTraffic,
+            detail: message.to_owned(),
+        })
+    }
+
     /// Drops the history of a closed connection.
     pub fn forget(&mut self, connection: u64) {
         self.recent.retain(|(c, _), _| *c != connection);
+        self.flagged_txn.remove(&connection);
+        self.unknown.remove(&connection);
     }
 }
 
