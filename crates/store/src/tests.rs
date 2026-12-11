@@ -441,3 +441,134 @@ fn runtime_rules_flag_stored_queries() {
     let rules: Vec<Rule> = records[0].issues.iter().map(|i| i.rule).collect();
     assert_eq!(rules, [Rule::LongTransaction, Rule::UnboundedResult]);
 }
+
+fn issue_rules(store: &Store) -> Vec<Rule> {
+    let filter = QueryFilter {
+        issues_only: true,
+        ..latest(10)
+    };
+    store
+        .queries(&filter)
+        .unwrap()
+        .iter()
+        .flat_map(|q| q.issues.iter().map(|i| i.rule))
+        .collect()
+}
+
+#[test]
+fn listener_overrides_apply_per_listener_and_persist() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("captures.db");
+    let tuning = Tuning {
+        listeners: [(
+            2,
+            serde_json::from_str::<RulesOverride>(r#"{"selectStar": false}"#).unwrap(),
+        )]
+        .into(),
+        ..Tuning::default()
+    };
+    Store::open(&path).unwrap().set_tuning(&tuning).unwrap();
+    let mut store = Store::open(&path).unwrap();
+    assert_eq!(store.tuning().unwrap(), tuning);
+    let Event::Query(mut other) = query(2, 1, "select * from t") else {
+        unreachable!()
+    };
+    other.listener = 2;
+    let records = store
+        .insert(&[query(1, 1, "select * from t"), Event::Query(other)])
+        .unwrap();
+    assert_eq!(records[0].issues.len(), 1);
+    assert!(records[1].issues.is_empty());
+}
+
+#[test]
+fn muting_hides_a_query_shape_and_unmuting_restores_it() {
+    let mut store = Store::open_in_memory().unwrap();
+    store
+        .insert(&[query(1, 1, "select * from t where id = 1")])
+        .unwrap();
+    let fingerprint = store.issue_groups().unwrap()[0].fingerprint.clone();
+    store.mute(&fingerprint).unwrap();
+    store.mute(&fingerprint).unwrap();
+    assert_eq!(store.tuning().unwrap().muted, vec![fingerprint.clone()]);
+    assert!(store.issue_groups().unwrap().is_empty());
+    assert!(issue_rules(&store).is_empty());
+
+    let records = store
+        .insert(&[query(1, 2, "select * from t where id = 2")])
+        .unwrap();
+    assert!(records[0].issues.is_empty());
+
+    store.unmute(&fingerprint).unwrap();
+    assert_eq!(store.issue_groups().unwrap()[0].count, 1);
+    assert_eq!(issue_rules(&store), [Rule::SelectStar]);
+}
+
+#[test]
+fn excluded_tables_are_not_flagged() {
+    let mut store = Store::open_in_memory().unwrap();
+    store
+        .set_tuning(&Tuning {
+            exclusions: vec![Exclusion {
+                rule: Rule::SelectStar,
+                table: "schema_migrations".into(),
+            }],
+            ..Tuning::default()
+        })
+        .unwrap();
+    let records = store
+        .insert(&[
+            query(1, 1, "select * from schema_migrations"),
+            query(1, 2, "select * from orders"),
+        ])
+        .unwrap();
+    assert!(records[0].issues.is_empty());
+    assert_eq!(records[1].issues.len(), 1);
+}
+
+#[test]
+fn recheck_replaces_issues_in_the_range_only() {
+    let mut store = Store::open_in_memory().unwrap();
+    let Event::Query(mut long) = query(1, 20_000, "select id from t") else {
+        unreachable!()
+    };
+    long.txn_started_at_ms = Some(1_000);
+    store
+        .insert(&[
+            query(1, 100, "select * from t"),
+            query(1, 200, "select * from schema_migrations"),
+            query(1, 900, "select * from u"),
+            Event::Query(long),
+        ])
+        .unwrap();
+    assert_eq!(store.issue_groups().unwrap().len(), 4);
+
+    let mut tuning = store.tuning().unwrap();
+    tuning.exclusions.push(Exclusion {
+        rule: Rule::SelectStar,
+        table: "t".into(),
+    });
+    store.set_tuning(&tuning).unwrap();
+    store
+        .set_rules(&Rules {
+            slow_query_ms: 1,
+            ..Rules::default()
+        })
+        .unwrap();
+
+    let done = store.recheck(0, 500).unwrap();
+    assert_eq!((done.queries, done.issues), (2, 3));
+    let groups = store.issue_groups().unwrap();
+    let has = |rule, sql: &str| {
+        groups
+            .iter()
+            .any(|g| g.rule == rule && g.fingerprint == querytap_detect::fingerprint(sql))
+    };
+    assert!(!has(Rule::SelectStar, "select * from t"));
+    assert!(has(Rule::SlowQuery, "select * from t"));
+    assert!(has(Rule::SelectStar, "select * from schema_migrations"));
+    // Outside the range and rules that need live data stay as they were.
+    assert!(has(Rule::SelectStar, "select * from u"));
+    assert!(!has(Rule::SlowQuery, "select * from u"));
+    assert!(groups.iter().any(|g| g.rule == Rule::LongTransaction));
+}

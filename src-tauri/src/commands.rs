@@ -1,5 +1,6 @@
 use querytap_store::{
-    IssueGroup, ListenerDef, Pruned, QueryFilter, QueryRecord, Retention, Rules, Usage,
+    IssueGroup, ListenerDef, Pruned, QueryFilter, QueryRecord, Rechecked, Retention, Rules, Tuning,
+    Usage,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
@@ -136,6 +137,31 @@ pub async fn rules(state: State<'_, AppState>) -> CmdResult<Rules> {
 #[tauri::command]
 pub async fn set_rules(state: State<'_, AppState>, rules: Rules) -> CmdResult<()> {
     state.store().set_rules(&rules).map_err(err)
+}
+
+#[tauri::command]
+pub async fn tuning(state: State<'_, AppState>) -> CmdResult<Tuning> {
+    state.store().tuning().map_err(err)
+}
+
+#[tauri::command]
+pub async fn set_tuning(state: State<'_, AppState>, tuning: Tuning) -> CmdResult<()> {
+    state.store().set_tuning(&tuning).map_err(err)
+}
+
+#[tauri::command]
+pub async fn mute_query(state: State<'_, AppState>, fingerprint: String) -> CmdResult<()> {
+    state.store().mute(&fingerprint).map_err(err)
+}
+
+#[tauri::command]
+pub async fn unmute_query(state: State<'_, AppState>, fingerprint: String) -> CmdResult<()> {
+    state.store().unmute(&fingerprint).map_err(err)
+}
+
+#[tauri::command]
+pub async fn recheck(state: State<'_, AppState>, from_ms: u64, to_ms: u64) -> CmdResult<Rechecked> {
+    state.store().recheck(from_ms, to_ms).map_err(err)
 }
 
 #[tauri::command]

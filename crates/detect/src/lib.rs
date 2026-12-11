@@ -2,9 +2,11 @@
 
 mod fingerprint;
 mod shape;
+mod tuning;
 
 pub use fingerprint::{fingerprint, select_star_without_limit, select_without_limit};
 pub use shape::{Shapes, shapes};
+pub use tuning::{Exclusion, RulesOverride, Tuning, tables};
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -115,6 +117,8 @@ pub struct Runtime {
     pub idle_in_txn_ms: Option<u64>,
     pub rows: Option<u64>,
     pub bytes: u64,
+    /// The listener the query came through, for per-listener rule settings.
+    pub listener: u64,
 }
 
 /// What the detector found for one query.
@@ -132,6 +136,9 @@ const MAX_CACHED: usize = 10_000;
 #[derive(Debug, Default)]
 pub struct Detector {
     pub rules: Rules,
+    tuning: Tuning,
+    /// Rules with the per-listener settings applied.
+    listener_rules: HashMap<u64, Rules>,
     recent: HashMap<(u64, String), VecDeque<u64>>,
     select_star: HashMap<String, bool>,
     unbounded: HashMap<String, bool>,
@@ -173,7 +180,17 @@ impl Detector {
     ) -> Analysis {
         let fingerprint = fingerprint(sql);
         let mut issues = Vec::new();
-        let rules = self.rules;
+        if self.tuning.is_muted(&fingerprint) {
+            return Analysis {
+                fingerprint,
+                issues,
+            };
+        }
+        let rules = self
+            .listener_rules
+            .get(&runtime.listener)
+            .copied()
+            .unwrap_or(self.rules);
 
         if rules.slow_query && duration_us >= rules.slow_query_ms * 1000 {
             issues.push(Issue {
@@ -227,8 +244,15 @@ impl Detector {
             }
         }
 
-        self.check_transaction(connection, started_at_ms, duration_us, runtime, &mut issues);
-        self.check_unbounded(&fingerprint, sql, runtime, &mut issues);
+        self.check_transaction(
+            &rules,
+            connection,
+            started_at_ms,
+            duration_us,
+            runtime,
+            &mut issues,
+        );
+        self.check_unbounded(&rules, &fingerprint, sql, runtime, &mut issues);
         if rules.write_without_where || rules.leading_wildcard_like || rules.limit_without_order {
             let found = shapes(sql);
             let hits = [
@@ -258,6 +282,11 @@ impl Detector {
             }
         }
 
+        if issues.iter().any(|i| self.tuning.excludes(i.rule)) {
+            let touched = tables(sql);
+            issues.retain(|i| !self.tuning.is_excluded(i.rule, &touched));
+        }
+
         Analysis {
             fingerprint,
             issues,
@@ -266,13 +295,13 @@ impl Detector {
 
     fn check_transaction(
         &mut self,
+        rules: &Rules,
         connection: u64,
         started_at_ms: u64,
         duration_us: u64,
         runtime: &Runtime,
         issues: &mut Vec<Issue>,
     ) {
-        let rules = self.rules;
         if !rules.long_transaction {
             return;
         }
@@ -306,12 +335,12 @@ impl Detector {
 
     fn check_unbounded(
         &mut self,
+        rules: &Rules,
         fingerprint: &str,
         sql: &str,
         runtime: &Runtime,
         issues: &mut Vec<Issue>,
     ) {
-        let rules = self.rules;
         if !rules.unbounded_result {
             return;
         }
@@ -350,6 +379,27 @@ impl Detector {
             rule: Rule::UnknownTraffic,
             detail: message.to_owned(),
         })
+    }
+
+    /// Sets the per-listener rules, muted queries and excluded tables.
+    pub fn set_tuning(&mut self, tuning: Tuning) {
+        self.tuning = tuning;
+        self.refresh_listener_rules();
+    }
+
+    /// Sets the global rules and recomputes what the listeners inherit from them.
+    pub fn set_rules(&mut self, rules: Rules) {
+        self.rules = rules;
+        self.refresh_listener_rules();
+    }
+
+    fn refresh_listener_rules(&mut self) {
+        self.listener_rules = self
+            .tuning
+            .listeners
+            .iter()
+            .map(|(id, over)| (*id, self.rules.with_override(over)))
+            .collect();
     }
 
     /// Drops the history of a closed connection.

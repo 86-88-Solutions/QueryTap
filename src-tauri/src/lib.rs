@@ -27,6 +27,11 @@ pub fn run() {
             commands::queries,
             commands::rules,
             commands::set_rules,
+            commands::tuning,
+            commands::set_tuning,
+            commands::mute_query,
+            commands::unmute_query,
+            commands::recheck,
             commands::issue_groups,
         ])
         .setup(|app| {
