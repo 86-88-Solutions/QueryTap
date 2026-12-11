@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# Compares PostgreSQL reached directly with PostgreSQL reached through QueryTap.
+# See bench/README.md. Needs pgbench, psql and a Postgres with the bench role and databases.
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+PGHOST_=${PGHOST_:-127.0.0.1}
+PGPORT_=${PGPORT_:-5432}
+PROXY_PORT=${PROXY_PORT:-6543}
+DUR=${DUR:-10}
+THREADS=${THREADS:-2}
+GROUPS_=${GROUPS_:-"concurrency rate variants dbsize large"}
+OUT=${OUT:-$ROOT/bench/out}
+export PGUSER=${PGUSER:-bench} PGPASSWORD=${PGPASSWORD:-bench}
+BIN=$ROOT/target/release/examples/bench_proxy
+mkdir -p "$OUT"
+RESULTS=$OUT/results.md
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"; [ -n "${PROXY_PID:-}" ] && kill "$PROXY_PID" 2>/dev/null || true' EXIT
+
+echo "| group | workload | db | clients | variant | tps | avg ms | p50 ms | p95 ms | p99 ms | proxy cpu % | proxy peak MB | dropped |" > "$RESULTS"
+echo "|---|---|---|---|---|---|---|---|---|---|---|---|---|" >> "$RESULTS"
+
+[ -x "$BIN" ] || cargo build --release -p querytap-proxy --example bench_proxy --manifest-path "$ROOT/Cargo.toml"
+
+# variant name -> proxy flags ("direct" and "direct-tls" skip the proxy)
+variant_flags() {
+  case $1 in
+    stmt) echo "--level statements --mask off" ;;
+    params) echo "--level parameters --mask rules" ;;
+    resp) echo "--level responses --mask rules" ;;
+    resp-all) echo "--level responses --mask all" ;;
+    tls) echo "--level parameters --mask rules --tls no-verify" ;;
+  esac
+}
+
+# run_case group workload db clients variant pgbench-args...
+run_case() {
+  local group=$1 workload=$2 db=$3 clients=$4 variant=$5; shift 5
+  local port=$PGPORT_ cpu="-" peak="-" dropped="-" sslmode=disable
+  PROXY_PID=""
+  case $variant in
+    direct) ;;
+    direct-tls) sslmode=require ;;
+    *)
+      port=$PROXY_PORT
+      # shellcheck disable=SC2046
+      "$BIN" "127.0.0.1:$PROXY_PORT" "$PGHOST_:$PGPORT_" $(variant_flags "$variant") > "$TMP/proxy.out" &
+      PROXY_PID=$!
+      sleep 0.5
+      ;;
+  esac
+  local t0=0
+  [ -n "$PROXY_PID" ] && t0=$(awk '{print $14+$15}' /proc/$PROXY_PID/stat)
+  rm -f "$TMP"/log*
+  PGSSLMODE=$sslmode pgbench -n -h "$PGHOST_" -p "$port" -c "$clients" -j "$THREADS" -T "$DUR" \
+    -l --log-prefix "$TMP/log" "$@" "$db" > "$TMP/pgbench.out" 2>&1 || { cat "$TMP/pgbench.out"; return 1; }
+  if [ -n "$PROXY_PID" ]; then
+    local t1; t1=$(awk '{print $14+$15}' /proc/$PROXY_PID/stat)
+    cpu=$(awk -v a="$t0" -v b="$t1" -v d="$DUR" -v h="$(getconf CLK_TCK)" 'BEGIN{printf "%.0f", (b-a)/h/d*100}')
+    peak=$(awk '/VmHWM/{printf "%.0f", $2/1024}' /proc/$PROXY_PID/status)
+    kill -INT "$PROXY_PID"; wait "$PROXY_PID" 2>/dev/null || true; PROXY_PID=""
+    dropped=$(awk '/dropped/{print $4}' "$TMP/proxy.out")
+  fi
+  local tps avg
+  tps=$(awk '/^tps/{printf "%.0f", $3}' "$TMP/pgbench.out")
+  avg=$(awk '/^latency average/{print $4}' "$TMP/pgbench.out")
+  local pct
+  pct=$(cat "$TMP"/log* | awk '{print $3}' | sort -n | awk '{a[NR]=$1} END{
+    printf "%.2f %.2f %.2f", a[int(NR*0.50)+1]/1000, a[int(NR*0.95)+1]/1000, a[int(NR*0.99)+1]/1000}')
+  # shellcheck disable=SC2086
+  printf "| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n" \
+    "$group" "$workload" "$db" "$clients" "$variant" "$tps" "$avg" $pct "$cpu" "$peak" "$dropped" \
+    | tee -a "$RESULTS"
+}
+
+has() { [[ " $GROUPS_ " == *" $1 "* ]]; }
+
+# Many connections, three workloads, small database (always in cache).
+if has concurrency; then
+  for c in 1 10 50 200; do
+    for v in direct params resp; do
+      run_case concurrency tpcb-prepared b10 $c $v -M prepared
+      run_case concurrency select-prepared b10 $c $v -S -M prepared
+      run_case concurrency select-simple b10 $c $v -S -M simple
+    done
+  done
+fi
+
+# Fixed request rate, so latency is compared without CPU saturation.
+if has rate; then
+  for v in direct params resp; do
+    run_case rate select-prepared-5k b10 10 $v -S -M prepared -R 5000
+    run_case rate tpcb-prepared-1k b10 10 $v -M prepared -R 1000
+  done
+fi
+
+# Every capture, masking and TLS setting at 10 clients.
+if has variants; then
+  for v in direct direct-tls stmt params resp resp-all tls; do
+    run_case variants select-prepared b10 10 $v -S -M prepared
+    run_case variants tpcb-prepared b10 10 $v -M prepared
+  done
+fi
+
+# Larger databases, 50 clients.
+if has dbsize; then
+  for db in b100 b500; do
+    for rel in pgbench_accounts pgbench_accounts_pkey; do  # warm the cache so runs compare fairly
+      psql -h "$PGHOST_" -p "$PGPORT_" -qAtc "create extension if not exists pg_prewarm; select pg_prewarm('$rel', 'read')" "$db" > /dev/null
+    done
+    for v in direct params resp; do
+      run_case dbsize select-prepared $db 50 $v -S -M prepared
+      run_case dbsize tpcb-prepared $db 50 $v -M prepared
+    done
+  done
+fi
+
+# Big result sets and big values, 4 clients.
+if has large; then
+  echo 'select * from pgbench_accounts where aid <= :n;' > "$TMP/rows.sql"
+  echo "select repeat('x', :n) as blob;" > "$TMP/blob.sql"
+  for v in direct stmt params resp resp-all; do
+    run_case large rows-1k b10 4 $v -f "$TMP/rows.sql" -D n=1000
+    run_case large rows-100k b10 4 $v -f "$TMP/rows.sql" -D n=100000
+    run_case large value-1MB b10 4 $v -f "$TMP/blob.sql" -D n=1048576
+    run_case large value-16MB b10 4 $v -f "$TMP/blob.sql" -D n=16777216
+  done
+fi
+
+echo "Results in $RESULTS"

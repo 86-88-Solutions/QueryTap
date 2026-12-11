@@ -1,0 +1,44 @@
+# Benchmarks: QueryTap vs a direct connection
+
+`bench/run.sh` runs the same pgbench workloads against PostgreSQL directly and through a QueryTap listener, then writes a table of throughput, latency percentiles, proxy CPU, proxy peak memory and dropped events to `bench/out/results.md`.
+
+The listener comes from `crates/proxy/examples/bench_proxy.rs`. It is the same proxy code the app runs, with a task that drains and counts events instead of writing them to SQLite.
+
+## Run it
+
+```sh
+# PostgreSQL with a superuser "bench" (password "bench") and three pgbench databases
+for s in 10 100 500; do createdb b$s; pgbench -i -q -s $s b$s; done
+bench/run.sh                         # everything, about 25 minutes
+GROUPS_="concurrency rate" DUR=5 bench/run.sh   # a subset, shorter runs
+```
+
+Settings: `DUR` seconds per case (default 10), `THREADS` pgbench threads, `PGHOST_`, `PGPORT_`, `PROXY_PORT`, `OUT`. Groups: `concurrency`, `rate`, `variants`, `dbsize`, `large`.
+
+Variants: `direct`, `direct-tls` (client to database over TLS), `stmt` (statements only, masking off), `params` (default: parameters, masking rules), `resp` (responses), `resp-all` (responses, mask everything), `tls` (default capture, proxy to database over TLS).
+
+## Results from one run
+
+`bench/results.md` holds every row. Machine: 4 vCPU, 16 GB RAM, PostgreSQL 16.15 (`shared_buffers` 2 GB, `fsync` off), pgbench, QueryTap and PostgreSQL all on the same host over loopback. All three programs compete for the same four cores, so throughput numbers show a worst case. They are not what you get when the database runs on its own machine.
+
+Selected rows, select-only, prepared statements, scale 10:
+
+| clients | direct tps | QueryTap tps | direct p99 | QueryTap p99 |
+|---|---|---|---|---|
+| 1 | 17,328 | 9,395 | 0.13 ms | 0.27 ms |
+| 10 | 88,114 | 39,544 | 0.42 ms | 0.76 ms |
+| 50 | 75,002 | 43,634 | 6.38 ms | 2.42 ms |
+| 200 | 59,859 | 37,984 | 15.01 ms | 10.30 ms |
+
+At a fixed rate (10 clients, 5,000 select-only statements per second) the average latency goes from 0.28 ms direct to 0.34 ms through QueryTap, p99 from 1.09 ms to 1.26 ms.
+
+What the run shows:
+
+- Added latency is about 0.05 ms per round trip on loopback.
+- When the CPU is the limit, QueryTap lowers throughput by 35 to 55 percent in this setup, because the proxy needs about one core for 35,000 statements per second.
+- Capture level and masking change throughput by less than 10 percent. Statements-only runs at 35.5k tps and responses with masking everything runs at 32.3k tps.
+- TLS from QueryTap to the database costs about 1 percent compared with plain TCP through QueryTap.
+- Database size does not change the overhead while the working set is cached (scale 100 and 500 give the same ratios as scale 10).
+- Large results: 1,000 rows per query runs at 63 percent of direct throughput, 100,000 rows at 76 percent, 1 MB values at 70 percent, 16 MB values at 79 percent.
+- Proxy memory stays between 4 and 14 MB. No events were dropped in any case.
+- About 70 percent of the proxy CPU is kernel time (reads, writes and wakeups), so the decoder is not the main cost.
