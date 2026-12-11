@@ -2802,12 +2802,14 @@ version = "0.1.0"
 dependencies = [
  "querytap-proxy",
  "querytap-store",
+ "rustls-native-certs",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-single-instance",
  "tokio",
+ "tokio-rustls",
  "tracing",
 ]
 
