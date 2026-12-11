@@ -1,0 +1,271 @@
+use std::collections::HashMap;
+
+use querytap_detect::{Detector, Rule, Runtime};
+use querytap_proxy::Event;
+use serde::Serialize;
+
+pub const SCHEMA_VERSION: u32 = 1;
+
+/// One kind of problem found in the run, grouped by rule and query fingerprint.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Finding {
+    pub rule: Rule,
+    pub fingerprint: String,
+    pub count: u64,
+    pub example: String,
+    pub detail: String,
+    pub hint: &'static str,
+    /// Whether this finding makes the run fail.
+    pub fails: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Report {
+    pub schema_version: u32,
+    pub queries: u64,
+    /// Events dropped because the collector fell behind. Findings can be incomplete when above 0.
+    pub dropped_events: u64,
+    /// Exit code of the test command. Null when it was stopped by a signal.
+    pub test_exit_code: Option<i32>,
+    pub findings: Vec<Finding>,
+}
+
+impl Report {
+    pub fn failed(&self) -> bool {
+        self.findings.iter().any(|f| f.fails)
+    }
+
+    pub fn text(&self) -> String {
+        let mut out = format!(
+            "QueryTap: {} queries captured, test command exit code {}\n",
+            self.queries,
+            self.test_exit_code
+                .map_or("unknown".to_owned(), |c| c.to_string())
+        );
+        if self.dropped_events > 0 {
+            out += &format!("Warning: {} events dropped.\n", self.dropped_events);
+        }
+        if self.findings.is_empty() {
+            return out + "No issues found.\n";
+        }
+        out += &format!("{} issue groups found:\n", self.findings.len());
+        for f in &self.findings {
+            let mark = if f.fails { "FAIL" } else { "note" };
+            out += &format!(
+                "\n[{mark}] {} x{}\n  {}\n  Query: {}\n  Fix: {}\n",
+                f.rule.as_str(),
+                f.count,
+                f.detail,
+                f.example,
+                f.hint
+            );
+        }
+        out
+    }
+}
+
+pub fn hint(rule: Rule) -> &'static str {
+    match rule {
+        Rule::SlowQuery => "Check the query plan with EXPLAIN ANALYZE and add a missing index.",
+        Rule::NPlusOne => "Load the related rows in one query with a join or an IN list.",
+        Rule::SelectStar => "List only the columns the code uses.",
+        Rule::LongTransaction => "Keep transactions short and commit before slow work.",
+        Rule::UnboundedResult => "Add a LIMIT or page through the results.",
+        Rule::UnknownTraffic => "QueryTap forwards this traffic but cannot read it.",
+        Rule::WriteWithoutWhere => {
+            "Add a WHERE clause so the statement touches only the intended rows."
+        }
+        Rule::LeadingWildcardLike => {
+            "A pattern starting with % cannot use an index. Use full-text search or a trigram index."
+        }
+        Rule::LimitWithoutOrder => "Add an ORDER BY so the rows returned are predictable.",
+    }
+}
+
+/// Runs the detector over captured events and groups what it finds.
+pub struct Collector {
+    detector: Detector,
+    ignore: Vec<Rule>,
+    fail_on: Vec<Rule>,
+    queries: u64,
+    index: HashMap<(Rule, String), usize>,
+    findings: Vec<Finding>,
+}
+
+impl Collector {
+    /// `fail_on` empty means every rule fails the run.
+    pub fn new(detector: Detector, fail_on: Vec<Rule>, ignore: Vec<Rule>) -> Self {
+        Self {
+            detector,
+            ignore,
+            fail_on,
+            queries: 0,
+            index: HashMap::new(),
+            findings: Vec::new(),
+        }
+    }
+
+    pub fn handle(&mut self, event: Event) {
+        match event {
+            Event::Query(q) => {
+                self.queries += 1;
+                let runtime = Runtime {
+                    txn_started_at_ms: q.txn_started_at_ms,
+                    idle_in_txn_ms: q.idle_in_txn_ms,
+                    rows: q.rows,
+                    bytes: q.bytes,
+                    listener: q.listener,
+                };
+                let analysis = self.detector.check_with(
+                    q.connection,
+                    q.started_at_ms,
+                    q.duration_us,
+                    &q.sql,
+                    &runtime,
+                );
+                for issue in analysis.issues {
+                    self.add(issue.rule, &analysis.fingerprint, &q.sql, issue.detail);
+                }
+            }
+            Event::Passthrough {
+                connection,
+                message,
+                ..
+            } => {
+                if let Some(issue) = self.detector.unknown_traffic(connection, &message) {
+                    self.add(issue.rule, "unknown traffic", &message, issue.detail);
+                }
+            }
+            Event::ConnectionClosed { connection, .. } => self.detector.forget(connection),
+            Event::ConnectionOpened(_) | Event::DecoderError { .. } => {}
+        }
+    }
+
+    fn add(&mut self, rule: Rule, fingerprint: &str, example: &str, detail: String) {
+        if self.ignore.contains(&rule) {
+            return;
+        }
+        let next = self.findings.len();
+        let i = *self
+            .index
+            .entry((rule, fingerprint.to_owned()))
+            .or_insert(next);
+        if i == next {
+            self.findings.push(Finding {
+                rule,
+                fingerprint: fingerprint.to_owned(),
+                count: 0,
+                example: example.to_owned(),
+                detail,
+                hint: hint(rule),
+                fails: self.fail_on.is_empty() || self.fail_on.contains(&rule),
+            });
+        }
+        self.findings[i].count += 1;
+    }
+
+    pub fn report(&self, dropped_events: u64, test_exit_code: Option<i32>) -> Report {
+        Report {
+            schema_version: SCHEMA_VERSION,
+            queries: self.queries,
+            dropped_events,
+            test_exit_code,
+            findings: self.findings.clone(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use querytap_detect::Rules;
+    use querytap_proxy::{Protocol, QueryEvent};
+
+    use super::*;
+
+    fn query(sql: &str) -> Event {
+        Event::Query(QueryEvent {
+            listener: 1,
+            connection: 1,
+            started_at_ms: 0,
+            duration_us: 10,
+            sql: Arc::from(sql),
+            params: Vec::new(),
+            rows: Some(1),
+            response: None,
+            command: None,
+            error: None,
+            protocol: Protocol::Simple,
+            bytes: 0,
+            txn_started_at_ms: None,
+            idle_in_txn_ms: None,
+        })
+    }
+
+    fn collector(fail_on: Vec<Rule>, ignore: Vec<Rule>) -> Collector {
+        Collector::new(Detector::new(Rules::default()), fail_on, ignore)
+    }
+
+    #[test]
+    fn groups_findings_by_rule_and_fingerprint() {
+        let mut c = collector(vec![], vec![]);
+        c.handle(query("select * from users where id = 1"));
+        c.handle(query("select * from users where id = 2"));
+        c.handle(query("select 1"));
+        let report = c.report(0, Some(0));
+        assert_eq!(report.queries, 3);
+        let f: Vec<_> = report
+            .findings
+            .iter()
+            .filter(|f| f.rule == Rule::SelectStar)
+            .collect();
+        assert_eq!(f.len(), 1);
+        assert_eq!(f[0].count, 2);
+        assert_eq!(f[0].example, "select * from users where id = 1");
+        assert!(report.failed());
+    }
+
+    #[test]
+    fn clean_run_does_not_fail() {
+        let mut c = collector(vec![], vec![]);
+        c.handle(query("select 1"));
+        let report = c.report(0, Some(0));
+        assert!(report.findings.is_empty() && !report.failed());
+        assert!(report.text().contains("No issues found."));
+    }
+
+    #[test]
+    fn ignore_drops_findings() {
+        let mut c = collector(vec![], vec![Rule::SelectStar]);
+        c.handle(query("select * from users"));
+        assert!(c.report(0, Some(0)).findings.is_empty());
+    }
+
+    #[test]
+    fn fail_on_limits_which_findings_fail() {
+        let mut c = collector(vec![Rule::SlowQuery], vec![]);
+        c.handle(query("select * from users"));
+        let report = c.report(0, Some(0));
+        assert_eq!(report.findings.len(), 1);
+        assert!(!report.findings[0].fails && !report.failed());
+        assert!(report.text().contains("[note] select_star"));
+    }
+
+    #[test]
+    fn json_schema_is_camel_case() {
+        let mut c = collector(vec![], vec![]);
+        c.handle(query("delete from users"));
+        let json = serde_json::to_value(c.report(2, None)).unwrap();
+        assert_eq!(json["schemaVersion"], 1);
+        assert_eq!(json["droppedEvents"], 2);
+        assert!(json["testExitCode"].is_null());
+        let f = &json["findings"][0];
+        assert_eq!(f["rule"], "write_without_where");
+        for key in ["fingerprint", "count", "example", "detail", "hint", "fails"] {
+            assert!(f.get(key).is_some(), "{key}");
+        }
+    }
+}
