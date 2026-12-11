@@ -184,3 +184,23 @@ async fn reports_unreachable_upstream_to_the_client() {
     let message = err.as_db_error().expect("an ErrorResponse").message();
     assert!(message.starts_with("QueryTap could not reach"), "{message}");
 }
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL"]
+async fn tracks_open_transactions_and_idle_time() {
+    let mut proxy = common::start(1024).await;
+    let client = proxy.client().await;
+
+    client.batch_execute("begin").await.unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    client.simple_query("select 1 as one").await.unwrap();
+    let q = proxy.query("select 1 as one").await;
+    assert!(q.txn_started_at_ms.is_some());
+    assert!(q.idle_in_txn_ms.is_some_and(|ms| ms >= 300));
+    assert!(q.bytes > 0);
+
+    client.batch_execute("commit").await.unwrap();
+    client.simple_query("select 2 as two").await.unwrap();
+    let q = proxy.query("select 2 as two").await;
+    assert_eq!((q.txn_started_at_ms, q.idle_in_txn_ms), (None, None));
+}

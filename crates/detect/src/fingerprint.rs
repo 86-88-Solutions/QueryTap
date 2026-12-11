@@ -123,3 +123,21 @@ fn unbounded_star(query: &Query) -> bool {
         _ => false,
     }
 }
+
+/// True for a top-level `SELECT` with no `LIMIT` or `FETCH`.
+pub fn select_without_limit(sql: &str) -> bool {
+    match Parser::parse_sql(&PostgreSqlDialect {}, sql).as_deref() {
+        Ok([Statement::Query(query)]) => unbounded(query),
+        _ => false,
+    }
+}
+
+fn unbounded(query: &Query) -> bool {
+    if query.limit_clause.is_some() || query.fetch.is_some() {
+        return false;
+    }
+    match query.body.as_ref() {
+        SetExpr::Query(inner) => unbounded(inner),
+        _ => true,
+    }
+}

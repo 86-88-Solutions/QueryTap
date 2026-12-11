@@ -74,6 +74,116 @@
       column of every matching row.
     </p>
   </section>
+
+  <section class="panel">
+    <label class="check">
+      <input type="checkbox" bind:checked={rules.writeWithoutWhere} onchange={save} />
+      <h2>UPDATE or DELETE without WHERE</h2>
+    </label>
+    <p class="muted">
+      Flags <code>UPDATE</code> and <code>DELETE</code> with no <code>WHERE</code>, or a
+      <code>WHERE</code>
+      that is always true such as <code>1 = 1</code>. They change every row.
+    </p>
+  </section>
+
+  <section class="panel">
+    <label class="check">
+      <input type="checkbox" bind:checked={rules.leadingWildcardLike} onchange={save} />
+      <h2>LIKE with a leading wildcard</h2>
+    </label>
+    <p class="muted">
+      Flags <code>LIKE</code> and <code>ILIKE</code> patterns that start with <code>%</code> or
+      <code>_</code>. An index cannot serve them, so the database scans the table.
+    </p>
+  </section>
+
+  <section class="panel">
+    <label class="check">
+      <input type="checkbox" bind:checked={rules.limitWithoutOrder} onchange={save} />
+      <h2>LIMIT without ORDER BY</h2>
+    </label>
+    <p class="muted">
+      Flags <code>LIMIT</code> with no <code>ORDER BY</code>. The database returns an arbitrary set
+      of rows.
+    </p>
+  </section>
+
+  <section class="panel">
+    <label class="check">
+      <input type="checkbox" bind:checked={rules.longTransaction} onchange={save} />
+      <h2>Long open transaction</h2>
+    </label>
+    <p class="muted">
+      Flags a transaction that stays open too long, or a connection that sits idle inside one. Open
+      transactions hold locks and block vacuum.
+    </p>
+    <div class="row">
+      <label class="field">
+        <span class="label">Open longer than (ms)</span>
+        <input
+          type="number"
+          min="1"
+          bind:value={rules.longTransactionMs}
+          onchange={save}
+          disabled={!rules.longTransaction}
+        />
+      </label>
+      <label class="field">
+        <span class="label">Idle longer than (ms)</span>
+        <input
+          type="number"
+          min="1"
+          bind:value={rules.idleInTransactionMs}
+          onchange={save}
+          disabled={!rules.longTransaction}
+        />
+      </label>
+    </div>
+  </section>
+
+  <section class="panel">
+    <label class="check">
+      <input type="checkbox" bind:checked={rules.unboundedResult} onchange={save} />
+      <h2>Unbounded result</h2>
+    </label>
+    <p class="muted">
+      Flags a <code>SELECT</code> with no <code>LIMIT</code> that returns many rows or a lot of data.
+    </p>
+    <div class="row">
+      <label class="field">
+        <span class="label">More than (rows)</span>
+        <input
+          type="number"
+          min="1"
+          bind:value={rules.unboundedResultRows}
+          onchange={save}
+          disabled={!rules.unboundedResult}
+        />
+      </label>
+      <label class="field">
+        <span class="label">More than (bytes)</span>
+        <input
+          type="number"
+          min="1"
+          bind:value={rules.unboundedResultBytes}
+          onchange={save}
+          disabled={!rules.unboundedResult}
+        />
+      </label>
+    </div>
+  </section>
+
+  <section class="panel">
+    <label class="check">
+      <input type="checkbox" bind:checked={rules.unknownTraffic} onchange={save} />
+      <h2>Unknown traffic</h2>
+    </label>
+    <p class="muted">
+      Flags a connection once when QueryTap cannot decode its protocol, or only forwards it, as with
+      <code>COPY</code> and replication.
+    </p>
+  </section>
 {/if}
 
 <style>

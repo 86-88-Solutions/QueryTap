@@ -36,6 +36,9 @@ fn query(connection: u64, started_at_ms: u64, sql: &str) -> Event {
         command: Some("SELECT 1".into()),
         error: None,
         protocol: Protocol::Extended,
+        bytes: 0,
+        txn_started_at_ms: None,
+        idle_in_txn_ms: None,
     })
 }
 
@@ -335,7 +338,7 @@ fn stores_issues_and_groups_them() {
             &format!("select * from users where id = {i}"),
         ));
     }
-    events.push(query(1, 2_000, "select id from users limit 1"));
+    events.push(query(1, 2_000, "select id from users order by id limit 1"));
     let records = store.insert(&events).unwrap();
     let rules: Vec<Rule> = records[11].issues.iter().map(|i| i.rule).collect();
     assert_eq!(rules, [Rule::NPlusOne, Rule::SelectStar]);
@@ -363,7 +366,7 @@ fn stores_issues_and_groups_them() {
         }),
         3
     );
-    let fingerprint = Some("select id from users limit ?".to_string());
+    let fingerprint = Some("select id from users order by id limit ?".to_string());
     assert_eq!(
         only(QueryFilter {
             fingerprint,
@@ -405,4 +408,40 @@ fn rule_changes_apply_to_new_queries_and_persist() {
     let records = store.insert(&[query(1, 1, "select * from t")]).unwrap();
     let rules: Vec<Rule> = records[0].issues.iter().map(|i| i.rule).collect();
     assert_eq!(rules, [Rule::SlowQuery]);
+}
+
+#[test]
+fn unknown_traffic_is_stored_once_per_connection() {
+    let mut store = Store::open_in_memory().unwrap();
+    let passthrough = |at_ms| Event::Passthrough {
+        listener: 1,
+        connection: 1,
+        at_ms,
+        message: "COPY data is forwarded without being decoded.".into(),
+    };
+    let decoder_error = Event::DecoderError {
+        listener: 1,
+        connection: 1,
+        at_ms: 3,
+        message: "bad frame".into(),
+    };
+    let records = store
+        .insert(&[passthrough(1), passthrough(2), decoder_error])
+        .unwrap();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].issues[0].rule, Rule::UnknownTraffic);
+    assert_eq!(store.issue_groups().unwrap().len(), 1);
+}
+
+#[test]
+fn runtime_rules_flag_stored_queries() {
+    let mut store = Store::open_in_memory().unwrap();
+    let Event::Query(mut q) = query(1, 20_000, "select id from t") else {
+        unreachable!()
+    };
+    q.rows = Some(6_000);
+    q.txn_started_at_ms = Some(1_000);
+    let records = store.insert(&[Event::Query(q)]).unwrap();
+    let rules: Vec<Rule> = records[0].issues.iter().map(|i| i.rule).collect();
+    assert_eq!(rules, [Rule::LongTransaction, Rule::UnboundedResult]);
 }

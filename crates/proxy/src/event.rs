@@ -15,6 +15,13 @@ pub enum Event {
         at_ms: u64,
     },
     Query(QueryEvent),
+    /// Traffic that is forwarded without being decoded, such as COPY or replication.
+    Passthrough {
+        listener: u64,
+        connection: u64,
+        at_ms: u64,
+        message: String,
+    },
     DecoderError {
         listener: u64,
         connection: u64,
@@ -46,6 +53,12 @@ pub struct QueryEvent {
     pub command: Option<String>,
     pub error: Option<DbError>,
     pub protocol: Protocol,
+    /// Bytes of DataRow messages in the response.
+    pub bytes: u64,
+    /// Start of the open transaction the query ran in.
+    pub txn_started_at_ms: Option<u64>,
+    /// Time the connection sat idle inside a transaction before this query was sent.
+    pub idle_in_txn_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
