@@ -5,6 +5,7 @@ mod classify;
 mod findings;
 mod plan;
 mod postgres;
+mod suggest;
 mod tls;
 
 use std::fmt;
@@ -13,7 +14,7 @@ use querytap_proxy::Upstream;
 
 pub use classify::{explainable, writes};
 pub use findings::{Finding, Kind, findings};
-pub use plan::{Detail, Plan, PlanNode};
+pub use plan::{Detail, Plan, PlanNode, TableRef};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Engine {

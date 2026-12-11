@@ -147,10 +147,46 @@ async fn findings_flag_a_scan_of_a_big_table_and_a_bad_estimate() {
         .unwrap();
     let kinds: Vec<_> = findings(&plain).iter().map(|f| f.kind).collect();
     assert_eq!(kinds, [Kind::FullScan]);
+    let scan = &findings(&plain)[0];
+    assert_eq!(
+        scan.suggestion.as_deref(),
+        Some("CREATE INDEX ON explain_big (b);")
+    );
+    assert!(
+        scan.detail
+            .ends_with("Suggested index: CREATE INDEX ON explain_big (b);")
+    );
     let analyzed = explain(Engine::Postgres, &target(), sql, true, false)
         .await
         .unwrap();
     let kinds: Vec<_> = findings(&analyzed).iter().map(|f| f.kind).collect();
     assert!(kinds.contains(&Kind::FullScan) && kinds.contains(&Kind::BadEstimate));
     db.batch_execute("drop table explain_big").await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs a database"]
+async fn a_full_scan_with_a_mixed_filter_suggests_equality_then_range() {
+    let db = client().await;
+    db.batch_execute(
+        "drop table if exists explain_orders;
+         create table explain_orders (id int, status text, total int, note text);
+         insert into explain_orders select i, case when i % 100 = 0 then 'open' else 'done' end, i, 'x'
+           from generate_series(1, 60000) i;
+         analyze explain_orders;",
+    )
+    .await
+    .unwrap();
+    let sql =
+        "select * from explain_orders where total > 100 and status = 'open' and lower(note) = 'x'";
+    let plan = explain(Engine::Postgres, &target(), sql, false, false)
+        .await
+        .unwrap();
+    let found = findings(&plan);
+    assert_eq!(found[0].kind, Kind::FullScan);
+    assert_eq!(
+        found[0].suggestion.as_deref(),
+        Some("CREATE INDEX ON explain_orders (status, total);")
+    );
+    db.batch_execute("drop table explain_orders").await.unwrap();
 }
