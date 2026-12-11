@@ -3121,12 +3121,14 @@ dependencies = [
  "querytap-ca",
  "querytap-proxy",
  "querytap-store",
+ "rustls-native-certs",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-single-instance",
  "tokio",
+ "tokio-rustls",
  "tracing",
 ]
 

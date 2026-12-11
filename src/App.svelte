@@ -1,5 +1,6 @@
 <script lang="ts">
   import Mark from './lib/Mark.svelte';
+  import UpdateNotice from './lib/UpdateNotice.svelte';
   import type { QueryFilter } from './lib/api';
   import Issues from './views/Issues.svelte';
   import Listeners from './views/Listeners.svelte';
@@ -33,6 +34,7 @@
     {/each}
   </nav>
   <main>
+    <UpdateNotice />
     {#if current === 'listeners'}
       <Listeners />
     {:else if current === 'log'}

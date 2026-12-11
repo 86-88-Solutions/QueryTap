@@ -56,3 +56,9 @@ Turn rules on or off and set their limits. See [Detection rules](/docs/detection
 ## TLS and local CA
 
 Create, trust, export and regenerate the certificate authority behind client TLS. See [Client TLS and the local CA](/docs/tls/).
+
+## Updates
+
+QueryTap asks GitHub for the latest release when it starts. When a newer stable release exists, a notice at the top of the window says so and links to the release page in your browser. QueryTap never downloads or installs anything, and it stays silent when you are offline.
+
+**Check now** looks again on demand. Turn off **Check for updates when QueryTap starts** to stop the launch check.

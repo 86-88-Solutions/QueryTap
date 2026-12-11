@@ -3,12 +3,14 @@
   import Rules from './settings/Rules.svelte';
   import TlsCa from './settings/TlsCa.svelte';
   import Storage from './settings/Storage.svelte';
+  import Updates from './settings/Updates.svelte';
 
   const sections = [
     { id: 'storage', label: 'Storage and retention' },
     { id: 'capture', label: 'Capture and masking' },
     { id: 'rules', label: 'Detection rules' },
     { id: 'tls', label: 'TLS and local CA' },
+    { id: 'updates', label: 'Updates' },
   ];
   let current = $state('storage');
 </script>
@@ -38,6 +40,8 @@
       <Rules />
     {:else if current === 'tls'}
       <TlsCa />
+    {:else if current === 'updates'}
+      <Updates />
     {/if}
   </div>
 </div>
