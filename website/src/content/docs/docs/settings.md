@@ -53,6 +53,10 @@ Saving restarts the running listeners so the new rules apply to new connections.
 
 Turn rules on or off and set their limits. See [Detection rules](/docs/detection-rules/).
 
+## Ask AI
+
+Pick a provider for [Ask AI](/docs/ask-ai/): Anthropic, an OpenAI-compatible host, or a local runner such as Ollama. API keys are kept in the OS keychain, never in QueryTap's settings.
+
 ## TLS and local CA
 
 Create, trust, export and regenerate the certificate authority behind client TLS. See [Client TLS and the local CA](/docs/tls/).
