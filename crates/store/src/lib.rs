@@ -27,7 +27,7 @@ use std::sync::Arc;
 use querytap_detect::{Analysis, Detector, Runtime};
 use querytap_proxy::{DbError, Event, Protocol, QueryEvent, Response, Tag, parse_tags};
 use rusqlite::types::Value;
-use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
+use rusqlite::{Connection, OptionalExtension, Transaction, params, params_from_iter};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -229,18 +229,12 @@ impl Store {
             )?;
             let mut closed =
                 tx.prepare_cached("update connections set closed_at = ? where id = ?")?;
-            let mut query = tx.prepare_cached(
-                "insert into queries
-                 (listener, connection, started_at, duration_us, sql, params, rows, command, error, protocol, fingerprint, response, tags)
-                 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            )?;
-            let mut issue = tx.prepare_cached(
-                "insert into issues (query_id, rule, detail, fingerprint, started_at)
-                 values (?, ?, ?, ?, ?)",
-            )?;
             for event in events {
                 match event {
                     Event::ConnectionOpened(c) => {
+                        let flagged =
+                            self.detector
+                                .connection_opened(c.listener, c.connection, &c.client);
                         opened.execute(params![
                             base + c.connection,
                             c.listener,
@@ -250,12 +244,38 @@ impl Store {
                             c.database,
                             c.application_name
                         ])?;
+                        if let Some(issue) = flagged {
+                            let (q, analysis) = marker(
+                                CONNECTION_SQL,
+                                "connection",
+                                c.listener,
+                                c.connection,
+                                c.at_ms,
+                                issue,
+                            );
+                            records.push(save(&tx, base, &q, analysis)?);
+                        }
                     }
                     Event::ConnectionClosed {
-                        connection, at_ms, ..
+                        listener,
+                        connection,
+                        at_ms,
                     } => {
                         closed.execute(params![at_ms, base + connection])?;
-                        self.detector.forget(*connection);
+                        if let Some(issue) =
+                            self.detector
+                                .connection_closed(*listener, *connection, *at_ms)
+                        {
+                            let (q, analysis) = marker(
+                                CONNECTION_SQL,
+                                "connection",
+                                *listener,
+                                *connection,
+                                *at_ms,
+                                issue,
+                            );
+                            records.push(save(&tx, base, &q, analysis)?);
+                        }
                     }
                     Event::Query(_) | Event::Passthrough { .. } | Event::DecoderError { .. } => {
                         let (q, analysis) = match event {
@@ -266,6 +286,7 @@ impl Store {
                                     rows: q.rows,
                                     bytes: q.bytes,
                                     listener: q.listener,
+                                    error_code: q.error.as_ref().map(|e| e.code.clone()),
                                 };
                                 let analysis = self.detector.check_with(
                                     q.connection,
@@ -313,43 +334,7 @@ impl Store {
                             }
                             _ => continue,
                         };
-                        let connection = base + q.connection;
-                        let tags = parse_tags(&q.sql);
-                        query.execute(params![
-                            q.listener,
-                            connection,
-                            q.started_at_ms,
-                            q.duration_us,
-                            &*q.sql,
-                            serde_json::to_string(&q.params)?,
-                            q.rows,
-                            q.command,
-                            q.error.as_ref().map(serde_json::to_string).transpose()?,
-                            protocol_name(q.protocol),
-                            analysis.fingerprint,
-                            q.response.as_ref().map(serde_json::to_string).transpose()?,
-                            serde_json::to_string(&tags)?,
-                        ])?;
-                        let id = tx.last_insert_rowid();
-                        for i in &analysis.issues {
-                            issue.execute(params![
-                                id,
-                                i.rule.as_str(),
-                                i.detail,
-                                analysis.fingerprint,
-                                q.started_at_ms
-                            ])?;
-                        }
-                        if let Some(burst) = &analysis.burst {
-                            nplusone::save_burst(
-                                &tx,
-                                connection,
-                                &analysis.fingerprint,
-                                id,
-                                burst,
-                            )?;
-                        }
-                        records.push(record(id, connection, &q, analysis, tags));
+                        records.push(save(&tx, base, &q, analysis)?);
                     }
                 }
             }
@@ -551,22 +536,29 @@ fn record(
     }
 }
 
-/// A placeholder query that carries the unknown traffic issue, flagged once per connection.
-fn unknown_traffic(
-    detector: &mut Detector,
+const INSERT_QUERY: &str = "insert into queries
+    (listener, connection, started_at, duration_us, sql, params, rows, command, error, protocol, fingerprint, response, tags)
+    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+const INSERT_ISSUE: &str = "insert into issues (query_id, rule, detail, fingerprint, started_at)
+    values (?, ?, ?, ?, ?)";
+const UNKNOWN_SQL: &str = "/* unknown traffic */";
+const CONNECTION_SQL: &str = "/* connection */";
+
+/// A placeholder query that carries an issue about a connection or unrecognised traffic.
+fn marker(
+    sql: &str,
+    fingerprint: &str,
     listener: u64,
     connection: u64,
     at_ms: u64,
-    message: &str,
-) -> Option<(Cow<'static, QueryEvent>, Analysis)> {
-    let issue = detector.unknown_traffic(connection, message)?;
-    let sql: Arc<str> = "/* unknown traffic */".into();
+    issue: Issue,
+) -> (QueryEvent, Analysis) {
     let event = QueryEvent {
         listener,
         connection,
         started_at_ms: at_ms,
         duration_us: 0,
-        sql,
+        sql: sql.into(),
         params: Vec::new(),
         rows: None,
         response: None,
@@ -578,11 +570,66 @@ fn unknown_traffic(
         idle_in_txn_ms: None,
     };
     let analysis = Analysis {
-        fingerprint: "unknown traffic".into(),
+        fingerprint: fingerprint.into(),
         issues: vec![issue],
         burst: None,
     };
+    (event, analysis)
+}
+
+/// The unknown traffic issue, flagged once per connection.
+fn unknown_traffic(
+    detector: &mut Detector,
+    listener: u64,
+    connection: u64,
+    at_ms: u64,
+    message: &str,
+) -> Option<(Cow<'static, QueryEvent>, Analysis)> {
+    let issue = detector.unknown_traffic(connection, message)?;
+    let (event, analysis) = marker(
+        UNKNOWN_SQL,
+        "unknown traffic",
+        listener,
+        connection,
+        at_ms,
+        issue,
+    );
     Some((Cow::Owned(event), analysis))
+}
+
+/// Stores a query with its issues and returns it.
+fn save(tx: &Transaction, base: u64, q: &QueryEvent, analysis: Analysis) -> Result<QueryRecord> {
+    let connection = base + q.connection;
+    let tags = parse_tags(&q.sql);
+    tx.prepare_cached(INSERT_QUERY)?.execute(params![
+        q.listener,
+        connection,
+        q.started_at_ms,
+        q.duration_us,
+        &*q.sql,
+        serde_json::to_string(&q.params)?,
+        q.rows,
+        q.command,
+        q.error.as_ref().map(serde_json::to_string).transpose()?,
+        protocol_name(q.protocol),
+        analysis.fingerprint,
+        q.response.as_ref().map(serde_json::to_string).transpose()?,
+        serde_json::to_string(&tags)?,
+    ])?;
+    let id = tx.last_insert_rowid();
+    for i in &analysis.issues {
+        tx.prepare_cached(INSERT_ISSUE)?.execute(params![
+            id,
+            i.rule.as_str(),
+            i.detail,
+            analysis.fingerprint,
+            q.started_at_ms
+        ])?;
+    }
+    if let Some(burst) = &analysis.burst {
+        nplusone::save_burst(tx, connection, &analysis.fingerprint, id, burst)?;
+    }
+    Ok(record(id, connection, q, analysis, tags))
 }
 
 #[cfg(test)]

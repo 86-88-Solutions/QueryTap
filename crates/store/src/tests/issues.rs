@@ -142,3 +142,65 @@ fn recheck_replaces_issues_in_the_range_only() {
     assert!(!has(Rule::SlowQuery, "select * from u"));
     assert!(groups.iter().any(|g| g.rule == Rule::LongTransaction));
 }
+
+fn failing(connection: u64, at_ms: u64, code: &str) -> Event {
+    let mut event = query(connection, at_ms, "update t set a = 1 where id = 1");
+    if let Event::Query(q) = &mut event {
+        q.error = Some(DbError {
+            code: code.into(),
+            ..DbError::default()
+        });
+    }
+    event
+}
+
+#[test]
+fn stores_lock_conflicts_and_error_spikes_and_rechecks_them() {
+    let mut store = Store::open_in_memory().unwrap();
+    store
+        .set_rules(&Rules {
+            error_spike_count: 3,
+            ..Rules::default()
+        })
+        .unwrap();
+    let events: Vec<_> = (0..3).map(|i| failing(1, 100 + i, "40P01")).collect();
+    let records = store.insert(&events).unwrap();
+    let rules = |i: usize| records[i].issues.iter().map(|x| x.rule).collect::<Vec<_>>();
+    assert_eq!(rules(0), [Rule::LockConflict]);
+    assert_eq!(rules(2), [Rule::LockConflict, Rule::ErrorSpike]);
+
+    store
+        .set_rules(&Rules {
+            lock_conflict: false,
+            ..Rules::default()
+        })
+        .unwrap();
+    store.recheck(0, 1_000).unwrap();
+    let found: Vec<_> = store
+        .issue_groups()
+        .unwrap()
+        .into_iter()
+        .map(|g| g.rule)
+        .collect();
+    assert!(!found.contains(&Rule::LockConflict) && !found.contains(&Rule::ErrorSpike));
+}
+
+#[test]
+fn stores_connection_issues_on_a_placeholder_and_skips_it_on_recheck() {
+    let mut store = Store::open_in_memory().unwrap();
+    store
+        .set_rules(&Rules {
+            connection_churn_count: 2,
+            ..Rules::default()
+        })
+        .unwrap();
+    let records = store
+        .insert(&[opened(1), closed(1, 2_000), opened(2), closed(2, 3_000)])
+        .unwrap();
+    assert_eq!(records.len(), 1);
+    assert_eq!(&*records[0].sql, "/* connection */");
+    assert_eq!(records[0].issues[0].rule, Rule::ConnectionChurn);
+    let done = store.recheck(0, 10_000).unwrap();
+    assert_eq!(done.queries, 0);
+    assert_eq!(store.issue_groups().unwrap().len(), 1);
+}
