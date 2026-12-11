@@ -48,11 +48,11 @@ pub async fn run(run: Run, collector: Collector) -> io::Result<Report> {
     let _ = tokio::time::timeout(Duration::from_secs(2), drain).await;
 
     let code = status?.code();
-    let report = collector
-        .lock()
-        .expect("collector lock")
-        .report(dropped, code);
-    Ok(report)
+    let mut collector = collector.lock().expect("collector lock");
+    collector
+        .finish_log()
+        .map_err(|e| io::Error::other(format!("Cannot write the query log: {e}")))?;
+    Ok(collector.report(dropped, code))
 }
 
 /// Runs the test command. Its stdout goes to stderr, so stdout only carries the report.

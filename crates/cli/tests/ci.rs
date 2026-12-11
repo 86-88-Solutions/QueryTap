@@ -93,3 +93,48 @@ fn unknown_rule_exits_two() {
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stderr).contains("Unknown rule: nope"));
 }
+
+#[test]
+#[ignore = "needs QUERYTAP_TEST_PG and psql"]
+fn query_log_holds_the_captured_queries() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("queries.json");
+    let out = cli(
+        &[
+            "--query-log",
+            log.to_str().unwrap(),
+            "--ignore",
+            "select_star",
+        ],
+        "select 41 + 1 as answer",
+    );
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let rows: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(log).unwrap()).unwrap();
+    let hit = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["statement"] == "select 41 + 1 as answer")
+        .expect("the query is in the log");
+    assert_eq!(hit["rows"], 1);
+    assert_eq!(hit["listener"], "ci");
+}
+
+#[test]
+#[ignore = "needs QUERYTAP_TEST_PG and psql"]
+fn config_file_tunes_the_rules() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("querytap.toml");
+    std::fs::write(
+        &file,
+        "[rules]\nselectStar = false\nunboundedResult = false\n",
+    )
+    .unwrap();
+    let out = cli(
+        &["--format", "json", "--config", file.to_str().unwrap()],
+        "select * from pg_class",
+    );
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(json(&out)["findings"].as_array().unwrap().len(), 0);
+}
