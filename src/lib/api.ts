@@ -22,6 +22,7 @@ export type ListenerDef = {
   tlsCaFile: string;
   tlsClientCert: string;
   tlsClientKey: string;
+  clientTls: 'off' | 'allow' | 'require';
 };
 export type ListenerState = 'running' | 'stopped' | 'error';
 export type ListenerStatus = ListenerDef & {
@@ -29,6 +30,16 @@ export type ListenerStatus = ListenerDef & {
   error: string | null;
   connections: number;
 };
+
+export type CaStatus = {
+  name: string;
+  fingerprint: string;
+  expires: number;
+  certPath: string;
+  trusted: boolean;
+};
+
+export type CaExport = { path: string; password: string | null };
 
 export type Rule =
   | 'slow_query'
@@ -126,6 +137,11 @@ export const api = {
   queries: (filter: QueryFilter) => invoke<QueryRecord[]>('queries', { filter }),
   rules: () => invoke<Rules>('rules'),
   setRules: (rules: Rules) => invoke<void>('set_rules', { rules }),
+  caStatus: () => invoke<CaStatus | null>('ca_status'),
+  regenerateCa: () => invoke<CaStatus>('regenerate_ca'),
+  exportCa: (format: 'pem' | 'jks') => invoke<CaExport>('export_ca', { format }),
+  trustCa: () => invoke<void>('trust_ca'),
+  untrustCa: () => invoke<void>('untrust_ca'),
   tuning: () => invoke<Tuning>('tuning'),
   setTuning: (tuning: Tuning) => invoke<void>('set_tuning', { tuning }),
   muteQuery: (fingerprint: string) => invoke<void>('mute_query', { fingerprint }),

@@ -48,10 +48,14 @@ pub fn off() -> querytap_proxy::TlsConfig {
 }
 
 pub async fn start(capacity: usize) -> Proxy {
-    start_with(capacity, Arc::default()).await
+    start_with(capacity, Arc::default(), None).await
 }
 
-pub async fn start_with(capacity: usize, capture: Arc<Capture>) -> Proxy {
+pub async fn start_with(
+    capacity: usize,
+    capture: Arc<Capture>,
+    client_tls: Option<querytap_proxy::ClientTls>,
+) -> Proxy {
     let upstream = upstream();
     let (sink, events) = channel(capacity);
     let config = ListenerConfig {
@@ -60,6 +64,7 @@ pub async fn start_with(capacity: usize, capture: Arc<Capture>) -> Proxy {
         upstream: format!("{}:{}", upstream.host, upstream.port),
         capture,
         tls: off(),
+        client_tls,
     };
     let listener = Listener::start(config, sink.clone()).await.unwrap();
     Proxy {

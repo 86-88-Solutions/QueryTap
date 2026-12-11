@@ -4,6 +4,7 @@ use querytap_proxy::EventSink;
 use querytap_store::{ListenerDef, Store};
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::ca::{CaStore, Keychain};
 use crate::listeners::{ListenerStatus, Listeners};
 
 pub const EVENT_CAPACITY: usize = 10_000;
@@ -14,11 +15,13 @@ pub struct AppState {
     pub store: Arc<Mutex<Store>>,
     pub sink: EventSink,
     pub listeners: Listeners,
+    pub ca: Arc<CaStore>,
 }
 
 impl AppState {
     pub fn new(app: &AppHandle) -> Result<Self, Box<dyn std::error::Error>> {
-        let path = app.path().app_data_dir()?.join("captures.db");
+        let app_dir = app.path().app_data_dir()?;
+        let path = app_dir.join("captures.db");
         let store = Store::open(&path)?;
         store.prune(now_ms())?;
         let store = Arc::new(Mutex::new(store));
@@ -31,6 +34,7 @@ impl AppState {
             store,
             sink,
             listeners: Listeners::default(),
+            ca: Arc::new(CaStore::new(&app_dir, Box::new(Keychain))),
         })
     }
 
@@ -48,7 +52,10 @@ impl AppState {
 
     pub async fn start(&self, def: &ListenerDef) -> Result<(), String> {
         let masking = self.store().masking().map_err(|e| e.to_string())?;
-        self.listeners.start(def, &masking, self.sink.clone()).await
+        let client_tls = self.ca.client_tls(crate::listeners::client_tls_mode(def)?);
+        self.listeners
+            .start(def, &masking, self.sink.clone(), client_tls)
+            .await
     }
 
     pub async fn start_all(&self, auto_start_only: bool) {

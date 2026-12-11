@@ -9,7 +9,7 @@ use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
 use rustls::{ClientConfig, DigitallySignedStruct, RootCertStore, SignatureScheme};
 use serde::{Deserialize, Serialize};
-use tokio_rustls::TlsConnector;
+use tokio_rustls::{TlsAcceptor, TlsConnector};
 
 /// How QueryTap connects to the database, named after the matching libpq `sslmode`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -186,5 +186,62 @@ impl ServerCertVerifier for NoVerify {
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
         self.0.signature_verification_algorithms.supported_schemes()
+    }
+}
+
+/// Whether clients may or must use TLS when they connect to QueryTap.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ClientTlsMode {
+    #[default]
+    Off,
+    /// Accept TLS when the client asks for it, plain text otherwise.
+    Allow,
+    /// Refuse clients that do not use TLS.
+    Require,
+}
+
+impl ClientTlsMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Allow => "allow",
+            Self::Require => "require",
+        }
+    }
+}
+
+/// The certificate QueryTap shows to clients, and what to do with clients that skip TLS.
+#[derive(Clone)]
+pub struct ClientTls {
+    pub(crate) mode: ClientTlsMode,
+    pub(crate) acceptor: TlsAcceptor,
+}
+
+impl fmt::Debug for ClientTls {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ClientTls")
+            .field("mode", &self.mode)
+            .finish_non_exhaustive()
+    }
+}
+
+impl ClientTls {
+    /// `cert` and `key` are DER encoded. Clients that offer ALPN must offer `postgresql`.
+    pub fn new(mode: ClientTlsMode, cert: Vec<u8>, key: Vec<u8>) -> io::Result<Self> {
+        #[allow(deprecated)] // see Upstream::new
+        let provider = Arc::new(ring::default_provider());
+        let key = PrivateKeyDer::try_from(key).map_err(|e| invalid(e.to_string()))?;
+        let mut config = rustls::ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .map_err(|e| invalid(e.to_string()))?
+            .with_no_client_auth()
+            .with_single_cert(vec![CertificateDer::from(cert)], key)
+            .map_err(|e| invalid(e.to_string()))?;
+        config.alpn_protocols = vec![b"postgresql".to_vec()];
+        Ok(Self {
+            mode,
+            acceptor: TlsAcceptor::from(Arc::new(config)),
+        })
     }
 }

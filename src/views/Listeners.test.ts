@@ -17,6 +17,7 @@ const orders: ListenerStatus = {
   tlsCaFile: '',
   tlsClientCert: '',
   tlsClientKey: '',
+  clientTls: 'off',
   state: 'running',
   error: null,
   connections: 3,
@@ -87,6 +88,7 @@ test('adds a listener on the next free port', async () => {
         tlsCaFile: '',
         tlsClientCert: '',
         tlsClientKey: '',
+        clientTls: 'off',
       },
     },
   });

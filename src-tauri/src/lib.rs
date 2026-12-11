@@ -1,3 +1,4 @@
+mod ca;
 mod commands;
 mod listeners;
 mod state;
@@ -34,6 +35,11 @@ pub fn run() {
             commands::unmute_query,
             commands::recheck,
             commands::issue_groups,
+            commands::ca_status,
+            commands::regenerate_ca,
+            commands::export_ca,
+            commands::trust_ca,
+            commands::untrust_ca,
             commands::masking,
             commands::set_masking,
             updates::update_settings,

@@ -1,6 +1,6 @@
 ---
 title: Settings
-description: Storage, retention, capture and masking, and detection rule settings.
+description: Storage, retention, capture and masking, detection rule and TLS settings.
 ---
 
 _Added in 0.1.0. Capture and masking was added in 0.2.0._
@@ -52,6 +52,10 @@ Saving restarts the running listeners so the new rules apply to new connections.
 ## Detection rules
 
 Turn rules on or off and set their limits. See [Detection rules](/docs/detection-rules/).
+
+## TLS and local CA
+
+Create, trust, export and regenerate the certificate authority behind client TLS. See [Client TLS and the local CA](/docs/tls/).
 
 ## Updates
 

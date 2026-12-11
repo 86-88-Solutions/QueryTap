@@ -1,6 +1,7 @@
 <script lang="ts">
   import Capture from './settings/Capture.svelte';
   import Rules from './settings/Rules.svelte';
+  import TlsCa from './settings/TlsCa.svelte';
   import Storage from './settings/Storage.svelte';
   import Updates from './settings/Updates.svelte';
 
@@ -8,6 +9,7 @@
     { id: 'storage', label: 'Storage and retention' },
     { id: 'capture', label: 'Capture and masking' },
     { id: 'rules', label: 'Detection rules' },
+    { id: 'tls', label: 'TLS and local CA' },
     { id: 'updates', label: 'Updates' },
   ];
   let current = $state('storage');
@@ -36,6 +38,8 @@
       <Capture />
     {:else if current === 'rules'}
       <Rules />
+    {:else if current === 'tls'}
+      <TlsCa />
     {:else if current === 'updates'}
       <Updates />
     {/if}

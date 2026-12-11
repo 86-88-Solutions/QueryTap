@@ -8,8 +8,10 @@ const CANCEL_REQUEST: i32 = 80_877_102;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Startup {
-    /// SSLRequest or GSSENCRequest. QueryTap answers `N` and the client carries on in plain text.
-    EncryptionRequest,
+    /// SSLRequest. Answered with `S` when the listener accepts TLS, `N` otherwise.
+    SslRequest,
+    /// GSSENCRequest. Always answered with `N`.
+    GssRequest,
     Cancel,
     Startup(Vec<(String, String)>),
 }
@@ -18,7 +20,8 @@ pub enum Startup {
 pub fn parse(body: &[u8]) -> Result<Startup, DecodeError> {
     let mut r = Reader::new(body);
     match r.i32()? {
-        SSL_REQUEST | GSSENC_REQUEST => Ok(Startup::EncryptionRequest),
+        SSL_REQUEST => Ok(Startup::SslRequest),
+        GSSENC_REQUEST => Ok(Startup::GssRequest),
         CANCEL_REQUEST => Ok(Startup::Cancel),
         code if code >> 16 == 3 => {
             let mut params = Vec::new();
@@ -76,11 +79,11 @@ mod tests {
     fn recognises_special_requests() {
         assert_eq!(
             parse(&SSL_REQUEST.to_be_bytes()).unwrap(),
-            Startup::EncryptionRequest
+            Startup::SslRequest
         );
         assert_eq!(
             parse(&GSSENC_REQUEST.to_be_bytes()).unwrap(),
-            Startup::EncryptionRequest
+            Startup::GssRequest
         );
         let mut cancel = CANCEL_REQUEST.to_be_bytes().to_vec();
         cancel.extend_from_slice(&[0; 8]);

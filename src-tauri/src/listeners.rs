@@ -4,7 +4,8 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::Mutex;
 
 use querytap_proxy::{
-    Capture, EventSink, Listener, ListenerConfig, MaskConfig, TlsConfig, TlsMode,
+    Capture, ClientTls, ClientTlsMode, EventSink, Listener, ListenerConfig, MaskConfig, TlsConfig,
+    TlsMode,
 };
 use querytap_store::ListenerDef;
 use serde::Serialize;
@@ -40,6 +41,7 @@ impl Listeners {
         def: &ListenerDef,
         masking: &MaskConfig,
         sink: EventSink,
+        client_tls: Result<Option<ClientTls>, String>,
     ) -> Result<(), String> {
         self.stop(def.id).await;
         let result = async {
@@ -50,6 +52,7 @@ impl Listeners {
                 upstream: upstream_addr(def),
                 capture: Capture::new(def.capture, masking)?,
                 tls: tls_config(def)?,
+                client_tls: client_tls?,
             };
             Listener::start(config, sink)
                 .await
@@ -115,6 +118,7 @@ pub fn validate(def: &ListenerDef) -> Result<(), String> {
     }
     bind_addr(def)?;
     tls_config(def)?;
+    client_tls_mode(def)?;
     if def.upstream_host.trim().is_empty() {
         return Err("Enter the upstream host.".into());
     }
@@ -122,6 +126,15 @@ pub fn validate(def: &ListenerDef) -> Result<(), String> {
         return Err("Ports must be between 1 and 65535.".into());
     }
     Ok(())
+}
+
+pub fn client_tls_mode(def: &ListenerDef) -> Result<ClientTlsMode, String> {
+    match def.client_tls.as_str() {
+        "off" => Ok(ClientTlsMode::Off),
+        "allow" => Ok(ClientTlsMode::Allow),
+        "require" => Ok(ClientTlsMode::Require),
+        other => Err(format!("{other} is not a client TLS mode.")),
+    }
 }
 
 fn tls_config(def: &ListenerDef) -> Result<TlsConfig, String> {
@@ -201,6 +214,7 @@ mod tests {
             tls_client_cert: String::new(),
             tls_client_key: String::new(),
             capture: Default::default(),
+            client_tls: "off".into(),
         }
     }
 
@@ -238,6 +252,13 @@ mod tests {
         assert!(validate(&tls("verify", "c.pem", "k.pem")).is_ok());
         assert!(validate(&tls("verify", "c.pem", "")).is_err());
         assert!(validate(&tls("strict", "", "")).is_err());
+        for (mode, ok) in [("allow", true), ("require", true), ("strict", false)] {
+            let def = ListenerDef {
+                client_tls: mode.into(),
+                ..def(6543)
+            };
+            assert_eq!(validate(&def).is_ok(), ok, "{mode}");
+        }
     }
 
     #[test]
@@ -258,7 +279,7 @@ mod tests {
         let listeners = Listeners::default();
 
         let err = listeners
-            .start(&def(port), &Default::default(), sink.clone())
+            .start(&def(port), &Default::default(), sink.clone(), Ok(None))
             .await
             .unwrap_err();
         assert_eq!(
@@ -269,7 +290,7 @@ mod tests {
 
         drop(taken);
         listeners
-            .start(&def(port), &Default::default(), sink)
+            .start(&def(port), &Default::default(), sink, Ok(None))
             .await
             .unwrap();
         let status = &listeners.status(vec![def(port)])[0];

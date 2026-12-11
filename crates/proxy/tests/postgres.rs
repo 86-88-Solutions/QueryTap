@@ -172,6 +172,7 @@ async fn reports_unreachable_upstream_to_the_client() {
         bind: "127.0.0.1:0".parse().unwrap(),
         upstream,
         tls: common::off(),
+        client_tls: None,
         capture: Default::default(),
     };
     let listener = querytap_proxy::Listener::start(config, sink).await.unwrap();
@@ -212,7 +213,7 @@ async fn masks_values_in_both_protocols() {
     use querytap_proxy::{Capture, CaptureLevel, MaskConfig};
 
     let capture = Capture::new(CaptureLevel::Responses, &MaskConfig::default()).unwrap();
-    let mut proxy = common::start_with(1024, capture).await;
+    let mut proxy = common::start_with(1024, capture, None).await;
     let client = proxy.client().await;
 
     client

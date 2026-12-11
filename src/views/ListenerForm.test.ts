@@ -17,6 +17,7 @@ const def: ListenerDef = {
   tlsCaFile: '',
   tlsClientCert: '',
   tlsClientKey: '',
+  clientTls: 'off',
 };
 
 test('keeps the form open and shows a start error', async () => {

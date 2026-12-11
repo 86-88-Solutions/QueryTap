@@ -83,6 +83,24 @@
     </section>
 
     <section class="panel">
+      <h2>Client TLS</h2>
+      <label class="field">
+        <span class="label">Encrypt connections from your apps</span>
+        <select bind:value={form.clientTls}>
+          <option value="off">Off (plain connections only)</option>
+          <option value="allow">Allow (TLS when the client asks for it)</option>
+          <option value="require">Require (refuse plain connections)</option>
+        </select>
+      </label>
+      {#if form.clientTls !== 'off'}
+        <p class="muted">
+          QueryTap signs a certificate for localhost with its local CA. Clients that check
+          certificates must trust that CA. Open Settings, TLS and local CA to export it.
+        </p>
+      {/if}
+    </section>
+
+    <section class="panel">
       <h2>Upstream PostgreSQL server</h2>
       <div class="row">
         <label class="field">
