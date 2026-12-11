@@ -5,7 +5,7 @@
 
 # QueryTap
 
-QueryTap is an open source desktop app that sits between your application and your PostgreSQL database. It runs a transparent proxy, records every query your app sends, and points out slow queries, N+1 patterns and `SELECT *` without `LIMIT` while you develop.
+QueryTap is an open source desktop app that sits between your application and your PostgreSQL database. It runs a transparent proxy, records every query your app sends, and points out slow queries, N+1 patterns, risky query shapes and long transactions while you develop.
 
 You point your app at a QueryTap listener instead of the database. QueryTap forwards the traffic unchanged and shows you what happened.
 
@@ -18,8 +18,12 @@ You point your app at a QueryTap listener instead of the database. QueryTap forw
 - **Transparent proxy** for PostgreSQL. Add a listener, point your app at its local port, and QueryTap forwards every message unchanged. See [Listeners](https://querytap.app/docs/listeners/).
 - **Listeners configured in the app.** Add, start and stop listeners from the UI. No config files to edit.
 - **Query log** with timings, parameters, row counts and errors, live as your app runs, with search and filters. See [Query log](https://querytap.app/docs/query-log/).
-- **Detection rules** for slow queries, N+1 patterns and `SELECT *` without `LIMIT`, grouped by query shape on the Issues screen. See [Detection rules](https://querytap.app/docs/detection-rules/).
+- **Detection rules** for slow queries, N+1 patterns, `SELECT *` without `LIMIT`, writes without `WHERE`, leading wildcard `LIKE`, `LIMIT` without `ORDER BY`, long open transactions, unbounded results and unknown traffic, grouped by query shape on the Issues screen. Tune rules per listener, mute queries and exclude tables. See [Detection rules](https://querytap.app/docs/detection-rules/).
+- **TLS to your database** with certificate checks, CA bundles and client certificates, for servers such as Amazon RDS, Supabase and Neon. See [Upstream TLS](https://querytap.app/docs/upstream-tls/).
+- **TLS from your apps** with a local certificate authority that you trust once. See [Client TLS](https://querytap.app/docs/tls/).
+- **Capture and masking.** Choose what each listener keeps, and mask sensitive values such as passwords, emails and card numbers before anything is stored. See [Settings](https://querytap.app/docs/settings/#capture-and-masking).
 - **Local storage** with a retention period and size cap. Passwords and sign-in messages are never stored. See [Settings](https://querytap.app/docs/settings/).
+- **Update notice.** QueryTap tells you when a newer release exists. It never downloads or installs anything. See [Settings](https://querytap.app/docs/settings/#updates).
 - **System tray / menu bar app** that keeps listeners running when the window is closed.
 
 ## Platforms
@@ -34,7 +38,7 @@ QueryTap is built with [Rust](https://www.rust-lang.org/) and [Tauri](https://ta
 
 ## Install
 
-Download the installer for your platform from the [Releases page](https://github.com/86-88-Solutions/QueryTap/releases). Each release lists SHA256 checksums. The [Getting started](https://querytap.app/docs/getting-started/) guide walks you through setup, including the first-launch warning that macOS and Windows show for the unsigned 0.1 builds.
+Download the installer for your platform from the [Releases page](https://github.com/86-88-Solutions/QueryTap/releases). Each release lists SHA256 checksums. The [Getting started](https://querytap.app/docs/getting-started/) guide walks you through setup, including the first-launch warning that macOS and Windows show for the unsigned builds.
 
 ## What's new
 

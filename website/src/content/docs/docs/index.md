@@ -10,8 +10,10 @@ QueryTap is a free, open source desktop app for Windows, macOS and Linux. It run
 ## What you get
 
 - **[Listeners](/docs/listeners/).** A local port in front of each database. Point your app at it and QueryTap forwards the traffic unchanged.
+- **[Upstream TLS](/docs/upstream-tls/) and [Client TLS](/docs/tls/).** Encrypt the connection to your database, and accept TLS from your app with a local certificate authority.
 - **[Query log](/docs/query-log/).** Every query with its parameters, timing, row count and errors, live as your app runs.
-- **[Detection rules](/docs/detection-rules/).** Flags for slow queries, N+1 patterns and `SELECT *` without `LIMIT`, grouped by query shape in **Issues**.
+- **[Detection rules](/docs/detection-rules/).** Flags for slow queries, N+1 patterns, risky query shapes, long transactions and more, grouped by query shape in **Issues**. Tune rules per listener, mute queries and exclude tables.
+- **[Capture and masking](/docs/settings/#capture-and-masking).** Choose what each listener keeps and mask sensitive values before anything is stored.
 - **[Local storage](/docs/settings/).** Captures stay on your computer, with a retention period and size cap you set.
 - **Tray app.** Runs in the background from the system tray or menu bar.
 

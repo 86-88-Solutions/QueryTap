@@ -3,7 +3,7 @@ title: Settings
 description: Storage, retention, capture and masking, detection rule and TLS settings.
 ---
 
-_Added in 0.1.0. Capture and masking was added in 0.2.0._
+_Added in 0.1.0. Capture and masking, TLS and local CA, and Updates were added in 0.2.0._
 
 Settings save as you change them.
 
@@ -58,6 +58,8 @@ Turn rules on or off and set their limits. See [Detection rules](/docs/detection
 Create, trust, export and regenerate the certificate authority behind client TLS. See [Client TLS and the local CA](/docs/tls/).
 
 ## Updates
+
+![The Updates settings with the launch check switched on and a Check now button](../../../assets/screenshots/settings/updates.png)
 
 QueryTap asks GitHub for the latest release when it starts. When a newer stable release exists, a notice at the top of the window says so and links to the release page in your browser. QueryTap never downloads or installs anything, and it stays silent when you are offline.
 

@@ -16,7 +16,7 @@ import listeners from '../assets/landing/listeners.png';
 const repo = 'https://github.com/86-88-Solutions/QueryTap';
 const title = 'QueryTap: see every query your app sends';
 const description =
-  'QueryTap is a free, open source desktop app that sits between your app and PostgreSQL. It logs each query and flags slow queries, N+1 patterns and SELECT * without LIMIT.';
+  'QueryTap is a free, open source desktop app that sits between your app and PostgreSQL. It logs each query and flags slow queries, N+1 patterns, risky query shapes and long transactions.';
 
 const features = [
   {
@@ -29,15 +29,27 @@ const features = [
   },
   {
     title: 'Detection rules',
-    body: 'Flags slow queries, N+1 patterns and SELECT * without LIMIT as they happen. Turn each rule on or off and set its thresholds.',
+    body: 'Flags slow queries, N+1 patterns, writes without WHERE, long transactions and more as they happen. Tune rules per listener, mute queries and exclude tables.',
   },
   {
     title: 'Issues by query shape',
     body: 'Flagged queries are grouped by rule and query shape, with a count and the latest example, so a loop of 500 queries is one line.',
   },
   {
+    title: 'TLS both ways',
+    body: 'Connect to servers that require TLS, such as RDS, Supabase and Neon, and accept TLS from your app with a local certificate authority.',
+  },
+  {
+    title: 'Masks sensitive values',
+    body: 'Choose what each listener keeps. Passwords, emails and card numbers are masked before anything is stored.',
+  },
+  {
     title: 'Stays on your computer',
     body: 'Captures live in a local database with a retention period and size cap you set. QueryTap never stores passwords or sign-in messages.',
+  },
+  {
+    title: 'Tells you about updates',
+    body: 'Shows a notice when a newer release is out and links to it. QueryTap never downloads or installs anything on its own.',
   },
   {
     title: 'Lives in your tray',
@@ -101,15 +113,15 @@ const steps = [
     <main id="main">
       <section class="hero wrap">
         <div class="hero-copy">
-          <p class="status"><span class="led" aria-hidden="true"></span>Version 0.1.0 is out</p>
+          <p class="status"><span class="led" aria-hidden="true"></span>Version 0.2.0 is out</p>
           <h1>See every query your app sends.</h1>
           <p class="lede">
             QueryTap is a free, open source desktop app that sits between your app and PostgreSQL.
-            It logs every query your app runs, and flags slow queries, N+1 patterns and
-            SELECT * without LIMIT while you work.
+            It logs every query your app runs, and flags slow queries, N+1 patterns, risky query shapes and
+            long transactions while you work.
           </p>
           <div class="ctas">
-            <a class="btn primary" href={`${repo}/releases/latest`}>Download 0.1.0</a>
+            <a class="btn primary" href={`${repo}/releases/latest`}>Download 0.2.0</a>
             <a class="btn" href="/docs/">Read the docs</a>
           </div>
           <p class="meta">PostgreSQL / Windows · macOS · Linux / MIT or Apache-2.0</p>
@@ -158,7 +170,7 @@ postgres://app@localhost:6543/orders</code></pre>
         <h2 id="screens" class="rule-head">In the app</h2>
         <div class="shots">
           <figure class="scope">
-            <Image src={issues} alt="The Issues screen grouping slow query, N+1 and SELECT * flags by query shape" widths={[640, 1280]} sizes="(max-width: 900px) 100vw, 560px" />
+            <Image src={issues} alt="The Issues screen grouping detection rule flags by query shape" widths={[640, 1280]} sizes="(max-width: 900px) 100vw, 560px" />
             <figcaption>Issues, grouped by rule and query shape.</figcaption>
           </figure>
           <figure class="scope">
@@ -179,9 +191,9 @@ postgres://app@localhost:6543/orders</code></pre>
         <div>
           <h2 id="open" class="rule-head">Built in the open</h2>
           <p>
-            QueryTap is written in Rust with Tauri and is free to use, with no paid tier. Version
-            0.1.0 is the first release. Watch the repository to follow what comes next, or read the
-            contributing guide to help.
+            QueryTap is written in Rust with Tauri and is free to use, with no paid tier. Watch
+            the repository to follow new releases, read the changelog, or read the contributing
+            guide to help.
           </p>
           <p><a class="caps-link" href="/docs/contributing/">How to contribute</a></p>
         </div>
