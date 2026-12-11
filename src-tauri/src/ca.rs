@@ -9,7 +9,6 @@ use serde::Serialize;
 
 const SERVICE: &str = "QueryTap";
 const ACCOUNT: &str = "local CA private key";
-const TRUSTSTORE_PASSWORD: &str = "changeit";
 
 /// Where the CA private key lives. The OS keychain in the app, memory in tests.
 pub trait Keys: Send + Sync {
@@ -51,6 +50,23 @@ pub struct CaStatus {
     /// Seconds since the Unix epoch.
     pub expires: i64,
     pub cert_path: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Export {
+    pub path: String,
+    /// Set for a Java truststore, which needs one to open.
+    pub password: Option<String>,
+}
+
+fn random_password() -> Result<String, String> {
+    const ALPHABET: &[u8] = b"abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let mut bytes = [0u8; 12];
+    getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
+    Ok(bytes
+        .iter()
+        .map(|b| ALPHABET[*b as usize % ALPHABET.len()] as char)
+        .collect())
 }
 
 /// The local CA: certificate in the app data folder, private key in the keychain.
@@ -128,21 +144,26 @@ impl CaStore {
     }
 
     /// Writes the CA certificate (`pem`) or a Java truststore (`jks`) into `dir`.
-    pub fn export(&self, format: &str, dir: &Path) -> Result<PathBuf, String> {
+    pub fn export(&self, format: &str, dir: &Path) -> Result<Export, String> {
         let ca = self.ensure()?;
         fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        let mut password = None;
         let (name, bytes) = match format {
             "pem" => ("querytap-local-ca.pem", ca.cert_pem().as_bytes().to_vec()),
-            "jks" => (
-                "querytap-local-ca.jks",
-                ca.java_truststore(TRUSTSTORE_PASSWORD)
-                    .map_err(|e| e.to_string())?,
-            ),
+            "jks" => {
+                let secret = random_password()?;
+                let bytes = ca.java_truststore(&secret).map_err(|e| e.to_string())?;
+                password = Some(secret);
+                ("querytap-local-ca.jks", bytes)
+            }
             other => return Err(format!("{other} is not an export format.")),
         };
         let path = dir.join(name);
         fs::write(&path, bytes).map_err(|e| e.to_string())?;
-        Ok(path)
+        Ok(Export {
+            path: path.display().to_string(),
+            password,
+        })
     }
 
     /// Adds the CA to the system trust store. The OS asks for administrator rights.
@@ -256,12 +277,14 @@ mod tests {
         let store = store(&dir);
         let pem = store.export("pem", &dir.join("out")).unwrap();
         assert!(
-            fs::read_to_string(pem)
+            fs::read_to_string(&pem.path)
                 .unwrap()
                 .starts_with("-----BEGIN CERTIFICATE")
         );
+        assert_eq!(pem.password, None);
         let jks = store.export("jks", &dir.join("out")).unwrap();
-        assert_eq!(fs::read(jks).unwrap()[..4], [0xFE, 0xED, 0xFE, 0xED]);
+        assert_eq!(jks.password.as_ref().map(String::len), Some(12));
+        assert_eq!(fs::read(&jks.path).unwrap()[..4], [0xFE, 0xED, 0xFE, 0xED]);
         assert!(store.export("p12", &dir).is_err());
     }
 

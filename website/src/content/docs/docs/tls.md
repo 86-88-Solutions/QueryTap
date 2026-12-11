@@ -35,7 +35,7 @@ Open **Settings, TLS and local CA** to manage it.
 | --- | --- |
 | Trust in system store | Adds the CA to the system trust store. The OS asks for administrator rights. |
 | Export PEM | Saves `querytap-local-ca.pem` to your Downloads folder. |
-| Export Java truststore | Saves `querytap-local-ca.jks` to your Downloads folder. The password is `changeit`. |
+| Export Java truststore | Saves `querytap-local-ca.jks` to your Downloads folder. QueryTap shows a new random password for the file after the export. |
 | Regenerate CA | Replaces the CA after you confirm. Running listeners restart. Trust and export the new CA again. |
 
 The CA lasts 10 years. Each listener certificate lasts one year and QueryTap issues a new one whenever the listener starts.
@@ -58,7 +58,7 @@ Trusting the CA in the system store does not reach every runtime. Use the PEM or
 | --- | --- |
 | Node.js (`pg`) | Pass `ssl: { ca: fs.readFileSync('/path/to/querytap-local-ca.pem') }`, or start Node with `NODE_EXTRA_CA_CERTS=/path/to/querytap-local-ca.pem`. |
 | Python (psycopg) | Add `sslmode=verify-full&sslrootcert=/path/to/querytap-local-ca.pem` to the connection string. |
-| Java (pgJDBC) | Add `?sslmode=verify-full&sslrootcert=/path/to/querytap-local-ca.pem` to the URL. To trust the CA for every connection in the JVM, start Java with `-Djavax.net.ssl.trustStore=/path/to/querytap-local-ca.jks -Djavax.net.ssl.trustStorePassword=changeit`. |
+| Java (pgJDBC) | Add `?sslmode=verify-full&sslrootcert=/path/to/querytap-local-ca.pem` to the URL. To trust the CA for every connection in the JVM, start Java with `-Djavax.net.ssl.trustStore=/path/to/querytap-local-ca.jks -Djavax.net.ssl.trustStorePassword=PASSWORD`, using the password shown at export. |
 | Firefox | Open Settings, Privacy and Security, View Certificates, Authorities, Import, and choose the PEM. Firefox keeps its own store unless you turn on enterprise roots. |
 
 On Linux, the system trust store is the one `update-ca-certificates` (Debian, Ubuntu) or `update-ca-trust` (Fedora, RHEL) manages. `libpq` reads it only when you set `sslrootcert=system`.

@@ -16,7 +16,13 @@ function backend(initial: typeof ca | null) {
     calls.push({ cmd, args });
     if (cmd === 'ca_status') return initial;
     if (cmd === 'regenerate_ca') return ca;
-    if (cmd === 'export_ca') return '/home/me/Downloads/querytap-local-ca.pem';
+    if (cmd === 'export_ca') {
+      const jks = (args as { format: string }).format === 'jks';
+      return {
+        path: `/home/me/Downloads/querytap-local-ca.${jks ? 'jks' : 'pem'}`,
+        password: jks ? 'abc123' : null,
+      };
+    }
     if (cmd === 'trust_ca') throw 'Administrator approval was declined.';
   });
   return calls;
@@ -29,6 +35,15 @@ test('shows the CA fingerprint and exports it', async () => {
   await fireEvent.click(screen.getByText('Export PEM'));
   await screen.findByText('Saved /home/me/Downloads/querytap-local-ca.pem');
   expect(calls).toContainEqual({ cmd: 'export_ca', args: { format: 'pem' } });
+});
+
+test('shows the password of an exported Java truststore', async () => {
+  backend(ca);
+  render(TlsCa);
+  await fireEvent.click(await screen.findByText('Export Java truststore'));
+  await screen.findByText(
+    'Saved /home/me/Downloads/querytap-local-ca.jks. Truststore password: abc123',
+  );
 });
 
 test('offers to create a missing CA', async () => {

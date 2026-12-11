@@ -33,6 +33,8 @@ export type CaStatus = {
   certPath: string;
 };
 
+export type CaExport = { path: string; password: string | null };
+
 export type Rule =
   | 'slow_query'
   | 'n_plus_one'
@@ -117,7 +119,7 @@ export const api = {
   setRules: (rules: Rules) => invoke<void>('set_rules', { rules }),
   caStatus: () => invoke<CaStatus | null>('ca_status'),
   regenerateCa: () => invoke<CaStatus>('regenerate_ca'),
-  exportCa: (format: 'pem' | 'jks') => invoke<string>('export_ca', { format }),
+  exportCa: (format: 'pem' | 'jks') => invoke<CaExport>('export_ca', { format }),
   trustCa: () => invoke<void>('trust_ca'),
   issueGroups: () => invoke<IssueGroup[]>('issue_groups'),
 };

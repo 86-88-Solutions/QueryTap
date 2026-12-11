@@ -4,7 +4,7 @@ use querytap_store::{
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
-use crate::ca::CaStatus;
+use crate::ca::{CaStatus, Export};
 use crate::listeners::{ListenerStatus, validate};
 use crate::state::{AppState, listeners_changed, now_ms};
 
@@ -165,15 +165,15 @@ pub async fn regenerate_ca(app: AppHandle, state: State<'_, AppState>) -> CmdRes
         .ok_or_else(|| "The CA was not created.".into())
 }
 
-/// Writes the CA to the Downloads folder as `pem` or `jks` and returns the file path.
+/// Writes the CA to the Downloads folder as `pem` or `jks`. A truststore comes with its password.
 #[tauri::command]
 pub async fn export_ca(
     app: AppHandle,
     state: State<'_, AppState>,
     format: String,
-) -> CmdResult<String> {
+) -> CmdResult<Export> {
     let dir = app.path().download_dir().map_err(err)?;
-    Ok(state.ca.export(&format, &dir)?.display().to_string())
+    state.ca.export(&format, &dir)
 }
 
 #[tauri::command]

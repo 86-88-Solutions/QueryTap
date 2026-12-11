@@ -225,12 +225,13 @@ mod tests {
 
     #[test]
     fn writes_a_java_truststore_that_keytool_accepts() {
-        let jks = Ca::generate().unwrap().java_truststore("changeit").unwrap();
+        let password = format!("pw-{}", std::process::id());
+        let jks = Ca::generate().unwrap().java_truststore(&password).unwrap();
         assert_eq!(jks[..8], [0xFE, 0xED, 0xFE, 0xED, 0, 0, 0, 2]);
         let path = std::env::temp_dir().join(format!("querytap-{}.jks", std::process::id()));
         std::fs::write(&path, jks).unwrap();
         let out = std::process::Command::new("keytool")
-            .args(["-list", "-storepass", "changeit", "-keystore"])
+            .args(["-list", "-storepass", &password, "-keystore"])
             .arg(&path)
             .output();
         std::fs::remove_file(&path).unwrap();

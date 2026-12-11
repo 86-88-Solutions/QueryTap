@@ -45,7 +45,11 @@
       await api.trustCa();
       return 'Added the CA to the system trust store.';
     });
-  const save = (format: 'pem' | 'jks') => run(async () => `Saved ${await api.exportCa(format)}`);
+  const save = (format: 'pem' | 'jks') =>
+    run(async () => {
+      const { path, password } = await api.exportCa(format);
+      return password ? `Saved ${path}. Truststore password: ${password}` : `Saved ${path}`;
+    });
 </script>
 
 <section class="panel">
@@ -71,8 +75,8 @@
       <button disabled={busy} onclick={() => save('jks')}>Export Java truststore</button>
     </div>
     <p class="muted">
-      Trusting asks for administrator rights. Exports go to your Downloads folder. The Java
-      truststore password is changeit.
+      Trusting asks for administrator rights. Exports go to your Downloads folder. Each Java
+      truststore export shows its password once.
     </p>
     <div class="actions">
       {#if confirming}
