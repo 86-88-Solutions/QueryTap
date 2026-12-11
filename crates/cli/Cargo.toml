@@ -16,11 +16,14 @@ path = "src/main.rs"
 clap = { version = "4", features = ["derive"] }
 querytap-detect = { path = "../detect" }
 querytap-proxy = { path = "../proxy" }
+querytap-store = { path = "../store" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+toml = { version = "0.9", default-features = false, features = ["parse", "serde"] }
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "process", "rt-multi-thread", "sync", "time"] }
 
 [dev-dependencies]
+tempfile = "3"
 tokio = { version = "1", features = ["full"] }
 
 [lints]
