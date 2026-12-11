@@ -190,6 +190,7 @@ impl Collector {
                         protocol: q.protocol,
                         fingerprint: analysis.fingerprint.clone(),
                         issues: analysis.issues.clone(),
+                        tags: Vec::new(),
                     };
                     if let Err(e) = log.exporter.push(&record) {
                         log.error = Some(e.to_string());

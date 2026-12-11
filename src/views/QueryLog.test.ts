@@ -21,6 +21,7 @@ function record(id: number, sql: string, extra: Partial<QueryRecord> = {}): Quer
     protocol: 'extended',
     fingerprint: sql,
     issues: [],
+    tags: [],
     ...extra,
   };
 }

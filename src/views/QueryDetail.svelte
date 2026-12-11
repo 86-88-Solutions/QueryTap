@@ -9,11 +9,13 @@
     listenerName,
     onconnection,
     onexplain,
+    ontag,
   }: {
     query: QueryRecord;
     listenerName: string;
     onconnection: (id: number) => void;
     onexplain: () => void;
+    ontag: (tag: string) => void;
   } = $props();
 
   let copied = $state(false);
@@ -57,6 +59,28 @@
       <dd>{query.protocol}</dd>
     </div>
   </dl>
+
+  {#if query.tags.length}
+    <h2>Request context</h2>
+    <table class="tags">
+      <tbody>
+        {#each query.tags as tag, i (i)}
+          <tr>
+            <th scope="row">{tag.key}</th>
+            <td class="mono">
+              <button
+                class="tag"
+                title="Show queries with this tag"
+                onclick={() => ontag(`${tag.key}=${tag.value}`)}
+              >
+                {tag.value}
+              </button>
+            </td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  {/if}
 
   {#each query.issues as issue (issue.rule)}
     <div class="issue">
@@ -157,6 +181,7 @@
   }
 
   pre {
+    flex-shrink: 0;
     margin: 0;
     padding: 12px;
     overflow-x: auto;
@@ -203,6 +228,20 @@
     background: var(--amber-bg);
   }
 
+  .tags th {
+    width: auto;
+    padding-right: 12px;
+    white-space: nowrap;
+  }
+  .tag {
+    all: unset;
+    cursor: pointer;
+    text-decoration: underline dotted;
+    overflow-wrap: anywhere;
+  }
+  .tag:focus-visible {
+    outline: 2px solid currentColor;
+  }
   table th {
     width: 48px;
     text-transform: none;

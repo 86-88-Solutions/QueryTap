@@ -9,6 +9,8 @@ export type QueryResponse = {
   truncated: boolean;
 };
 
+export type Tag = { key: string; value: string };
+
 export type QueryRecord = {
   id: number;
   listener: number;
@@ -24,6 +26,7 @@ export type QueryRecord = {
   protocol: 'simple' | 'extended';
   fingerprint: string;
   issues: Issue[];
+  tags: Tag[];
 };
 
 export type QueryFilter = {
@@ -35,6 +38,8 @@ export type QueryFilter = {
   issuesOnly?: boolean;
   rule?: Rule;
   fingerprint?: string;
+  /** `key` or `key=value`. */
+  tag?: string;
   before?: number;
   after?: number;
   limit?: number;
