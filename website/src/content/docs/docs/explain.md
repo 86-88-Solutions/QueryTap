@@ -62,6 +62,19 @@ When the big sequential scan has a filter on plain columns of the scanned table,
 
 The suggestion is a hint from one plan. It does not know your other queries, how often the table is written to, or which indexes exist but were not used. QueryTap never creates an index.
 
+### Plan history
+
+Auto-EXPLAIN keeps up to 20 plans for each query shape on a listener and drops the oldest first. Plans go when your [retention settings](/docs/settings/#storage-and-retention) prune the queries they belong to. Open a query and look under **Plan history** to see past plans with their time and total cost. Tick two plans to see the older and the newer one side by side.
+
+### Plan got worse
+
+When a new plan for a query shape is worse than the one before it, QueryTap raises a **Plan got worse** issue. A plan counts as worse when:
+
+- its total cost is at least twice as high, and at least 100 higher, or
+- a table that was read with an index scan, index only scan or bitmap heap scan is now read with a sequential scan.
+
+The issue says which of the two happened. Mute the query or exclude the table in [tuning](/docs/detection-rules/#tuning), as with any other rule.
+
 ## Limits
 
 PostgreSQL only for now. Statements that PostgreSQL cannot explain, such as `CREATE TABLE`, return the database's error message in the editor.

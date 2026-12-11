@@ -31,6 +31,7 @@ QueryTap checks every query against a set of rules as it stores it. Matches show
 | Repeated `COUNT(*)` | `SELECT count(*) FROM table` with no filter, on the same table, repeatedly on one connection. | 3 times within 10 s |
 | Full scan of a big table | A sequential scan over a big table in the plan of a slow query. When the scan filters on plain columns, the issue suggests a `CREATE INDEX` ([index suggestions](/docs/explain/#index-suggestions)). Needs [Auto-EXPLAIN](/docs/explain/#auto-explain). | Cost of 500 or more |
 | Row estimate far off | A plan step that returned ten times more rows than the database estimated. Needs Auto-EXPLAIN with `EXPLAIN ANALYZE`. | 10 times |
+| Plan got worse | A new plan for a query shape that costs at least twice as much as the last one, or that reads a table with a sequential scan where the last plan used an index. Needs Auto-EXPLAIN ([plan history](/docs/explain/#plan-got-worse)). | Cost 2 times and 100 higher |
 | Idle in transaction | A statement that arrives after the connection sat idle inside a transaction. The transaction held its locks the whole time. | Idle over 5 s |
 | Chatty transaction | A transaction that runs many statements. Flagged once per transaction. | 100 statements |
 | Connection churn | A client address that opens and closes many short connections. A connection that runs only a few queries before it closes counts as short. | 20 connections of 5 queries or fewer within 10 s |
