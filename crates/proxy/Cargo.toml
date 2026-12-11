@@ -10,8 +10,12 @@ publish = false
 
 [dependencies]
 bytes = "1"
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8.5"
+rustls-pki-types = "1.16.0"
 serde = { version = "1", features = ["derive", "rc"] }
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
 tokio-util = "0.7"
 tracing = "0.1"
 

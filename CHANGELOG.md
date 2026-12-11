@@ -21,6 +21,12 @@ At release time, rename "Unreleased" to the version and date, for example
 The release workflow uses that section as the GitHub release notes.
 -->
 
+## Unreleased
+
+### Added
+
+- Connect to PostgreSQL servers over TLS, such as Amazon RDS, Supabase and Neon, which refuse plain connections. Each listener has a TLS mode (verify, no verify or off), an optional CA bundle and an optional client certificate for mutual TLS. New listeners verify the server certificate by default; existing listeners keep their plain connection. SCRAM-SHA-256 logins keep working.
+
 ## [0.1.0] - 2026-12-10
 
 The first release: a PostgreSQL proxy with a query log and detection rules, for Windows, macOS and Linux. Installers are not code signed yet. See [Getting started](https://querytap.app/docs/getting-started/) for the first-launch steps.

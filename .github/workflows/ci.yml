@@ -129,6 +129,8 @@ jobs:
           --health-retries 10
     env:
       QUERYTAP_TEST_PG: postgres://postgres:postgres@localhost:5432/postgres
+      QUERYTAP_TEST_PG_TLS: postgres://postgres:postgres@localhost:5433/postgres
+      QUERYTAP_TEST_PG_CA: ${{ runner.temp }}/tls/ca.crt
       QUERYTAP_PGJDBC_JAR: ${{ github.workspace }}/target/postgresql.jar
       PGJDBC_VERSION: 42.7.8
     steps:
@@ -160,6 +162,22 @@ jobs:
           pip install "psycopg[binary]"
           mkdir -p target
           curl -fsSL -o "$QUERYTAP_PGJDBC_JAR" "https://repo1.maven.org/maven2/org/postgresql/postgresql/$PGJDBC_VERSION/postgresql-$PGJDBC_VERSION.jar"
+
+      - name: Start a PostgreSQL that only accepts TLS
+        run: |
+          d="$RUNNER_TEMP/tls"
+          mkdir "$d"
+          cd "$d"
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.crt -subj "/CN=QueryTap test CA" -days 2
+          openssl req -newkey rsa:2048 -nodes -keyout server.key -out server.csr -subj "/CN=localhost"
+          echo "subjectAltName=DNS:localhost" > ext
+          openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -out server.crt -days 2 -extfile ext
+          printf 'hostssl all all all scram-sha-256\nlocal all all trust\n' > pg_hba.conf
+          sudo chown 999:999 server.key server.crt pg_hba.conf
+          sudo chmod 600 server.key
+          docker run -d --name pgtls -p 5433:5432 -e POSTGRES_PASSWORD=postgres -v "$d:/certs" postgres:17 \
+            -c ssl=on -c ssl_cert_file=/certs/server.crt -c ssl_key_file=/certs/server.key -c hba_file=/certs/pg_hba.conf
+          until docker exec pgtls pg_isready -h localhost; do sleep 1; done
 
       # Tests that need a database are marked #[ignore] so `cargo test` works without one.
       - name: Test against PostgreSQL
