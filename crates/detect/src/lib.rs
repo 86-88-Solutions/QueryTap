@@ -1,8 +1,10 @@
 //! Query fingerprints and the detection rules that run on every captured query.
 
 mod fingerprint;
+mod shape;
 
 pub use fingerprint::{fingerprint, select_star_without_limit};
+pub use shape::{Shapes, shapes};
 
 use std::collections::{HashMap, VecDeque};
 
@@ -14,6 +16,9 @@ pub enum Rule {
     SlowQuery,
     NPlusOne,
     SelectStar,
+    WriteWithoutWhere,
+    LeadingWildcardLike,
+    LimitWithoutOrder,
 }
 
 impl Rule {
@@ -22,13 +27,23 @@ impl Rule {
             Rule::SlowQuery => "slow_query",
             Rule::NPlusOne => "n_plus_one",
             Rule::SelectStar => "select_star",
+            Rule::WriteWithoutWhere => "write_without_where",
+            Rule::LeadingWildcardLike => "leading_wildcard_like",
+            Rule::LimitWithoutOrder => "limit_without_order",
         }
     }
 
     pub fn parse(s: &str) -> Option<Self> {
-        [Rule::SlowQuery, Rule::NPlusOne, Rule::SelectStar]
-            .into_iter()
-            .find(|r| r.as_str() == s)
+        [
+            Rule::SlowQuery,
+            Rule::NPlusOne,
+            Rule::SelectStar,
+            Rule::WriteWithoutWhere,
+            Rule::LeadingWildcardLike,
+            Rule::LimitWithoutOrder,
+        ]
+        .into_iter()
+        .find(|r| r.as_str() == s)
     }
 }
 
@@ -47,6 +62,9 @@ pub struct Rules {
     pub n_plus_one_count: usize,
     pub n_plus_one_window_ms: u64,
     pub select_star: bool,
+    pub write_without_where: bool,
+    pub leading_wildcard_like: bool,
+    pub limit_without_order: bool,
 }
 
 impl Default for Rules {
@@ -58,6 +76,9 @@ impl Default for Rules {
             n_plus_one_count: 10,
             n_plus_one_window_ms: 1000,
             select_star: true,
+            write_without_where: true,
+            leading_wildcard_like: true,
+            limit_without_order: true,
         }
     }
 }
@@ -149,6 +170,35 @@ impl Detector {
                     rule: Rule::SelectStar,
                     detail: "Selects every column with no LIMIT or FETCH.".into(),
                 });
+            }
+        }
+
+        if rules.write_without_where || rules.leading_wildcard_like || rules.limit_without_order {
+            let found = shapes(sql);
+            let hits = [
+                (
+                    rules.write_without_where && found.write_without_where,
+                    Rule::WriteWithoutWhere,
+                    "Updates or deletes every row: no WHERE, or a WHERE that is always true.",
+                ),
+                (
+                    rules.leading_wildcard_like && found.leading_wildcard_like,
+                    Rule::LeadingWildcardLike,
+                    "LIKE pattern starts with a wildcard, so an index cannot be used.",
+                ),
+                (
+                    rules.limit_without_order && found.limit_without_order,
+                    Rule::LimitWithoutOrder,
+                    "LIMIT with no ORDER BY returns an arbitrary set of rows.",
+                ),
+            ];
+            for (hit, rule, detail) in hits {
+                if hit {
+                    issues.push(Issue {
+                        rule,
+                        detail: detail.into(),
+                    });
+                }
             }
         }
 

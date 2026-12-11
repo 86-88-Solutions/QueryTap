@@ -331,7 +331,7 @@ fn stores_issues_and_groups_them() {
             &format!("select * from users where id = {i}"),
         ));
     }
-    events.push(query(1, 2_000, "select id from users limit 1"));
+    events.push(query(1, 2_000, "select id from users order by id limit 1"));
     let records = store.insert(&events).unwrap();
     let rules: Vec<Rule> = records[11].issues.iter().map(|i| i.rule).collect();
     assert_eq!(rules, [Rule::NPlusOne, Rule::SelectStar]);
@@ -359,7 +359,7 @@ fn stores_issues_and_groups_them() {
         }),
         3
     );
-    let fingerprint = Some("select id from users limit ?".to_string());
+    let fingerprint = Some("select id from users order by id limit ?".to_string());
     assert_eq!(
         only(QueryFilter {
             fingerprint,

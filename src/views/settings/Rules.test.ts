@@ -15,6 +15,9 @@ test('saves rule changes', async () => {
         nPlusOneCount: 10,
         nPlusOneWindowMs: 1000,
         selectStar: true,
+        writeWithoutWhere: true,
+        leadingWildcardLike: true,
+        limitWithoutOrder: true,
       };
     }
     if (cmd === 'set_rules') saved.push((args as { rules: RuleSettings }).rules);
@@ -24,5 +27,12 @@ test('saves rule changes', async () => {
   await fireEvent.input(limit, { target: { value: '50' } });
   await fireEvent.change(limit);
   await fireEvent.click(screen.getByRole('checkbox', { name: 'SELECT * without LIMIT' }));
-  await waitFor(() => expect(saved.at(-1)).toMatchObject({ slowQueryMs: 50, selectStar: false }));
+  await fireEvent.click(screen.getByRole('checkbox', { name: 'LIMIT without ORDER BY' }));
+  await waitFor(() =>
+    expect(saved.at(-1)).toMatchObject({
+      slowQueryMs: 50,
+      selectStar: false,
+      limitWithoutOrder: false,
+    }),
+  );
 });
