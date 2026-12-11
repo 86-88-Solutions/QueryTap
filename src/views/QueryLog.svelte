@@ -40,7 +40,8 @@
 
   let text = $state('');
   let debouncedText = $state('');
-  let listener = $state<number>();
+  // svelte-ignore state_referenced_locally
+  let listener = $state<number | undefined>(initial.listener);
   let connection = $state<number>();
   let status = $state<'ok' | 'error'>();
   let minDurationUs = $state<number>();

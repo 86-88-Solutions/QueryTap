@@ -14,6 +14,7 @@ mod masking;
 mod nplusone;
 mod queries;
 mod retention;
+mod stats;
 mod tuning;
 mod writer;
 
