@@ -106,6 +106,11 @@ const MIGRATIONS: &[&str] = &[
     alter table issues add column first_query integer;
     alter table issues add column last_query integer;
 ",
+    r"
+    alter table listeners add column client_tls_source text not null default 'local';
+    alter table listeners add column client_tls_cert text not null default '';
+    alter table listeners add column client_tls_key text not null default '';
+",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]

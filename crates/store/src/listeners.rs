@@ -24,6 +24,11 @@ pub struct ListenerDef {
     pub tls_client_key: String,
     /// `off`, `allow` or `require`: whether clients may use TLS to reach this listener.
     pub client_tls: String,
+    /// Where the client certificate comes from: `local` (QueryTap's CA), `ca` (the user's CA files
+    /// sign it) or `certificate` (used as is). Paths to PEM files, empty for `local`.
+    pub client_tls_source: String,
+    pub client_tls_cert: String,
+    pub client_tls_key: String,
     #[serde(default)]
     pub capture: CaptureLevel,
 }
@@ -32,7 +37,8 @@ impl Store {
     pub fn listeners(&self) -> Result<Vec<ListenerDef>> {
         let mut stmt = self.conn.prepare_cached(
             "select id, name, bind_host, bind_port, upstream_host, upstream_port, auto_start,
-             tls_mode, tls_ca_file, tls_client_cert, tls_client_key, capture, client_tls
+             tls_mode, tls_ca_file, tls_client_cert, tls_client_key, capture, client_tls,
+             client_tls_source, client_tls_cert, client_tls_key
              from listeners order by name, id",
         )?;
         let rows = stmt.query_map([], |r| {
@@ -50,6 +56,9 @@ impl Store {
                 tls_client_key: r.get(10)?,
                 capture: CaptureLevel::parse(&r.get::<_, String>(11)?).unwrap_or_default(),
                 client_tls: r.get(12)?,
+                client_tls_source: r.get(13)?,
+                client_tls_cert: r.get(14)?,
+                client_tls_key: r.get(15)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -60,12 +69,14 @@ impl Store {
         let id = self.conn.query_row(
             "insert into listeners
              (id, name, bind_host, bind_port, upstream_host, upstream_port, auto_start,
-              tls_mode, tls_ca_file, tls_client_cert, tls_client_key, capture, client_tls)
-             values (nullif(?1, 0), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+              tls_mode, tls_ca_file, tls_client_cert, tls_client_key, capture, client_tls,
+              client_tls_source, client_tls_cert, client_tls_key)
+             values (nullif(?1, 0), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
              on conflict (id) do update set name = ?2, bind_host = ?3, bind_port = ?4,
                upstream_host = ?5, upstream_port = ?6, auto_start = ?7,
                tls_mode = ?8, tls_ca_file = ?9, tls_client_cert = ?10, tls_client_key = ?11,
-               capture = ?12, client_tls = ?13
+               capture = ?12, client_tls = ?13,
+               client_tls_source = ?14, client_tls_cert = ?15, client_tls_key = ?16
              returning id",
             params![
                 def.id,
@@ -80,7 +91,10 @@ impl Store {
                 def.tls_client_cert,
                 def.tls_client_key,
                 def.capture.as_str(),
-                def.client_tls
+                def.client_tls,
+                def.client_tls_source,
+                def.client_tls_cert,
+                def.client_tls_key
             ],
             |r| r.get(0),
         )?;
