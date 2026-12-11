@@ -32,5 +32,4 @@
 - [ ] `cargo fmt`, `cargo clippy` and `cargo test` pass locally
 - [ ] I added or updated tests where it makes sense
 - [ ] I updated the docs for any change users will see
-- [ ] I added a `CHANGELOG.md` entry under Unreleased (if users will notice the change)
 - [ ] This PR contains no credentials, connection strings with passwords or production data

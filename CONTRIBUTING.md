@@ -80,15 +80,19 @@ npm test
 
 Always open pull requests against `main`, including fixes for a released version. When a fix should also ship in a patch release (for example 0.1.1), a maintainer adds the `backport` label. A workflow then copies the change to the release branch of the latest release (for example `release/0.1`) and opens a pull request there. Don't open pull requests against `release/*` branches yourself unless a maintainer asks. See [RELEASING.md](RELEASING.md#patch-releases-and-backports).
 
+### Where new code goes
+
+Give each feature its own files, so parallel pull requests don't conflict:
+
+- Store functions in their own module in `crates/store/src/` (for example `tuning.rs`) and its tests in `crates/store/src/tests/`.
+- Tauri commands in their own file in `src-tauri/src/commands/`.
+- Frontend types and API calls in their own file in `src/lib/api/`.
+
+The shared files (`crates/store/src/lib.rs`, `src-tauri/src/commands/mod.rs`, `src-tauri/src/lib.rs`, `src/lib/api.ts`) only list modules and re-export them. Keep feature code out of them.
+
 ### Changelog
 
-If your change affects users, add a line under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md) in the same PR, adding that heading above the latest release if it isn't there. Put it in the right group (Added, Changed, Deprecated, Removed, Fixed or Security), write it for users, link the docs page for the feature and add the PR number. For example:
-
-```md
-- Group similar queries in the query log. See [Query groups](https://querytap.app/docs/query-groups/). (#123)
-```
-
-Internal changes such as refactors, CI and tests don't need an entry.
+Feature and fix pull requests don't edit [CHANGELOG.md](CHANGELOG.md). Every PR touching it conflicts with the others. A maintainer writes the entries when preparing a release, from the merged PR titles and descriptions. Put what users will notice in your PR description, with the docs page it affects.
 
 ### Commit messages and PR titles
 

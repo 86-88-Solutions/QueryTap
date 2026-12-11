@@ -1,7 +1,7 @@
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
-use querytap_proxy::{CaptureLevel, MaskConfig};
+use querytap_proxy::CaptureLevel;
 
 use crate::{Result, Store};
 
@@ -92,15 +92,5 @@ impl Store {
         self.conn
             .execute("delete from listeners where id = ?", [id])?;
         Ok(())
-    }
-}
-
-impl Store {
-    pub fn masking(&self) -> Result<MaskConfig> {
-        self.setting("masking")
-    }
-
-    pub fn set_masking(&self, masking: &MaskConfig) -> Result<()> {
-        self.set_setting("masking", masking)
     }
 }

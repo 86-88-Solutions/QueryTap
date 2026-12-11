@@ -7,7 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 <!--
 How to add an entry
 
-Add a line under "Unreleased" in the same pull request as the change, in the right group:
+Feature and fix pull requests don't edit this file, so they don't conflict. A maintainer adds the
+entries under "Unreleased" when preparing a release, in the right group:
 Added, Changed, Deprecated, Removed, Fixed or Security.
 
 Write for users, not for reviewers. Say what they can now do or what no longer breaks,

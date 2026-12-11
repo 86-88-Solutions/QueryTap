@@ -1,11 +1,10 @@
-use querytap_detect::{Analysis, Detector, Rule, Rules, Runtime, Tuning};
+use querytap_detect::{Analysis, Detector, Rule, Rules, Runtime};
 use rusqlite::params;
 use serde::Serialize;
 
 use crate::{Result, Store};
 
 const KEY: &str = "rules";
-const TUNING_KEY: &str = "tuning";
 
 /// Rules a re-check can run again, because they need only what is stored with a query. The
 /// others need live connection data, so a re-check leaves their issues as they were.
@@ -48,35 +47,6 @@ impl Store {
         self.set_setting(KEY, rules)?;
         self.detector.set_rules(*rules);
         Ok(())
-    }
-
-    pub fn tuning(&self) -> Result<Tuning> {
-        self.setting(TUNING_KEY)
-    }
-
-    /// Saves per-listener rules, muted queries and excluded tables. They apply to queries
-    /// stored from now on, and to a re-check.
-    pub fn set_tuning(&mut self, tuning: &Tuning) -> Result<()> {
-        self.set_setting(TUNING_KEY, tuning)?;
-        self.detector.set_tuning(tuning.clone());
-        Ok(())
-    }
-
-    /// Hides a query shape from Issues and stops flagging it. Its stored issues stay, so
-    /// unmuting brings them back.
-    pub fn mute(&mut self, fingerprint: &str) -> Result<()> {
-        let mut tuning = self.tuning()?;
-        if !tuning.muted.iter().any(|m| m == fingerprint) {
-            tuning.muted.push(fingerprint.to_owned());
-            self.set_tuning(&tuning)?;
-        }
-        Ok(())
-    }
-
-    pub fn unmute(&mut self, fingerprint: &str) -> Result<()> {
-        let mut tuning = self.tuning()?;
-        tuning.muted.retain(|m| m != fingerprint);
-        self.set_tuning(&tuning)
     }
 
     /// Runs the rules again, with the current settings, on the stored queries that started in
