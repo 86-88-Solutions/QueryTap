@@ -1,5 +1,6 @@
 //! Local storage for captured queries and settings, in one SQLite file.
 
+mod autoexplain;
 mod export;
 mod issues;
 mod listeners;
@@ -11,6 +12,7 @@ mod stats;
 mod tuning;
 mod writer;
 
+pub use autoexplain::AutoExplain;
 pub use export::{Exporter, Format, export_queries, inline_params, iso_time};
 pub use issues::{IssueGroup, Rechecked};
 pub use listeners::ListenerDef;
@@ -116,6 +118,12 @@ const MIGRATIONS: &[&str] = &[
 ",
     r"
     alter table queries add column tags text not null default '[]';
+",
+    r"
+    create table plans (
+        query_id integer primary key references queries (id) on delete cascade,
+        plan text not null
+    );
 ",
 ];
 

@@ -10,6 +10,8 @@ export type Rule =
   | 'write_without_where'
   | 'leading_wildcard_like'
   | 'limit_without_order'
+  | 'full_scan'
+  | 'bad_estimate'
   | 'idle_in_transaction'
   | 'chatty_transaction'
   | 'connection_churn'

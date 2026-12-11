@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { api, type QueryRecord } from '../lib/api';
+  import { api, type Plan, type QueryRecord } from '../lib/api';
   import { formatCount, formatDuration, formatTime } from '../lib/format';
   import { ruleTitle } from '../lib/rules';
   import { prettySql } from '../lib/sql';
+  import PlanNodeRow from './PlanNodeRow.svelte';
 
   let {
     query,
@@ -17,6 +18,16 @@
     onexplain: () => void;
     ontag: (tag: string) => void;
   } = $props();
+
+  let plan = $state<Plan | null>(null);
+
+  $effect(() => {
+    const id = query.id;
+    plan = null;
+    api.queryPlan(id).then((p) => {
+      if (id === query.id) plan = p;
+    });
+  });
 
   let copied = $state(false);
   let copiedInlined = $state(false);
@@ -89,6 +100,16 @@
     </div>
   {/each}
 
+  {#if plan}
+    <h2>Plan</h2>
+    <p class="muted">
+      {plan.analyzed ? 'EXPLAIN ANALYZE' : 'EXPLAIN'}, run automatically because the query was slow
+    </p>
+    <ul class="tree">
+      <PlanNodeRow node={plan.root} total={plan.executionMs} />
+    </ul>
+  {/if}
+
   {#if query.error}
     <div class="error" role="alert">
       <span class="pill err">{query.error.severity} {query.error.code}</span>
@@ -154,6 +175,11 @@
 </aside>
 
 <style>
+  .tree {
+    margin: 0;
+    padding: 0;
+  }
+
   .scroll {
     overflow-x: auto;
   }
@@ -161,6 +187,10 @@
   .rows th {
     text-align: left;
     white-space: nowrap;
+  }
+
+  aside > :global(*) {
+    flex-shrink: 0;
   }
 
   aside {

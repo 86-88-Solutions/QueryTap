@@ -1,3 +1,4 @@
+mod autoexplain;
 mod ca;
 mod client_cert;
 mod commands;
@@ -47,6 +48,9 @@ pub fn run() {
             commands::explain::explain_login,
             commands::explain::explain_writes,
             commands::explain::explain_query,
+            commands::autoexplain::auto_explain,
+            commands::autoexplain::set_auto_explain,
+            commands::autoexplain::query_plan,
             commands::export::export_log,
             commands::export::inline_params,
             updates::update_settings,

@@ -20,6 +20,8 @@ QueryTap checks every query against a set of rules as it stores it. Matches show
 | `UPDATE` or `DELETE` without `WHERE` | A write with no `WHERE`, or a `WHERE` that is always true such as `1 = 1`. It changes every row. | Always |
 | `LIKE` with a leading wildcard | A `LIKE` or `ILIKE` pattern that starts with `%` or `_`. An index cannot serve it, so the database scans the table. Patterns passed as bound parameters are not checked. | Always |
 | `LIMIT` without `ORDER BY` | A `LIMIT` with no `ORDER BY`. The database returns an arbitrary set of rows. | Always |
+| Full scan of a big table | A sequential scan over a big table in the plan of a slow query. Needs [Auto-EXPLAIN](/docs/explain/#auto-explain). | Cost of 500 or more |
+| Row estimate far off | A plan step that returned ten times more rows than the database estimated. Needs Auto-EXPLAIN with `EXPLAIN ANALYZE`. | 10 times |
 | Idle in transaction | A statement that arrives after the connection sat idle inside a transaction. The transaction held its locks the whole time. | Idle over 5 s |
 | Chatty transaction | A transaction that runs many statements. Flagged once per transaction. | 100 statements |
 | Connection churn | A client address that opens and closes many short connections. A connection that runs only a few queries before it closes counts as short. | 20 connections of 5 queries or fewer within 10 s |
