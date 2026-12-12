@@ -1,6 +1,6 @@
 ---
 title: Upstream TLS
-description: Connect QueryTap to PostgreSQL servers that require TLS, with certificate checks, CA bundles and client certificates.
+description: Connect QueryTap to PostgreSQL, MySQL and MariaDB servers that require TLS, with certificate checks, CA bundles and client certificates.
 ---
 
 _Added in 0.2.0._
