@@ -254,16 +254,38 @@ pub fn iso_time(ms: u64) -> String {
     )
 }
 
-/// Replaces `$1`, `$2`, ... in PostgreSQL text with the bound values as SQL literals, so the
-/// statement runs as is in a console. Placeholders inside strings, quoted names, comments and
-/// dollar-quoted bodies are left alone, as are placeholders without a value.
+/// Replaces `$1`, `$2`, ... in PostgreSQL text, or `?` in MySQL text, with the bound values as
+/// SQL literals, so the statement runs as is in a console. Placeholders inside strings, quoted
+/// names, comments and dollar-quoted bodies are left alone, as are placeholders without a value.
+/// Text with no `$n` placeholder and with values is read as MySQL.
 pub fn inline_params(sql: &str, params: &[Option<String>]) -> String {
     let b = sql.as_bytes();
+    let mysql = !params.is_empty()
+        && !b
+            .windows(2)
+            .any(|w| w[0] == b'$' && w[1].is_ascii_digit());
+    let mut next = 0;
     let (mut out, mut last, mut i) = (String::with_capacity(sql.len()), 0, 0);
     while i < b.len() {
         match b[i] {
-            q @ (b'\'' | b'"') => {
-                let escapes = q == b'\'' && i > 0 && matches!(b[i - 1], b'e' | b'E');
+            b'?' if mysql => {
+                if let Some(value) = params.get(next) {
+                    out += &sql[last..i];
+                    out += &literal(value.as_deref());
+                    last = i + 1;
+                }
+                next += 1;
+                i += 1;
+            }
+            b'#' if mysql => {
+                i += b[i..]
+                    .iter()
+                    .position(|&c| c == b'\n')
+                    .unwrap_or(b.len() - i);
+            }
+            q @ (b'\'' | b'"' | b'`') => {
+                let escapes = (mysql && q != b'`')
+                    || (q == b'\'' && i > 0 && matches!(b[i - 1], b'e' | b'E'));
                 i += 1;
                 while i < b.len() {
                     if escapes && b[i] == b'\\' {
@@ -296,7 +318,7 @@ pub fn inline_params(sql: &str, params: &[Option<String>]) -> String {
                     i += 1;
                 }
             }
-            b'$' => {
+            b'$' if !mysql => {
                 let rest = &b[i + 1..];
                 let digits = rest.iter().take_while(|c| c.is_ascii_digit()).count();
                 if digits > 0 {

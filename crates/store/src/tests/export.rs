@@ -166,3 +166,15 @@ fn inline_handles_many_params_and_missing_values() {
         "select 'é' || 'ü'"
     );
 }
+
+#[test]
+fn inlines_mysql_question_marks() {
+    let params = p(&[Some("7"), Some("bob"), None]);
+    let sql = "select * from `t?` where a = ? and b = 'it\\'s ?' # ?\n and c = ? and d = ?";
+    assert_eq!(
+        inline_params(sql, &params),
+        "select * from `t?` where a = 7 and b = 'it\\'s ?' # ?\n and c = 'bob' and d = NULL"
+    );
+    // Without values a `?` stays, so a PostgreSQL jsonb `?` operator is untouched.
+    assert_eq!(inline_params("select data ? 'k'", &[]), "select data ? 'k'");
+}
