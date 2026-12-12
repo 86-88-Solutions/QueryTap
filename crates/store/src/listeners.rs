@@ -1,7 +1,7 @@
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
-use querytap_proxy::CaptureLevel;
+use querytap_proxy::{CaptureLevel, Engine};
 
 use crate::{Result, Store};
 
@@ -11,6 +11,9 @@ use crate::{Result, Store};
 pub struct ListenerDef {
     pub id: u64,
     pub name: String,
+    /// The wire protocol: `postgres`, or `mysql` for MySQL and MariaDB.
+    #[serde(default)]
+    pub engine: Engine,
     pub bind_host: String,
     pub bind_port: u16,
     pub upstream_host: String,
@@ -38,7 +41,7 @@ impl Store {
         let mut stmt = self.conn.prepare_cached(
             "select id, name, bind_host, bind_port, upstream_host, upstream_port, auto_start,
              tls_mode, tls_ca_file, tls_client_cert, tls_client_key, capture, client_tls,
-             client_tls_source, client_tls_cert, client_tls_key
+             client_tls_source, client_tls_cert, client_tls_key, engine
              from listeners order by name, id",
         )?;
         let rows = stmt.query_map([], |r| {
@@ -59,6 +62,7 @@ impl Store {
                 client_tls_source: r.get(13)?,
                 client_tls_cert: r.get(14)?,
                 client_tls_key: r.get(15)?,
+                engine: Engine::parse(&r.get::<_, String>(16)?).unwrap_or_default(),
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -70,13 +74,13 @@ impl Store {
             "insert into listeners
              (id, name, bind_host, bind_port, upstream_host, upstream_port, auto_start,
               tls_mode, tls_ca_file, tls_client_cert, tls_client_key, capture, client_tls,
-              client_tls_source, client_tls_cert, client_tls_key)
-             values (nullif(?1, 0), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+              client_tls_source, client_tls_cert, client_tls_key, engine)
+             values (nullif(?1, 0), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
              on conflict (id) do update set name = ?2, bind_host = ?3, bind_port = ?4,
                upstream_host = ?5, upstream_port = ?6, auto_start = ?7,
                tls_mode = ?8, tls_ca_file = ?9, tls_client_cert = ?10, tls_client_key = ?11,
                capture = ?12, client_tls = ?13,
-               client_tls_source = ?14, client_tls_cert = ?15, client_tls_key = ?16
+               client_tls_source = ?14, client_tls_cert = ?15, client_tls_key = ?16, engine = ?17
              returning id",
             params![
                 def.id,
@@ -94,7 +98,8 @@ impl Store {
                 def.client_tls,
                 def.client_tls_source,
                 def.client_tls_cert,
-                def.client_tls_key
+                def.client_tls_key,
+                def.engine.as_str()
             ],
             |r| r.get(0),
         )?;

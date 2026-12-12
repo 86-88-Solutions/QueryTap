@@ -2,9 +2,13 @@ import { invoke } from '@tauri-apps/api/core';
 
 export type CaptureLevel = 'statements' | 'parameters' | 'responses';
 
+/** `mysql` covers MySQL and MariaDB. */
+export type Engine = 'postgres' | 'mysql';
+
 export type ListenerDef = {
   id: number;
   name: string;
+  engine: Engine;
   bindHost: string;
   bindPort: number;
   upstreamHost: string;
