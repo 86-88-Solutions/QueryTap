@@ -42,9 +42,15 @@ pub fn explain_login(state: State<'_, AppState>, connection: u64) -> CmdResult<L
     })
 }
 
+/// Whether the statement could change data, parsed with the listener's SQL dialect.
 #[tauri::command]
-pub fn explain_writes(sql: String) -> bool {
-    querytap_explain::writes(&sql)
+pub fn explain_writes(state: State<'_, AppState>, listener: u64, sql: String) -> bool {
+    let engine = state
+        .defs()
+        .into_iter()
+        .find(|d| d.id == listener)
+        .map_or(Engine::Postgres, |d| d.engine);
+    querytap_explain::writes(engine, &sql)
 }
 
 #[tauri::command]
@@ -64,8 +70,9 @@ pub async fn explain_query(
         .into_iter()
         .find(|d| d.id == listener)
         .ok_or("This listener no longer exists.")?;
+    let engine = def.engine;
     let target = target(def, user, database, password)?;
-    querytap_explain::explain(Engine::Postgres, &target, &sql, analyze, confirm_writes)
+    querytap_explain::explain(engine, &target, &sql, analyze, confirm_writes)
         .await
         .map_err(err)
 }

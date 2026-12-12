@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::Engine;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Plan {
@@ -8,6 +10,9 @@ pub struct Plan {
     pub analyzed: bool,
     pub planning_ms: Option<f64>,
     pub execution_ms: Option<f64>,
+    /// Plans saved before 0.4.0 have no engine; they all came from Postgres.
+    #[serde(default)]
+    pub engine: Engine,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -50,6 +55,31 @@ const DETAILS: [&str; 9] = [
     "Sort Key",
     "Group Key",
 ];
+
+/// Postgres index scan kinds that name the table they read.
+const PG_INDEXED: [&str; 3] = ["Index Scan", "Index Only Scan", "Bitmap Heap Scan"];
+
+/// A node that reads every row of a table: Postgres' `Seq Scan`, MySQL's `Table scan`.
+pub fn full_scan(kind: &str) -> bool {
+    kind == "Seq Scan" || kind == crate::mysql::plan::TABLE_SCAN
+}
+
+/// A node that reads a table through an index. MySQL kinds all say so in their name, such as
+/// `Index lookup` or `Single-row index lookup`.
+pub fn indexed(kind: &str) -> bool {
+    PG_INDEXED.contains(&kind) || kind.to_ascii_lowercase().contains("index")
+}
+
+/// Rows a node reads before its filter, when the database prints them apart from the rows it
+/// returns. Postgres does not.
+pub fn rows_examined(node: &PlanNode) -> Option<f64> {
+    node.details
+        .iter()
+        .find(|d| d.label == crate::mysql::plan::ROWS_EXAMINED)?
+        .value
+        .parse()
+        .ok()
+}
 
 fn number(v: &Value, key: &str) -> Option<f64> {
     v.get(key)?.as_f64()
@@ -122,6 +152,7 @@ pub fn parse_postgres(value: &Value) -> Option<Plan> {
         analyzed: top.get("Execution Time").is_some(),
         planning_ms: number(top, "Planning Time"),
         execution_ms: number(top, "Execution Time"),
+        engine: Engine::Postgres,
     })
 }
 

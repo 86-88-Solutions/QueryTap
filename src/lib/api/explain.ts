@@ -34,6 +34,7 @@ export type ExplainRequest = {
 export const explainApi = {
   explainLogin: (connection: number) =>
     invoke<{ user: string; database: string }>('explain_login', { connection }),
-  explainWrites: (sql: string) => invoke<boolean>('explain_writes', { sql }),
+  explainWrites: (listener: number, sql: string) =>
+    invoke<boolean>('explain_writes', { listener, sql }),
   explainQuery: (request: ExplainRequest) => invoke<Plan>('explain_query', { ...request }),
 };
