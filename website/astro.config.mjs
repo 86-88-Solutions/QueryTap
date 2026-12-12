@@ -42,6 +42,7 @@ export default defineConfig({
           label: 'Using QueryTap',
           items: [
             { label: 'Listeners', slug: 'docs/listeners' },
+            { label: 'MySQL and MariaDB', slug: 'docs/mysql' },
             { label: 'Upstream TLS', slug: 'docs/upstream-tls' },
             { label: 'Client TLS', slug: 'docs/tls' },
             { label: 'Query log', slug: 'docs/query-log' },
