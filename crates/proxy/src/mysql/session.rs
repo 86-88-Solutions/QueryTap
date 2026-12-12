@@ -186,6 +186,11 @@ impl Session {
         }
     }
 
+    /// Starts in the command phase, for a caller that relayed the login itself.
+    pub fn skip_auth(&mut self) {
+        self.authenticated = true;
+    }
+
     /// The oldest statement sent and not yet answered: when it started and how long ago.
     pub fn in_flight(&self) -> Option<(SystemTime, Duration)> {
         self.pending.iter().find_map(|p| match p {
