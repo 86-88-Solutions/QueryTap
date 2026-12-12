@@ -72,17 +72,6 @@ pub struct Listener {
 
 impl Listener {
     pub async fn start(config: ListenerConfig, sink: EventSink) -> io::Result<Self> {
-        if config.engine == Engine::MySql
-            && (config.tls.mode != crate::TlsMode::Off
-                || config
-                    .client_tls
-                    .as_ref()
-                    .is_some_and(|t| t.mode != ClientTlsMode::Off))
-        {
-            return Err(io::Error::other(
-                "TLS is not supported on MySQL listeners yet. Turn TLS off for this listener",
-            ));
-        }
         let host = config.upstream.rsplit_once(':').map_or("", |(h, _)| h);
         let tls = Upstream::new(host.trim_matches(['[', ']']), &config.tls)?;
         let socket = TcpListener::bind(config.bind).await?;
@@ -300,7 +289,7 @@ async fn handle(client: TcpStream, peer: SocketAddr, shared: &Shared) -> io::Res
     result
 }
 
-trait Io: AsyncRead + AsyncWrite + Unpin + Send {}
+pub(crate) trait Io: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> Io for T {}
 
 const SSL_REQUEST: [u8; 8] = [0, 0, 0, 8, 4, 210, 22, 47];
@@ -336,7 +325,7 @@ async fn connect_upstream(shared: &Shared) -> io::Result<Box<dyn Io>> {
     Ok(Box::new(stream))
 }
 
-fn describe_tls(err: &io::Error) -> String {
+pub(crate) fn describe_tls(err: &io::Error) -> String {
     let Some(rustls::Error::InvalidCertificate(cert)) = err
         .get_ref()
         .and_then(|e| e.downcast_ref::<rustls::Error>())
@@ -392,7 +381,7 @@ async fn is_client_hello(client: &TcpStream) -> io::Result<bool> {
     Ok(first[0] == 0x16)
 }
 
-async fn accept<S: Io>(
+pub(crate) async fn accept<S: Io>(
     tls: &ClientTls,
     stream: S,
 ) -> io::Result<tokio_rustls::server::TlsStream<S>> {
