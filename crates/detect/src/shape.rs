@@ -5,8 +5,9 @@ use sqlparser::ast::{
     JoinConstraint, JoinOperator, LimitClause, ObjectNamePart, OrderByKind, Query, Select,
     SelectItem, SetExpr, Statement, TableFactor, Value, Visit, Visitor,
 };
-use sqlparser::dialect::PostgreSqlDialect;
 use sqlparser::parser::Parser;
+
+use crate::Dialect;
 
 /// Risky query shapes found in the SQL text, including inside subqueries and CTEs.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -28,9 +29,9 @@ pub struct Shapes {
     question_marks: usize,
 }
 
-pub fn shapes(sql: &str) -> Shapes {
+pub fn shapes(sql: &str, dialect: Dialect) -> Shapes {
     let mut found = Shapes::default();
-    if let Ok(statements) = Parser::parse_sql(&PostgreSqlDialect {}, sql) {
+    if let Ok(statements) = Parser::parse_sql(dialect.parser(), sql) {
         for statement in &statements {
             let _ = statement.visit(&mut found);
         }
@@ -40,8 +41,8 @@ pub fn shapes(sql: &str) -> Shapes {
 }
 
 /// The table of a `SELECT count(*) FROM table` with no filter, joins or grouping.
-pub fn count_table(sql: &str) -> Option<String> {
-    let statements = Parser::parse_sql(&PostgreSqlDialect {}, sql).ok()?;
+pub fn count_table(sql: &str, dialect: Dialect) -> Option<String> {
+    let statements = Parser::parse_sql(dialect.parser(), sql).ok()?;
     let [Statement::Query(query)] = statements.as_slice() else {
         return None;
     };

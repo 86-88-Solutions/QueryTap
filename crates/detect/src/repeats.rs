@@ -59,7 +59,7 @@ impl Repeats {
             );
         }
         if rules.repeated_count
-            && let Some(table) = count_table(sql)
+            && let Some(table) = count_table(sql, runtime.dialect)
         {
             record(
                 format!("c{}", table.rsplit('.').next().unwrap_or_default()),

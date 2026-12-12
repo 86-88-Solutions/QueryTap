@@ -69,7 +69,7 @@ impl Store {
     }
 
     /// Inserts a new listener or updates an existing one, and returns it with its id.
-    pub fn save_listener(&self, def: &ListenerDef) -> Result<ListenerDef> {
+    pub fn save_listener(&mut self, def: &ListenerDef) -> Result<ListenerDef> {
         let id = self.conn.query_row(
             "insert into listeners
              (id, name, bind_host, bind_port, upstream_host, upstream_port, auto_start,
@@ -103,7 +103,26 @@ impl Store {
             ],
             |r| r.get(0),
         )?;
+        self.load_dialects()?;
         Ok(ListenerDef { id, ..def.clone() })
+    }
+
+    /// Reads each listener's engine, so queries are parsed in its SQL syntax.
+    pub(crate) fn load_dialects(&mut self) -> Result<()> {
+        let mut stmt = self
+            .conn
+            .prepare_cached("select id, engine from listeners")?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, u64>(0)?, r.get::<_, String>(1)?)))?;
+        let mut dialects = std::collections::HashMap::new();
+        for row in rows {
+            let (id, engine) = row?;
+            if Engine::parse(&engine) == Some(Engine::MySql) {
+                dialects.insert(id, querytap_detect::Dialect::MySql);
+            }
+        }
+        drop(stmt);
+        self.dialects = dialects;
+        Ok(())
     }
 
     /// Deletes a listener. Its captured queries stay.

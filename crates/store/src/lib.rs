@@ -28,7 +28,7 @@ use std::borrow::Cow;
 use std::path::Path;
 use std::sync::Arc;
 
-use querytap_detect::{Analysis, Detector, Runtime};
+use querytap_detect::{Analysis, Detector, Dialect, Runtime};
 use querytap_proxy::{DbError, Event, Protocol, QueryEvent, Response, Tag, parse_tags};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, Transaction, params, params_from_iter};
@@ -202,6 +202,8 @@ pub struct Store {
     detector: Detector,
     /// Queries that passed the waiting threshold, until the writer takes them.
     waits: Vec<Wait>,
+    /// The SQL syntax of each listener, from its engine.
+    dialects: std::collections::HashMap<u64, Dialect>,
 }
 
 impl Store {
@@ -237,7 +239,9 @@ impl Store {
             connection_base,
             detector: Detector::default(),
             waits: Vec::new(),
+            dialects: Default::default(),
         };
+        store.load_dialects()?;
         store.detector.rules = store.rules()?;
         let tuning = store.tuning()?;
         store.detector.set_tuning(tuning);
@@ -335,6 +339,11 @@ impl Store {
                                     params_hash: q.params_hash,
                                     parsed: q.parsed,
                                     error_code: q.error.as_ref().map(|e| e.code.clone()),
+                                    dialect: self
+                                        .dialects
+                                        .get(&q.listener)
+                                        .copied()
+                                        .unwrap_or_default(),
                                 };
                                 let analysis = self.detector.check_with(
                                     q.connection,

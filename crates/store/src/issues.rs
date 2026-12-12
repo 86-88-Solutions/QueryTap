@@ -67,6 +67,7 @@ impl Store {
     pub fn recheck(&mut self, from_ms: u64, to_ms: u64) -> Result<Rechecked> {
         let mut detector = Detector::new(self.rules()?);
         detector.set_tuning(self.tuning()?);
+        let dialects = self.dialects.clone();
         let tx = self.conn.transaction()?;
         let names = RECHECKED.map(|r| r.as_str()).join("','");
         tx.execute(
@@ -99,6 +100,7 @@ impl Store {
                         .get::<_, Option<String>>(6)?
                         .and_then(|e| serde_json::from_str::<DbError>(&e).ok())
                         .map(|e| e.code),
+                    dialect: dialects.get(&r.get(1)?).copied().unwrap_or_default(),
                     ..Runtime::default()
                 };
                 let sql: String = r.get(5)?;
