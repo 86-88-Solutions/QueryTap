@@ -4,12 +4,13 @@ use std::process::{ExitStatus, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use querytap_proxy::{Capture, Listener, ListenerConfig, TlsConfig, channel};
+use querytap_proxy::{Capture, Engine, Listener, ListenerConfig, TlsConfig, channel};
 use tokio::process::Command;
 
 use crate::report::{Collector, Report};
 
 pub struct Run {
+    pub engine: Engine,
     pub listen: SocketAddr,
     pub upstream: String,
     pub tls: TlsConfig,
@@ -22,7 +23,7 @@ pub async fn run(run: Run, collector: Collector) -> io::Result<Report> {
     let (sink, mut rx) = channel(100_000);
     let config = ListenerConfig {
         id: 1,
-        engine: querytap_proxy::Engine::Postgres,
+        engine: run.engine,
         bind: run.listen,
         upstream: run.upstream,
         capture: Arc::new(Capture::default()),
