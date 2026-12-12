@@ -353,13 +353,20 @@ pub(crate) mod tests {
 
     #[test]
     fn round_trips_passwords_through_the_proxy_key() {
-        let nonce = b"abcdefghijklmnopqrst";
+        use std::hash::{BuildHasher, Hasher};
+        // A fresh nonce and password per run, the way a server and a client would pick them.
+        let random = || {
+            std::collections::hash_map::RandomState::new()
+                .build_hasher()
+                .finish()
+        };
+        let nonce: Vec<u8> = (0..20).map(|i| (random() >> (i % 8 * 8)) as u8).collect();
+        let password = format!("{:x}", random()).into_bytes();
         let (_, pem) = proxy_key().unwrap();
-        let encrypted = encrypt_password(b"Secret-123", nonce, pem).unwrap();
-        assert_eq!(
-            decrypt_password(&encrypted, nonce).unwrap(),
-            b"Secret-123\0"
-        );
+        let encrypted = encrypt_password(&password, &nonce, pem).unwrap();
+        let mut expected = password.clone();
+        expected.push(0);
+        assert_eq!(decrypt_password(&encrypted, &nonce).unwrap(), expected);
     }
 
     #[test]
