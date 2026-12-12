@@ -94,14 +94,24 @@ pub(crate) async fn handle(client: TcpStream, peer: SocketAddr, shared: &Shared)
     if let Some(tls) = &shared.tls {
         let request = handshake::ssl_request(&login_packet, login.capabilities & !STRIPPED);
         server.write_all(&encode(server_seq, &request)).await?;
-        server = Box::new(
-            tls.connector
-                .connect(tls.server_name.clone(), server)
-                .await
-                .map_err(|err| {
-                    io::Error::other(format!("TLS handshake failed: {}", describe_tls(&err)))
-                })?,
-        );
+        match tls.connector.connect(tls.server_name.clone(), server).await {
+            Ok(stream) => server = Box::new(stream),
+            Err(err) => {
+                // Tell the client why, instead of dropping it with "lost connection".
+                let reason = describe_tls(&err);
+                let message = format!("QueryTap could not start TLS with the server: {reason}");
+                warn!(%peer, "{message}");
+                client
+                    .write_all(&handshake::error_packet(
+                        client_seq.wrapping_add(1),
+                        2026,
+                        "HY000",
+                        &message,
+                    ))
+                    .await?;
+                return Err(io::Error::other(format!("TLS handshake failed: {reason}")));
+            }
+        }
         server_seq = 2;
         handshake::edit_login(&mut login_packet, STRIPPED, CLIENT_SSL);
     } else {

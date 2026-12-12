@@ -97,22 +97,25 @@ impl Proxy {
 
 /// A user that logs in with `caching_sha2_password` on MySQL, with its password cache cleared
 /// so the next login needs full authentication. `None` on MariaDB, which lacks the plugin.
-async fn sha2_user(upstream: &Opts) -> Option<(&'static str, &'static str)> {
+/// Each test passes its own `name`, since the tests run at the same time.
+async fn sha2_user(upstream: &Opts, name: &'static str) -> Option<(&'static str, &'static str)> {
     let mut conn = mysql_async::Conn::new(upstream.clone()).await.unwrap();
     let version: String = conn.query_first("select version()").await.unwrap().unwrap();
     if version.contains("MariaDB") {
         conn.disconnect().await.unwrap();
         return None;
     }
-    conn.query_drop("drop user if exists qt_sha2")
+    conn.query_drop(format!("drop user if exists {name}"))
         .await
         .unwrap();
-    conn.query_drop("create user qt_sha2 identified with caching_sha2_password by 'Secret-123'")
-        .await
-        .unwrap();
+    conn.query_drop(format!(
+        "create user {name} identified with caching_sha2_password by 'Secret-123'"
+    ))
+    .await
+    .unwrap();
     conn.query_drop("flush privileges").await.unwrap();
     conn.disconnect().await.unwrap();
-    Some(("qt_sha2", "Secret-123"))
+    Some((name, "Secret-123"))
 }
 
 #[tokio::test]
@@ -120,7 +123,7 @@ async fn sha2_user(upstream: &Opts) -> Option<(&'static str, &'static str)> {
 async fn upstream_tls_with_a_plain_client() {
     for (name, upstream) in servers() {
         let mut proxy = start(&upstream, TlsMode::NoVerify, ClientTlsMode::Off).await;
-        let user = sha2_user(&upstream).await;
+        let user = sha2_user(&upstream, "qt_sha2_upstream").await;
         let n = proxy.select(proxy.opts(&upstream, false, user)).await;
         assert_eq!(n.unwrap(), 42, "{name}");
         assert!(proxy.captured("select 40 + 2").await, "{name}");
@@ -134,7 +137,7 @@ async fn client_tls_with_a_plain_upstream() {
         let mut proxy = start(&upstream, TlsMode::Off, ClientTlsMode::Allow).await;
         // Full caching_sha2_password authentication: the client sends its password in clear
         // over TLS and the proxy encrypts it for the plain server connection.
-        let user = sha2_user(&upstream).await;
+        let user = sha2_user(&upstream, "qt_sha2_client").await;
         let n = proxy.select(proxy.opts(&upstream, true, user)).await;
         assert_eq!(n.unwrap(), 42, "{name}");
         assert!(proxy.captured("select 40 + 2").await, "{name}");
@@ -154,7 +157,7 @@ async fn client_tls_with_a_plain_upstream() {
 async fn tls_on_both_sides() {
     for (name, upstream) in servers() {
         let mut proxy = start(&upstream, TlsMode::NoVerify, ClientTlsMode::Require).await;
-        let user = sha2_user(&upstream).await;
+        let user = sha2_user(&upstream, "qt_sha2_both").await;
         let n = proxy.select(proxy.opts(&upstream, true, user)).await;
         assert_eq!(n.unwrap(), 42, "{name}");
         assert!(proxy.captured("select 40 + 2").await, "{name}");
@@ -171,5 +174,23 @@ async fn require_refuses_plain_clients() {
             .await
             .unwrap_err();
         assert!(err.to_string().contains("requires TLS"), "{name}: {err}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs QUERYTAP_TEST_MYSQL or QUERYTAP_TEST_MARIADB"]
+async fn untrusted_server_certificate_is_reported_to_the_client() {
+    for (name, upstream) in servers() {
+        // The test servers use self-signed certificates, which full verification refuses.
+        let proxy = start(&upstream, TlsMode::Verify, ClientTlsMode::Off).await;
+        let err = proxy
+            .select(proxy.opts(&upstream, false, None))
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("QueryTap could not start TLS with the server"),
+            "{name}: {err}"
+        );
     }
 }
