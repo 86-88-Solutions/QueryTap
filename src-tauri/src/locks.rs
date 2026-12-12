@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use querytap_explain::{BlockerView, Blocking, Engine, blocked_detail, blocking};
+use querytap_explain::{BlockerView, Blocking, blocked_detail, blocking};
 use querytap_proxy::Capture;
 use querytap_store::{Issue, QueryRecord, Rule, Store, Wait, inline_params};
 use tauri::async_runtime::Mutex as AsyncMutex;
@@ -89,8 +89,9 @@ async fn lookup(store: &Mutex<Store>, wait: &Wait, pid: i32) -> Result<(), Strin
     let capture = Capture::new(def.capture, &masking)?;
     let password = crate::autoexplain::password(wait.listener)?
         .ok_or("no password saved for the EXPLAIN login")?;
+    let engine = def.engine;
     let target = target(def, config.user, config.database, password)?;
-    let Some(found) = blocking(Engine::Postgres, &target, pid)
+    let Some(found) = blocking(engine, &target, pid)
         .await
         .map_err(|e| e.to_string())?
     else {
