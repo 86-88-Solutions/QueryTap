@@ -93,6 +93,18 @@ impl Login {
     }
 }
 
+/// Removes `strip` from the capabilities in the client's login packet, in place. Clients may
+/// ask for features the greeting no longer offers, and the server would then expect them.
+pub fn edit_login(payload: &mut [u8], strip: u32) {
+    if payload.len() >= 4 {
+        let caps = u32::from_le_bytes([payload[0], payload[1], payload[2], payload[3]]);
+        payload[..4].copy_from_slice(&(caps & !strip).to_le_bytes());
+    } else if payload.len() >= 2 {
+        let caps = u16::from_le_bytes([payload[0], payload[1]]) & !(strip as u16);
+        payload[..2].copy_from_slice(&caps.to_le_bytes());
+    }
+}
+
 pub fn parse_login(payload: &[u8]) -> Result<Login, DecodeError> {
     let mut r = Reader(payload);
     let capabilities = if payload.len() >= 4 {
@@ -240,6 +252,15 @@ pub(crate) mod tests {
         assert_eq!(login.database.as_deref(), Some("shop"));
         assert_eq!(login.attribute("program_name").as_deref(), Some("mysql"));
         assert!(!login.ssl_request);
+    }
+
+    #[test]
+    fn strips_capabilities_from_the_login() {
+        let mut payload = login("app", None, &[]);
+        let caps = parse_login(&payload).unwrap().capabilities;
+        payload[3] |= (CLIENT_QUERY_ATTRIBUTES >> 24) as u8;
+        edit_login(&mut payload, STRIPPED);
+        assert_eq!(parse_login(&payload).unwrap().capabilities, caps);
     }
 
     #[test]

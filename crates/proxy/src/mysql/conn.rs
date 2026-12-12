@@ -13,6 +13,9 @@ use super::packet::{MAX_PAYLOAD, encode};
 use crate::event::{ConnectionInfo, Event, now_ms};
 use crate::listener::{NEXT_CONNECTION, Shared, both, relay, report_waiting};
 
+/// Capabilities hidden from both sides.
+const HIDDEN: u32 = STRIPPED | CLIENT_SSL;
+
 /// Handles one client connection. MySQL servers speak first, so the proxy connects upstream
 /// before it reads anything from the client.
 pub(crate) async fn handle(
@@ -34,15 +37,16 @@ pub(crate) async fn handle(
     server.set_nodelay(true)?;
 
     let (seq, mut greeting) = read_packet(&mut server).await?;
-    let edited = handshake::edit_greeting(&mut greeting, STRIPPED | CLIENT_SSL)
+    let edited = handshake::edit_greeting(&mut greeting, HIDDEN)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     client.write_all(&encode(seq, &greeting)).await?;
     let Some(greeting) = edited else {
         return Ok(());
     };
 
-    let (seq, login_packet) = read_packet(&mut client).await?;
+    let (seq, mut login_packet) = read_packet(&mut client).await?;
     let login = handshake::parse_login(&login_packet).unwrap_or_default();
+    handshake::edit_login(&mut login_packet, HIDDEN);
     if login.ssl_request {
         let message = "QueryTap does not support TLS on MySQL listeners yet. Connect without TLS";
         client
