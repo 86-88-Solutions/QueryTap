@@ -22,6 +22,33 @@ At release time, rename "Unreleased" to the version and date, for example
 The release workflow uses that section as the GitHub release notes.
 -->
 
+## [0.3.0] - 2026-12-12
+
+This release adds a headless CI mode, N+1 burst detection, 17 more detection rules, Explain with auto-EXPLAIN, index suggestions and plan history, query log export, and Ask AI. See [CI mode](https://querytap.app/docs/ci-mode/) and [Explain a query](https://querytap.app/docs/explain/) to start.
+
+### Added
+
+- CI mode: run `querytap-cli` in your pipeline to capture a test run's database traffic and fail the job when detection rules fire, with a text or JSON report. See [CI mode](https://querytap.app/docs/ci-mode/). (#62)
+- CI mode reads its settings from a `querytap.toml` you commit to your repo, and `--query-log` writes every captured query to a JSON, CSV or Markdown file. See [CI mode](https://querytap.app/docs/ci-mode/#settings-file). (#67)
+- Compare a CI run with a baseline saved from main. `querytap-cli ci` fails when a test makes more queries or takes longer than before, with limits you set. See [Baseline compare](https://querytap.app/docs/ci-mode/#baseline-compare). (#87)
+- N+1 detection reports one issue per burst with the repeat count, total time and links to the first and last query. See [N+1 bursts](https://querytap.app/docs/detection-rules/#n1-bursts). (#64)
+- Detection rules for deep `OFFSET`, huge `IN` lists and too many bind parameters, `ORDER BY random()`, joins without a condition, `NOT IN` with a subquery, literals instead of parameters, repeated identical queries, statements prepared again and again, and repeated `COUNT(*)`. See [Detection rules](https://querytap.app/docs/detection-rules/#query-shape-and-repetition-rules). (#79)
+- Detection rules for idle in transaction, chatty transactions, connection churn, too many connections, error spikes, and deadlocks or lock conflicts. See [Detection rules](https://querytap.app/docs/detection-rules/#transaction-connection-and-error-rules). (#78)
+- Explain a query: edit any logged query and run `EXPLAIN` or `EXPLAIN ANALYZE` on the listener's database, with the plan shown as a tree. `ANALYZE` always rolls back, and statements that write ask first. See [Explain a query](https://querytap.app/docs/explain/). (#70)
+- Auto-EXPLAIN runs `EXPLAIN` on slow queries for listeners you opt in, keeps the plan with the query and flags full scans of big tables and bad row estimates. See [Auto-EXPLAIN](https://querytap.app/docs/explain/#auto-explain). (#80)
+- The full scan issue from auto-EXPLAIN suggests a `CREATE INDEX` statement when the scan filters on plain columns. QueryTap only shows it and never creates the index. See [Index suggestions](https://querytap.app/docs/explain/#index-suggestions). (#89)
+- Auto-EXPLAIN keeps up to 20 plans per query shape. When a new plan is worse than the last one, QueryTap raises a Plan got worse issue, and the query detail lists past plans and shows two of them side by side. See [Plan history](https://querytap.app/docs/explain/#plan-history). (#92)
+- When a query waits on a lock for longer than the slow threshold, QueryTap shows which session blocked it: the waiting and blocking queries, the lock mode, the table and how long it waited. This uses the same opt-in login as auto-EXPLAIN. See [Blocked by another session](https://querytap.app/docs/explain/#blocked-by-another-session). (#93)
+- Query groups shows every query shape with call count, total time, mean, p95, rows, errors and last seen. Filter by listener and time range, and jump to the matching queries or to Explain. See [Query groups](https://querytap.app/docs/query-groups/). (#73)
+- Request context from SQL comments: QueryTap reads `key='value'` tags that apps append to SQL as comments, shows them in the query details and lets you filter the query log by tag. See [Query log](https://querytap.app/docs/query-log/#request-context-from-sql-comments). (#74)
+- Export the query log as JSON, CSV or Markdown, for the whole filtered view or one query, with masked values staying masked. Copy a query with its parameters written in so it runs in a SQL console. See [Export the log](https://querytap.app/docs/query-log/#export-the-log). (#63)
+- Ask AI explains a query, a plan or an issue with a language model of your choice (Anthropic, an OpenAI-compatible host or a local runner) and suggests a fix. API keys stay in the OS keychain, and only masked values leave the app. See [Ask AI](https://querytap.app/docs/ask-ai/). (#88)
+- Listeners can use your own CA or your own server certificate for client TLS, next to QueryTap's local CA. QueryTap checks the files when you save the listener. See [Use your own CA or certificate](https://querytap.app/docs/tls/#use-your-own-ca-or-certificate). (#69)
+
+### Changed
+
+- The N+1 rule's default window is now 500 ms. See [Detection rules](https://querytap.app/docs/detection-rules/). (#64)
+
 ## [0.2.0] - 2026-12-11
 
 This release adds TLS in both directions, more detection rules with tuning, and control over what QueryTap captures and masks. See [Upstream TLS](https://querytap.app/docs/upstream-tls/) for the first and [Client TLS](https://querytap.app/docs/tls/) for the second.
@@ -49,5 +76,6 @@ The first release: a PostgreSQL proxy with a query log and detection rules, for 
 - Detection rules for slow queries, N+1 patterns and `SELECT *` without `LIMIT`, with an Issues screen that groups them by query shape. See [Detection rules](https://querytap.app/docs/detection-rules/). (#28)
 - Local capture storage with a retention period and size cap. See [Settings](https://querytap.app/docs/settings/). (#26)
 
+[0.3.0]: https://github.com/86-88-Solutions/QueryTap/releases/tag/v0.3.0
 [0.2.0]: https://github.com/86-88-Solutions/QueryTap/releases/tag/v0.2.0
 [0.1.0]: https://github.com/86-88-Solutions/QueryTap/releases/tag/v0.1.0
