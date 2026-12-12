@@ -3,6 +3,8 @@ title: MySQL and MariaDB
 description: Capture MySQL and MariaDB queries with QueryTap.
 ---
 
+_Added in 0.4.0._
+
 QueryTap proxies MySQL 8 and MariaDB 10.6 and later. Point a listener at your server, connect your app to the listener, and every query shows up in the query log, the same as for PostgreSQL.
 
 ## What QueryTap captures
