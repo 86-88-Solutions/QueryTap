@@ -49,6 +49,7 @@ impl Listeners {
             let bind = bind_addr(def)?;
             let config = ListenerConfig {
                 id: def.id,
+                engine: querytap_proxy::Engine::Postgres,
                 bind,
                 upstream: upstream_addr(def),
                 capture: Capture::new(def.capture, masking)?,

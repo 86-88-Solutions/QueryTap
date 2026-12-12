@@ -1,6 +1,6 @@
 [package]
 name = "querytap-proxy"
-description = "Transparent PostgreSQL proxy that captures queries without slowing traffic"
+description = "Transparent PostgreSQL, MySQL and MariaDB proxy that captures queries without slowing traffic"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -24,6 +24,7 @@ tracing = "0.1"
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }
 tokio-postgres = "0.7"
+mysql_async = { version = "0.37", default-features = false, features = ["minimal"] }
 futures-util = { version = "0.3", features = ["sink"] }
 querytap-ca = { path = "../ca" }
 querytap-detect = { path = "../detect" }

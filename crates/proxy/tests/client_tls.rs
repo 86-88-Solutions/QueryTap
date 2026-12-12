@@ -22,6 +22,7 @@ async fn start(mode: ClientTlsMode, upstream: &str) -> (Listener, Ca) {
     let leaf = ca.issue_loopback().unwrap();
     let config = ListenerConfig {
         id: 1,
+        engine: querytap_proxy::Engine::Postgres,
         bind: "127.0.0.1:0".parse().unwrap(),
         upstream: upstream.into(),
         capture: Default::default(),
@@ -141,6 +142,7 @@ async fn captures_queries_over_tls() {
     let (sink, mut events) = channel(64);
     let config = ListenerConfig {
         id: 1,
+        engine: querytap_proxy::Engine::Postgres,
         bind: "127.0.0.1:0".parse().unwrap(),
         upstream: format!("{}:{}", u.host, u.port),
         capture: Default::default(),

@@ -69,6 +69,7 @@ pub async fn start_all(
     let (sink, events) = channel(capacity);
     let config = ListenerConfig {
         id: 1,
+        engine: querytap_proxy::Engine::Postgres,
         bind: "127.0.0.1:0".parse().unwrap(),
         upstream: format!("{}:{}", upstream.host, upstream.port),
         capture,
