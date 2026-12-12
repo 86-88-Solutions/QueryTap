@@ -160,6 +160,8 @@ jobs:
       QUERYTAP_TEST_PG_TLS: postgres://postgres:postgres@localhost:5433/postgres
       QUERYTAP_PGJDBC_JAR: ${{ github.workspace }}/target/postgresql.jar
       PGJDBC_VERSION: 42.7.8
+      QUERYTAP_CONNECTORJ_JAR: ${{ github.workspace }}/target/mysql-connector-j.jar
+      CONNECTORJ_VERSION: 26.10.0
     steps:
       - uses: actions/checkout@v7
 
@@ -186,9 +188,11 @@ jobs:
       - name: Install client libraries for the proxy tests
         run: |
           npm ci --prefix crates/proxy/tests/clients
-          pip install "psycopg[binary]"
+          pip install "psycopg[binary]" "PyMySQL[rsa]"
           mkdir -p target
-          curl -fsSL -o "$QUERYTAP_PGJDBC_JAR" "https://repo1.maven.org/maven2/org/postgresql/postgresql/$PGJDBC_VERSION/postgresql-$PGJDBC_VERSION.jar"
+          curl -fsSL --retry 3 -o "$QUERYTAP_PGJDBC_JAR" "https://repo1.maven.org/maven2/org/postgresql/postgresql/$PGJDBC_VERSION/postgresql-$PGJDBC_VERSION.jar"
+          curl -fsSL --retry 3 -o "$QUERYTAP_CONNECTORJ_JAR" "https://repo1.maven.org/maven2/com/mysql/mysql-connector-j/$CONNECTORJ_VERSION/mysql-connector-j-$CONNECTORJ_VERSION.jar"
+          mysql --version
 
       - name: Start a PostgreSQL that only accepts TLS
         run: |
