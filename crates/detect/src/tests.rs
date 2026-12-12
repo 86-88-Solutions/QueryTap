@@ -47,21 +47,42 @@ fn fingerprints_survive_unterminated_strings() {
 
 #[test]
 fn select_star_rule() {
-    assert!(select_star_without_limit("select * from orders"));
     assert!(select_star_without_limit(
-        "select o.* from orders o join users u on u.id = o.user_id"
+        "select * from orders",
+        Dialect::Postgres
     ));
-    assert!(select_star_without_limit("(select * from orders)"));
-    assert!(!select_star_without_limit("select * from orders limit 10"));
+    assert!(select_star_without_limit(
+        "select o.* from orders o join users u on u.id = o.user_id",
+        Dialect::Postgres,
+    ));
+    assert!(select_star_without_limit(
+        "(select * from orders)",
+        Dialect::Postgres
+    ));
     assert!(!select_star_without_limit(
-        "select * from orders fetch first 5 rows only"
+        "select * from orders limit 10",
+        Dialect::Postgres
     ));
-    assert!(!select_star_without_limit("select id, total from orders"));
-    assert!(!select_star_without_limit("select count(*) from orders"));
     assert!(!select_star_without_limit(
-        "insert into a select * from b limit 1"
+        "select * from orders fetch first 5 rows only",
+        Dialect::Postgres,
     ));
-    assert!(!select_star_without_limit("not sql at all"));
+    assert!(!select_star_without_limit(
+        "select id, total from orders",
+        Dialect::Postgres
+    ));
+    assert!(!select_star_without_limit(
+        "select count(*) from orders",
+        Dialect::Postgres
+    ));
+    assert!(!select_star_without_limit(
+        "insert into a select * from b limit 1",
+        Dialect::Postgres,
+    ));
+    assert!(!select_star_without_limit(
+        "not sql at all",
+        Dialect::Postgres
+    ));
 }
 
 fn rules(f: impl FnOnce(&mut Rules)) -> Rules {
@@ -223,7 +244,7 @@ fn write_without_where() {
         "update t set a = 1 where (1=1) and 2 = 2",
         "with d as (delete from t returning id) select * from d",
     ] {
-        assert!(shapes(sql).write_without_where, "{sql}");
+        assert!(shapes(sql, Dialect::Postgres).write_without_where, "{sql}");
     }
     for sql in [
         "update t set a = 1 where id = 1",
@@ -234,7 +255,7 @@ fn write_without_where() {
         r#"update "where" set a = 1 where id = 2"#,
         "insert into t values (1)",
     ] {
-        assert!(!shapes(sql).write_without_where, "{sql}");
+        assert!(!shapes(sql, Dialect::Postgres).write_without_where, "{sql}");
     }
 }
 
@@ -248,7 +269,10 @@ fn leading_wildcard_like() {
         "select 1 from t where id in (select id from u where n like '%x')",
         "with c as (select 1 from t where n like '%x') select * from c",
     ] {
-        assert!(shapes(sql).leading_wildcard_like, "{sql}");
+        assert!(
+            shapes(sql, Dialect::Postgres).leading_wildcard_like,
+            "{sql}"
+        );
     }
     for sql in [
         "select 1 from t where n like 'x%'",
@@ -258,7 +282,7 @@ fn leading_wildcard_like() {
         "select 1 from t where n like 'x' || '%'",
         "select 1 from t where n like '%x' -- comment",
     ] {
-        let hit = shapes(sql).leading_wildcard_like;
+        let hit = shapes(sql, Dialect::Postgres).leading_wildcard_like;
         // the last case is a real hit; comments do not hide it
         assert_eq!(hit, sql.ends_with("comment"), "{sql}");
     }
@@ -272,7 +296,7 @@ fn limit_without_order() {
         "select id from t where id in (select id from u limit 3) order by id",
         "with c as (select id from t limit 1) select * from c order by id",
     ] {
-        assert!(shapes(sql).limit_without_order, "{sql}");
+        assert!(shapes(sql, Dialect::Postgres).limit_without_order, "{sql}");
     }
     for sql in [
         "select * from t order by id limit 10",
@@ -280,7 +304,7 @@ fn limit_without_order() {
         "select * from t",
         "select 'limit 1'",
     ] {
-        assert!(!shapes(sql).limit_without_order, "{sql}");
+        assert!(!shapes(sql, Dialect::Postgres).limit_without_order, "{sql}");
     }
 }
 
@@ -435,7 +459,10 @@ fn excluded_tables_are_not_flagged_for_that_rule_only() {
 #[test]
 fn tables_lists_every_relation() {
     assert_eq!(
-        tables("with a as (select 1 from \"Foo\") select * from s.bar b join baz on true"),
+        tables(
+            "with a as (select 1 from \"Foo\") select * from s.bar b join baz on true",
+            Dialect::Postgres
+        ),
         ["foo", "s.bar", "baz"]
     );
 }

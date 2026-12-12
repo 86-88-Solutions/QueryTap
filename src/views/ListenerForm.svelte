@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, type ListenerDef } from '../lib/api';
+  import { api, type Engine, type ListenerDef } from '../lib/api';
 
   let { def, running, onclose }: { def: ListenerDef; running: boolean; onclose: () => void } =
     $props();
@@ -11,9 +11,25 @@
 
   const isNew = $derived(def.id === 0);
   const host = $derived(form.bindHost === '0.0.0.0' ? '127.0.0.1' : form.bindHost);
+  const mysql = $derived(form.engine === 'mysql');
   const url = $derived(
-    `postgres://USER:PASSWORD@${host.includes(':') ? `[${host}]` : host}:${form.bindPort}/DATABASE`,
+    `${mysql ? 'mysql' : 'postgres'}://USER:PASSWORD@${host.includes(':') ? `[${host}]` : host}:${form.bindPort}/DATABASE`,
   );
+
+  const ports: Record<Engine, { bind: number; upstream: number }> = {
+    postgres: { bind: 6543, upstream: 5432 },
+    mysql: { bind: 3307, upstream: 3306 },
+  };
+
+  /** Moves default ports to the new engine's defaults. */
+  function changeEngine(engine: Engine) {
+    const old = ports[form.engine];
+    if (form.upstreamPort === old.upstream) form.upstreamPort = ports[engine].upstream;
+    if (isNew && form.bindPort >= old.bind && form.bindPort < old.bind + 100) {
+      form.bindPort = form.bindPort - old.bind + ports[engine].bind;
+    }
+    form.engine = engine;
+  }
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
@@ -58,6 +74,16 @@
       <label class="field">
         <span class="label">Name</span>
         <input bind:value={form.name} placeholder="orders-db" required />
+      </label>
+      <label class="field">
+        <span class="label">Database engine</span>
+        <select
+          value={form.engine}
+          onchange={(e) => changeEngine((e.currentTarget as HTMLSelectElement).value as Engine)}
+        >
+          <option value="postgres">PostgreSQL</option>
+          <option value="mysql">MySQL or MariaDB</option>
+        </select>
       </label>
     </section>
 
@@ -144,7 +170,7 @@
     </section>
 
     <section class="panel">
-      <h2>Upstream PostgreSQL server</h2>
+      <h2>Upstream {mysql ? 'MySQL or MariaDB' : 'PostgreSQL'} server</h2>
       <div class="row">
         <label class="field">
           <span class="label">Host</span>

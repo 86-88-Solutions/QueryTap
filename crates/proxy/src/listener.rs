@@ -2,8 +2,9 @@ use std::io;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
+use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
@@ -18,11 +19,38 @@ use crate::tls::{ClientTls, ClientTlsMode, TlsConfig, Upstream};
 
 const BUFFER: usize = 64 << 10;
 
-static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
+pub(crate) static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
+
+/// The wire protocol a listener speaks.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Engine {
+    #[default]
+    Postgres,
+    /// MySQL and MariaDB.
+    #[serde(rename = "mysql")]
+    MySql,
+}
+
+impl Engine {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Postgres => "postgres",
+            Self::MySql => "mysql",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        [Self::Postgres, Self::MySql]
+            .into_iter()
+            .find(|engine| engine.as_str() == name)
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct ListenerConfig {
     pub id: u64,
+    pub engine: Engine,
     pub bind: SocketAddr,
     /// `host:port` of the real database.
     pub upstream: String,
@@ -93,11 +121,11 @@ impl Drop for Listener {
 }
 
 #[derive(Debug)]
-struct Shared {
-    config: ListenerConfig,
-    tls: Option<Upstream>,
-    sink: EventSink,
-    connections: Arc<AtomicUsize>,
+pub(crate) struct Shared {
+    pub config: ListenerConfig,
+    pub tls: Option<Upstream>,
+    pub sink: EventSink,
+    pub connections: Arc<AtomicUsize>,
 }
 
 async fn accept_loop(socket: TcpListener, shared: Arc<Shared>, token: CancellationToken) {
@@ -131,6 +159,9 @@ async fn accept_loop(socket: TcpListener, shared: Arc<Shared>, token: Cancellati
 
 async fn handle(client: TcpStream, peer: SocketAddr, shared: &Shared) -> io::Result<()> {
     client.set_nodelay(true)?;
+    if shared.config.engine == Engine::MySql {
+        return crate::mysql::conn::handle(client, peer, shared).await;
+    }
     let tls = shared
         .config
         .client_tls
@@ -232,13 +263,19 @@ async fn handle(client: TcpStream, peer: SocketAddr, shared: &Shared) -> io::Res
     } else {
         Ok(())
     };
+    let in_flight = || {
+        session
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .in_flight()
+    };
     let result = match first {
         Ok(()) => {
             let up = relay(client_read, server_write, |data| decode(true, data));
             let down = relay(server_read, client_write, |data| decode(false, data));
             tokio::select! {
                 r = both(up, down) => r,
-                () = report_waiting(&session, shared, listener, connection) => unreachable!(),
+                () = report_waiting(in_flight, shared, listener, connection) => unreachable!(),
             }
         }
         Err(err) => Err(err),
@@ -252,7 +289,7 @@ async fn handle(client: TcpStream, peer: SocketAddr, shared: &Shared) -> io::Res
     result
 }
 
-trait Io: AsyncRead + AsyncWrite + Unpin + Send {}
+pub(crate) trait Io: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> Io for T {}
 
 const SSL_REQUEST: [u8; 8] = [0, 0, 0, 8, 4, 210, 22, 47];
@@ -288,7 +325,7 @@ async fn connect_upstream(shared: &Shared) -> io::Result<Box<dyn Io>> {
     Ok(Box::new(stream))
 }
 
-fn describe_tls(err: &io::Error) -> String {
+pub(crate) fn describe_tls(err: &io::Error) -> String {
     let Some(rustls::Error::InvalidCertificate(cert)) = err
         .get_ref()
         .and_then(|e| e.downcast_ref::<rustls::Error>())
@@ -344,7 +381,7 @@ async fn is_client_hello(client: &TcpStream) -> io::Result<bool> {
     Ok(first[0] == 0x16)
 }
 
-async fn accept<S: Io>(
+pub(crate) async fn accept<S: Io>(
     tls: &ClientTls,
     stream: S,
 ) -> io::Result<tokio_rustls::server::TlsStream<S>> {
@@ -370,7 +407,12 @@ async fn read_startup_packet(client: &mut (impl AsyncRead + Unpin)) -> io::Resul
 
 /// Reports a statement that is still unanswered after the listener's waiting threshold, once
 /// per statement. Never finishes; the caller drops it with the connection.
-async fn report_waiting(session: &Mutex<Session>, shared: &Shared, listener: u64, connection: u64) {
+pub(crate) async fn report_waiting(
+    in_flight: impl Fn() -> Option<(SystemTime, Duration)>,
+    shared: &Shared,
+    listener: u64,
+    connection: u64,
+) {
     let Some(after) = shared.config.waiting_after else {
         return std::future::pending().await;
     };
@@ -378,10 +420,7 @@ async fn report_waiting(session: &Mutex<Session>, shared: &Shared, listener: u64
     loop {
         tokio::time::sleep((after / 4).clamp(Duration::from_millis(50), Duration::from_secs(1)))
             .await;
-        let running = session
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .in_flight();
+        let running = in_flight();
         if let Some((started, elapsed)) = running
             && elapsed >= after
             && reported != Some(started)
@@ -398,7 +437,7 @@ async fn report_waiting(session: &Mutex<Session>, shared: &Shared, listener: u64
 }
 
 /// Copies bytes one way. Each chunk is shown to `inspect` and then forwarded unchanged.
-async fn relay(
+pub(crate) async fn relay(
     mut from: impl AsyncRead + Unpin,
     mut to: impl AsyncWrite + Unpin,
     mut inspect: impl FnMut(&[u8]),
@@ -415,7 +454,7 @@ async fn relay(
 }
 
 /// Waits for both directions to finish, or returns early when either one fails.
-async fn both(
+pub(crate) async fn both(
     up: impl Future<Output = io::Result<()>>,
     down: impl Future<Output = io::Result<()>>,
 ) -> io::Result<()> {

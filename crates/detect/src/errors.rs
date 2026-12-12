@@ -47,12 +47,15 @@ impl Errors {
     }
 }
 
-/// Describes lock and concurrency errors by SQLSTATE. Other engines map their own codes to
-/// these.
+/// Describes lock and concurrency errors: PostgreSQL SQLSTATEs and MySQL error numbers.
 pub(crate) fn lock_conflict(code: &str) -> Option<&'static str> {
     match code {
-        "40P01" => Some("Deadlock detected: the server aborted this statement to break it."),
-        "55P03" => Some("Lock timeout: the statement waited too long for a lock."),
+        "40P01" | "1213" => {
+            Some("Deadlock detected: the server aborted this statement to break it.")
+        }
+        "55P03" | "1205" | "3572" => {
+            Some("Lock timeout: the statement waited too long for a lock.")
+        }
         "40001" => Some("Serialization failure: retry the transaction."),
         _ => None,
     }

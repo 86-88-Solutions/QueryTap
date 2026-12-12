@@ -4,7 +4,6 @@ use std::ops::ControlFlow;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sqlparser::ast::{ObjectNamePart, Visit, Visitor};
-use sqlparser::dialect::PostgreSqlDialect;
 use sqlparser::parser::Parser;
 
 use crate::{Rule, Rules};
@@ -76,9 +75,9 @@ impl Tuning {
 
 /// Lower-case names of the tables a query reads or writes, as written, with the schema when
 /// there is one. Includes tables in subqueries and CTEs.
-pub fn tables(sql: &str) -> Vec<String> {
+pub fn tables(sql: &str, dialect: crate::Dialect) -> Vec<String> {
     let mut found = Tables(Vec::new());
-    if let Ok(statements) = Parser::parse_sql(&PostgreSqlDialect {}, sql) {
+    if let Ok(statements) = Parser::parse_sql(dialect.parser(), sql) {
         for statement in &statements {
             let _ = statement.visit(&mut found);
         }

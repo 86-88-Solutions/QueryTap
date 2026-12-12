@@ -169,6 +169,7 @@ async fn reports_unreachable_upstream_to_the_client() {
     drop(closed);
     let config = querytap_proxy::ListenerConfig {
         id: 1,
+        engine: querytap_proxy::Engine::Postgres,
         bind: "127.0.0.1:0".parse().unwrap(),
         upstream,
         tls: common::off(),

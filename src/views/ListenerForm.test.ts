@@ -7,6 +7,7 @@ import ListenerForm from './ListenerForm.svelte';
 const def: ListenerDef = {
   id: 4,
   name: 'orders-db',
+  engine: 'postgres',
   bindHost: '127.0.0.1',
   bindPort: 6543,
   upstreamHost: 'localhost',
@@ -113,5 +114,29 @@ test('sends the paths of your own certificate files', async () => {
     clientTlsSource: 'ca',
     clientTlsCert: '/certs/my-ca.pem',
     clientTlsKey: '/certs/my-ca.key',
+  });
+});
+
+test('switching to MySQL moves default ports and changes the connection string', async () => {
+  let saved: ListenerDef | undefined;
+  mockIPC((cmd, args) => {
+    if (cmd === 'save_listener') {
+      saved = (args as { def: ListenerDef }).def;
+      return { ...saved, state: 'running', error: null, connections: 0 };
+    }
+  });
+  render(ListenerForm, {
+    def: { ...def, id: 0, tlsMode: 'verify' },
+    running: false,
+    onclose: vi.fn(),
+  });
+  await fireEvent.change(screen.getByLabelText('Database engine'), { target: { value: 'mysql' } });
+  expect(screen.getByText('Upstream MySQL or MariaDB server')).toBeTruthy();
+  expect(screen.getByText(/^mysql:\/\/USER:PASSWORD@127\.0\.0\.1:3307\/DATABASE$/)).toBeTruthy();
+  await fireEvent.click(screen.getByRole('button', { name: 'Save and start' }));
+  expect(saved).toMatchObject({
+    engine: 'mysql',
+    bindPort: 3307,
+    upstreamPort: 3306,
   });
 });

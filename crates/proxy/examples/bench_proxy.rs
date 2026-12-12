@@ -56,6 +56,7 @@ async fn main() {
     let listener = Listener::start(
         ListenerConfig {
             id: 1,
+            engine: querytap_proxy::Engine::Postgres,
             bind,
             upstream,
             capture: Capture::new(level, &mask).expect("capture"),

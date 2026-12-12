@@ -1,3 +1,4 @@
+use crate::Dialect;
 use crate::{Detector, Rule, Rules, Runtime, shapes};
 
 fn hits(rules: Rules, sql: &str) -> Vec<Rule> {
@@ -38,7 +39,10 @@ fn deep_offset_uses_the_limit() {
         Rule::DeepOffset,
         "select a from t order by a limit 10 offset $1"
     ));
-    assert_eq!(shapes("select 1 from t offset 5").max_offset, 5);
+    assert_eq!(
+        shapes("select 1 from t offset 5", Dialect::Postgres).max_offset,
+        5
+    );
 }
 
 #[test]
@@ -67,7 +71,7 @@ fn large_in_list_and_parameters() {
         Rule::LargeInList,
         &format!("insert into t values ({params})")
     ));
-    assert_eq!(shapes("select $2, $1").params, 2);
+    assert_eq!(shapes("select $2, $1", Dialect::Postgres).params, 2);
 }
 
 #[test]
@@ -245,10 +249,13 @@ fn repeated_count_on_one_table() {
         "select count(*) from orders group by a",
         "select a from orders",
     ] {
-        assert!(crate::shape::count_table(sql).is_none(), "{sql}");
+        assert!(
+            crate::shape::count_table(sql, Dialect::Postgres).is_none(),
+            "{sql}"
+        );
     }
     assert_eq!(
-        crate::shape::count_table("select count(*) from S.Orders").as_deref(),
+        crate::shape::count_table("select count(*) from S.Orders", Dialect::Postgres).as_deref(),
         Some("s.orders")
     );
 }
