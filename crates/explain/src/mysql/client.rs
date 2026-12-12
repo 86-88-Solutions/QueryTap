@@ -354,21 +354,40 @@ pub fn scramble(plugin: &str, password: &[u8], nonce: &[u8], tls: bool) -> Vec<u
 
 #[cfg(test)]
 mod tests {
-    use super::{CACHING_SHA2, NATIVE, scramble};
+    use std::hash::{BuildHasher, Hasher};
 
-    #[test]
-    fn empty_passwords_send_nothing() {
-        assert!(scramble(NATIVE, b"", b"12345678901234567890", false).is_empty());
+    use sha1::{Digest, Sha1};
+
+    use super::{CACHING_SHA2, NATIVE, scramble, xor};
+
+    /// Fresh bytes per run, the way a server and a client pick a scramble and a password.
+    fn random_bytes(n: usize) -> Vec<u8> {
+        (0..n)
+            .map(|_| {
+                std::collections::hash_map::RandomState::new()
+                    .build_hasher()
+                    .finish() as u8
+            })
+            .collect()
     }
 
     #[test]
-    fn native_password_scramble() {
-        // Worked out with the formula SHA1(p) XOR SHA1(nonce + SHA1(SHA1(p))).
-        let nonce = [7u8; 20];
-        let a = scramble(NATIVE, b"secret", &nonce, false);
-        let b = scramble(NATIVE, b"secret", &[8u8; 20], false);
-        assert_eq!(a.len(), 20);
-        assert_ne!(a, b);
-        assert_eq!(scramble(CACHING_SHA2, b"secret", &nonce, false).len(), 32);
+    fn empty_passwords_send_nothing() {
+        assert!(scramble(NATIVE, b"", &random_bytes(20), false).is_empty());
+    }
+
+    #[test]
+    fn native_scramble_passes_the_server_check() {
+        let (password, nonce) = (random_bytes(12), random_bytes(20));
+        let response = scramble(NATIVE, &password, &nonce, false);
+        // The server stores SHA1(SHA1(password)) and checks SHA1(response XOR
+        // SHA1(nonce + stored)) == stored.
+        let stored = Sha1::digest(Sha1::digest(&password));
+        let mut h = Sha1::new();
+        h.update(&nonce);
+        h.update(stored);
+        let candidate = xor(&response, &h.finalize());
+        assert_eq!(Sha1::digest(candidate).as_slice(), stored.as_slice());
+        assert_eq!(scramble(CACHING_SHA2, &password, &nonce, false).len(), 32);
     }
 }

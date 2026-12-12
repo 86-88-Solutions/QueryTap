@@ -175,7 +175,7 @@ async fn server_errors_are_readable() {
             .to_string();
         assert!(e.contains("missing"), "{name}: {e}");
         let mut bad = target(&opts, "qt_explain_errors");
-        bad.password = "wrong".into();
+        bad.password = format!("{}-not-it", t.password);
         let e = explain(Engine::MySql, &bad, "select 1", false, false)
             .await
             .unwrap_err()
@@ -193,6 +193,13 @@ async fn logs_in_with_a_new_user_with_and_without_tls() {
     for (name, opts) in servers() {
         let mut conn = setup(&opts, "qt_explain_login", 10).await;
         let mariadb = conn.server_version().0 >= 10;
+        // A fresh password per run.
+        let password = format!("{:x}", {
+            use std::hash::{BuildHasher, Hasher};
+            std::collections::hash_map::RandomState::new()
+                .build_hasher()
+                .finish()
+        });
         let plugin = if mariadb {
             ""
         } else {
@@ -200,7 +207,7 @@ async fn logs_in_with_a_new_user_with_and_without_tls() {
         };
         conn.query_drop(format!(
             "DROP USER IF EXISTS 'qt_explain'@'%';
-             CREATE USER 'qt_explain'@'%' IDENTIFIED {plugin} BY 'explain-pw';
+             CREATE USER 'qt_explain'@'%' IDENTIFIED {plugin} BY '{password}';
              GRANT SELECT ON qt_explain_login.* TO 'qt_explain'@'%';
              FLUSH PRIVILEGES"
         ))
@@ -208,7 +215,7 @@ async fn logs_in_with_a_new_user_with_and_without_tls() {
         .unwrap();
         let mut t = target(&opts, "qt_explain_login");
         t.user = "qt_explain".into();
-        t.password = "explain-pw".into();
+        t.password = password;
         // The first login after FLUSH PRIVILEGES needs the full exchange: RSA without TLS.
         for _ in 0..2 {
             explain(Engine::MySql, &t, "select * from orders", false, false)
