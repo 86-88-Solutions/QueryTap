@@ -1,3 +1,4 @@
+use crate::plan::{full_scan, rows_examined};
 use crate::suggest::suggest_index;
 use crate::{Plan, PlanNode};
 
@@ -43,8 +44,9 @@ pub fn findings(plan: &Plan) -> Vec<Finding> {
     let scan = nodes
         .iter()
         .filter(|n| {
-            n.kind == "Seq Scan"
+            full_scan(&n.kind)
                 && (n.rows.is_some_and(|r| r >= BIG_SCAN_ROWS)
+                    || rows_examined(n).is_some_and(|r| r >= BIG_SCAN_ROWS)
                     || n.total_cost.is_some_and(|c| c >= BIG_SCAN_COST))
         })
         .max_by(|a, b| {
@@ -53,7 +55,7 @@ pub fn findings(plan: &Plan) -> Vec<Finding> {
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
     if let Some(n) = scan {
-        let suggestion = suggest_index(n, &nodes);
+        let suggestion = suggest_index(plan.engine, n, &nodes);
         let mut detail = format!(
             "Full scan of {}, cost {}, about {} rows returned.",
             n.relation.as_deref().unwrap_or("a table"),
@@ -116,6 +118,7 @@ mod tests {
 
     fn plan(root: PlanNode) -> Plan {
         Plan {
+            engine: crate::Engine::Postgres,
             root,
             analyzed: false,
             planning_ms: None,

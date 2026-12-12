@@ -37,7 +37,7 @@
   $effect(() => {
     const text = sql;
     if (!text.trim()) return;
-    void api.explainWrites(text).then((w) => {
+    void api.explainWrites(query.listener, text).then((w) => {
       if (text === sql) writes = w;
     });
   });

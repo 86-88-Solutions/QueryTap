@@ -5,6 +5,7 @@ mod classify;
 mod compare;
 mod findings;
 mod locks;
+mod mysql;
 mod plan;
 mod postgres;
 mod suggest;
@@ -20,10 +21,8 @@ pub use findings::{Finding, Kind, findings};
 pub use locks::{BlockerView, blocked_detail};
 pub use plan::{Detail, Plan, PlanNode, TableRef};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Engine {
-    Postgres,
-}
+/// The listener's engine decides how to connect and which `EXPLAIN` to run.
+pub use querytap_proxy::Engine;
 
 /// Where to connect and how to log in. The password is only used for this call.
 pub struct Target {
@@ -84,6 +83,7 @@ pub async fn blocking(
 ) -> Result<Option<Blocking>, Error> {
     match engine {
         Engine::Postgres => postgres::blocking(target, pid).await,
+        Engine::MySql => mysql::blocking(target, pid).await,
     }
 }
 
@@ -100,7 +100,7 @@ pub async fn explain(
     if sql.is_empty() {
         return Err(Error::new("Enter a statement to explain."));
     }
-    let writes = writes(sql);
+    let writes = writes(engine, sql);
     if analyze && writes && !confirm_writes {
         return Err(Error::new(
             "This statement writes data. Confirm that it may run inside a rolled-back transaction.",
@@ -108,5 +108,6 @@ pub async fn explain(
     }
     match engine {
         Engine::Postgres => postgres::explain(target, sql, analyze, writes).await,
+        Engine::MySql => mysql::explain(target, sql, analyze, writes).await,
     }
 }

@@ -1,8 +1,10 @@
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{Query, SetExpr, Statement, Visit, Visitor};
-use sqlparser::dialect::PostgreSqlDialect;
+use sqlparser::dialect::{Dialect, MySqlDialect, PostgreSqlDialect};
 use sqlparser::parser::Parser;
+
+use crate::Engine;
 
 struct Writes(bool);
 
@@ -32,7 +34,7 @@ pub fn explainable(sql: &str) -> bool {
         .take_while(char::is_ascii_alphabetic)
         .collect();
     [
-        "select", "with", "values", "table", "insert", "update", "delete", "merge",
+        "select", "with", "values", "table", "insert", "update", "delete", "merge", "replace",
     ]
     .iter()
     .any(|k| word.eq_ignore_ascii_case(k))
@@ -40,8 +42,12 @@ pub fn explainable(sql: &str) -> bool {
 
 /// Whether running the statement could change data. Anything that does not parse counts as a
 /// write, so the caller asks for confirmation.
-pub fn writes(sql: &str) -> bool {
-    let Ok(statements) = Parser::parse_sql(&PostgreSqlDialect {}, sql) else {
+pub fn writes(engine: Engine, sql: &str) -> bool {
+    let dialect: &dyn Dialect = match engine {
+        Engine::Postgres => &PostgreSqlDialect {},
+        Engine::MySql => &MySqlDialect {},
+    };
+    let Ok(statements) = Parser::parse_sql(dialect, sql) else {
         return true;
     };
     let mut visitor = Writes(statements.len() != 1);
@@ -52,6 +58,7 @@ pub fn writes(sql: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{explainable, writes};
+    use crate::Engine;
 
     #[test]
     fn explainable_statements() {
@@ -64,8 +71,24 @@ mod tests {
 
     #[test]
     fn reads_do_not_write() {
-        assert!(!writes("select * from orders where id = 1"));
-        assert!(!writes("with a as (select 1) select * from a"));
+        assert!(!writes(
+            Engine::Postgres,
+            "select * from orders where id = 1"
+        ));
+        assert!(!writes(
+            Engine::Postgres,
+            "with a as (select 1) select * from a"
+        ));
+    }
+
+    #[test]
+    fn mysql_syntax_reads() {
+        assert!(!writes(
+            Engine::MySql,
+            "select `id` from `orders` where note = \"x\" limit 1"
+        ));
+        assert!(writes(Engine::MySql, "replace into t values (1)"));
+        assert!(writes(Engine::Postgres, "select * into copy from t"));
     }
 
     #[test]
@@ -75,12 +98,12 @@ mod tests {
             "update t set a = 1",
             "delete from t",
             "with d as (delete from t returning *) select * from d",
-            "select * into copy from t",
             "create table x (a int)",
             "select 1; select 2",
             "this is not sql",
         ] {
-            assert!(writes(sql), "{sql}");
+            assert!(writes(Engine::Postgres, sql), "{sql}");
+            assert!(writes(Engine::MySql, sql), "{sql}");
         }
     }
 }

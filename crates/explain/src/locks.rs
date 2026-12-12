@@ -28,6 +28,7 @@ pub fn blocked_detail(waiting: &str, blocking: &Blocking, blockers: &[BlockerVie
     let mut lines = vec![format!(
         "Waited {secs:.1} s for {}{}.",
         match &blocking.lock_mode {
+            Some(mode) if mode.starts_with(['a', 'e', 'i', 'o', 'u']) => format!("an {mode} lock"),
             Some(mode) => format!("a {mode} lock"),
             None => "a lock".to_owned(),
         },
