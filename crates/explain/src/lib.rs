@@ -13,7 +13,7 @@ mod tls;
 
 use std::fmt;
 
-use querytap_proxy::{TlsConfig, Upstream};
+use querytap_proxy::Upstream;
 
 pub use classify::{explainable, writes};
 pub use compare::{COST_FACTOR, COST_FLOOR, worse};
@@ -31,10 +31,7 @@ pub struct Target {
     pub user: String,
     pub database: String,
     pub password: String,
-    /// Postgres: the listener's ready-made TLS connector.
     pub tls: Option<Upstream>,
-    /// MySQL and MariaDB: the listener's TLS settings, for the client library to apply.
-    pub tls_config: Option<TlsConfig>,
 }
 
 #[derive(Debug)]

@@ -21,8 +21,7 @@ pub fn target(
     database: String,
     password: String,
 ) -> CmdResult<Target> {
-    let config = tls_config(&def)?;
-    let tls = Upstream::new(&def.upstream_host, &config).map_err(err)?;
+    let tls = Upstream::new(&def.upstream_host, &tls_config(&def)?).map_err(err)?;
     Ok(Target {
         host: def.upstream_host,
         port: def.upstream_port,
@@ -30,7 +29,6 @@ pub fn target(
         database,
         password,
         tls,
-        tls_config: Some(config),
     })
 }
 
