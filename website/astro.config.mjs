@@ -45,8 +45,12 @@ export default defineConfig({
             { label: 'Upstream TLS', slug: 'docs/upstream-tls' },
             { label: 'Client TLS', slug: 'docs/tls' },
             { label: 'Query log', slug: 'docs/query-log' },
+            { label: 'Query groups', slug: 'docs/query-groups' },
+            { label: 'Explain a query', slug: 'docs/explain' },
+            { label: 'Ask AI', slug: 'docs/ask-ai' },
             { label: 'Detection rules', slug: 'docs/detection-rules' },
             { label: 'Settings', slug: 'docs/settings' },
+            { label: 'CI mode', slug: 'docs/ci-mode' },
           ],
         },
         {
