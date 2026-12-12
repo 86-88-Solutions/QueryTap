@@ -6,7 +6,7 @@
 use mysql_async::prelude::*;
 use mysql_async::{Conn, Opts};
 use querytap_explain::{Engine, Kind, Plan, PlanNode, Target, explain, findings};
-use querytap_proxy::{TlsConfig, TlsMode, Upstream};
+use querytap_proxy::{TlsConfig, TlsMode};
 
 fn servers() -> Vec<(&'static str, Opts)> {
     let found: Vec<_> = ["QUERYTAP_TEST_MYSQL", "QUERYTAP_TEST_MARIADB"]
@@ -31,6 +31,7 @@ fn target(opts: &Opts, database: &str) -> Target {
         database: database.to_owned(),
         password: opts.pass().unwrap_or_default().to_owned(),
         tls: None,
+        tls_config: None,
     }
 }
 
@@ -206,11 +207,33 @@ async fn logs_in_with_and_without_tls() {
             mode: TlsMode::NoVerify,
             ..TlsConfig::default()
         };
-        t.tls = Upstream::new(&t.host, &config).unwrap();
+        t.tls_config = Some(config);
         for _ in 0..2 {
             explain(Engine::MySql, &t, "select * from orders", false, false)
                 .await
                 .unwrap_or_else(|e| panic!("{name} TLS: {e}"));
         }
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs a database"]
+async fn full_verification_refuses_an_untrusted_certificate() {
+    for (name, opts) in servers() {
+        setup(&opts, "qt_explain_verify", 0).await;
+        let mut t = target(&opts, "qt_explain_verify");
+        // The test servers use self-signed certificates that no system root signs.
+        t.tls_config = Some(TlsConfig {
+            mode: TlsMode::Verify,
+            ..TlsConfig::default()
+        });
+        let e = explain(Engine::MySql, &t, "select 1", false, false)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains("certificate") || e.contains("TLS"),
+            "{name}: {e}"
+        );
     }
 }

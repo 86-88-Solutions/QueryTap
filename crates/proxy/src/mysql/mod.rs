@@ -7,5 +7,5 @@ mod packet;
 mod session;
 mod value;
 
-pub use packet::{Framer, MAX_PAYLOAD, Packet, Reader, encode};
+pub use packet::{Framer, Packet};
 pub use session::Session;

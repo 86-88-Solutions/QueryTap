@@ -23,6 +23,7 @@ fn target() -> Target {
         database: c.get_dbname().unwrap().into(),
         password: String::from_utf8(c.get_password().unwrap().to_vec()).unwrap(),
         tls: None,
+        tls_config: None,
     }
 }
 
