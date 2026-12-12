@@ -66,6 +66,8 @@ The suggestion is a hint from one plan. It does not know your other queries, how
 
 Auto-EXPLAIN keeps up to 20 plans for each query shape on a listener and drops the oldest first. Plans go when your [retention settings](/docs/settings/#storage-and-retention) prune the queries they belong to. Open a query and look under **Plan history** to see past plans with their time and total cost. Tick two plans to see the older and the newer one side by side.
 
+![Plan history for a query with three plans, the newest marked worse, and the older and newer plan side by side](../../../assets/screenshots/explain/plan-history.png)
+
 ### Plan got worse
 
 When a new plan for a query shape is worse than the one before it, QueryTap raises a **Plan got worse** issue. A plan counts as worse when:
@@ -78,6 +80,8 @@ The issue says which of the two happened. Mute the query or exclude the table in
 ### Blocked by another session
 
 When a query keeps running past the [slow query](/docs/detection-rules/) limit, QueryTap uses the Auto-EXPLAIN login to ask the database whether another session blocks it. If one does, the query gets a **Blocked by another session** issue. The issue shows the lock mode, the table, how long the query waited, the waiting query and the blocking query. When the blocking session is one of your captured connections, the issue shows its latest captured query and a button that lists that connection's queries.
+
+![A blocked update with the Blocked by another session issue, the waiting and blocking queries, and a button to show the blocking session's queries](../../../assets/screenshots/explain/blocked-by-session.png)
 
 - Queries from other sessions get the listener's [masking](/docs/settings/#capture-and-masking).
 - QueryTap only reads from the database. It never cancels or ends a session.
