@@ -228,3 +228,72 @@ async fn logs_in_with_a_new_user_with_and_without_tls() {
         }
     }
 }
+
+#[tokio::test]
+#[ignore = "needs a database"]
+async fn finds_the_session_that_holds_a_row_lock() {
+    for (name, opts) in servers() {
+        let mut holder = setup(&opts, "qt_explain_locks", 10).await;
+        holder
+            .query_drop("SET SESSION innodb_lock_wait_timeout = 20")
+            .await
+            .unwrap();
+        holder.query_drop("BEGIN").await.unwrap();
+        holder
+            .query_drop("UPDATE orders SET total = 1 WHERE id = 1")
+            .await
+            .unwrap();
+        let mut waiter = Conn::new(opts.clone()).await.unwrap();
+        waiter.query_drop("USE qt_explain_locks").await.unwrap();
+        let waiter_id = waiter.id();
+        let wait = tokio::spawn(async move {
+            let _ = waiter
+                .query_drop("UPDATE orders SET total = 2 WHERE id = 1")
+                .await;
+        });
+        let t = target(&opts, "qt_explain_locks");
+        let mut found = None;
+        for _ in 0..50 {
+            found = querytap_explain::blocking(Engine::MySql, &t, waiter_id as i32)
+                .await
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            if found.is_some() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        let found = found.unwrap_or_else(|| panic!("{name}: no lock wait found"));
+        assert_eq!(found.blocking_pids, [holder.id() as i32], "{name}");
+        assert_eq!(
+            found.relation.as_deref(),
+            Some("qt_explain_locks.orders"),
+            "{name}"
+        );
+        assert!(
+            found
+                .lock_mode
+                .as_deref()
+                .unwrap_or_default()
+                .starts_with("exclusive"),
+            "{name}: {found:?}"
+        );
+        assert_eq!(found.blockers.len(), 1, "{name}");
+        let mariadb = holder.server_version().0 >= 10;
+        if !mariadb {
+            // MySQL keeps the last statement of an idle session.
+            assert_eq!(
+                found.blockers[0].query.as_deref(),
+                Some("UPDATE orders SET total = 1 WHERE id = 1"),
+                "{name}"
+            );
+        }
+        holder.query_drop("ROLLBACK").await.unwrap();
+        wait.await.unwrap();
+        // Nothing waits any more. MariaDB refreshes its InnoDB tables at most every 100 ms.
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        let none = querytap_explain::blocking(Engine::MySql, &t, waiter_id as i32)
+            .await
+            .unwrap();
+        assert!(none.is_none(), "{name}");
+    }
+}
