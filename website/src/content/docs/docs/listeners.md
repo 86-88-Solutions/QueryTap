@@ -3,9 +3,9 @@ title: Listeners
 description: How QueryTap listeners accept connections and forward them to your database.
 ---
 
-_Added in 0.1.0. Capture levels were added in 0.2.0._
+_Added in 0.1.0. Capture levels were added in 0.2.0. The database engine choice was added in 0.4.0._
 
-A listener is one local port that QueryTap accepts connections on, tied to one PostgreSQL server. Run several at once, for example one per service or one per database.
+A listener is one local port that QueryTap accepts connections on, tied to one PostgreSQL, MySQL or MariaDB server. Run several at once, for example one per service or one per database.
 
 ![The Listeners screen with two running listeners and their local and upstream addresses](../../../assets/screenshots/listeners/listeners.png)
 
@@ -18,10 +18,11 @@ Choose **Add listener**, or **Edit** on an existing one. You set up listeners in
 | Setting | What it does |
 | --- | --- |
 | Name | A label you see in the query log and the tray menu. |
+| Database engine | **PostgreSQL**, or **MySQL or MariaDB**. Switching it changes the default ports. See [MySQL and MariaDB](/docs/mysql/). |
 | Bind address | Where your app connects. `127.0.0.1` or `::1` accept connections from this computer only. `0.0.0.0` accepts them from your network too. The default is `127.0.0.1`. |
 | Local port | The port your app connects to, such as `6543`. |
 | Client TLS | Whether apps may or must use TLS to reach this listener. See [Client TLS](/docs/tls/). Off by default. |
-| Upstream host and port | Your PostgreSQL server. |
+| Upstream host and port | Your database server. |
 | Upstream TLS | Whether QueryTap encrypts the connection to your server and checks its certificate. See [Upstream TLS](/docs/upstream-tls/). New listeners verify the certificate. |
 | What to keep | How much of each query the listener captures. See [Capture levels](#capture-levels). |
 | Start when QueryTap opens | Starts the listener each time QueryTap launches. On by default. |

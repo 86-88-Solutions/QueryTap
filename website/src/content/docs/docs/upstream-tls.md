@@ -31,6 +31,10 @@ If your server asks for a client certificate (mutual TLS), fill in **Client cert
 
 SCRAM-SHA-256 logins keep working over TLS. QueryTap hides the channel-binding variant (`SCRAM-SHA-256-PLUS`) from your app, because channel binding ties a login to one TLS connection and can't pass through a proxy. Your app falls back to plain `SCRAM-SHA-256`.
 
+## MySQL and MariaDB
+
+MySQL listeners use the same modes, CA bundle and client certificate settings. Logins with `caching_sha2_password` and `mysql_native_password` keep working over TLS. See [MySQL and MariaDB](/docs/mysql/#tls).
+
 ## If the connection fails
 
 Check the listener's error on the Listeners screen. Common causes:

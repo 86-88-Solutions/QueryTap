@@ -7,6 +7,16 @@ _Added in 0.4.0._
 
 QueryTap proxies MySQL 8 and MariaDB 10.6 and later. Point a listener at your server, connect your app to the listener, and every query shows up in the query log, the same as for PostgreSQL.
 
+## Set up a listener
+
+Choose **Add listener** and set **Database engine** to **MySQL or MariaDB**. The ports change to MySQL defaults: the listener on `3307` and the server on `3306`. Point **Upstream host and port** at your server, save, and connect your app to the listener:
+
+```text
+mysql://USER:PASSWORD@127.0.0.1:3307/DATABASE
+```
+
+Each listener speaks one protocol. To watch PostgreSQL and MySQL at the same time, add one listener for each.
+
 ## What QueryTap captures
 
 - Plain queries, prepared statements and their parameters
@@ -19,3 +29,37 @@ QueryTap proxies MySQL 8 and MariaDB 10.6 and later. Point a listener at your se
 ## How it works
 
 QueryTap forwards every byte between your app and the server. It turns off protocol compression during the handshake so it can read the traffic. Logins with `caching_sha2_password` and `mysql_native_password` pass through unchanged. Replication connections pass through without being decoded.
+
+## TLS
+
+MySQL listeners take the same TLS settings as PostgreSQL listeners, on each side on its own:
+
+- [Client TLS](/docs/tls/): your app connects with `ssl-mode=REQUIRED`, or `ssl-mode=VERIFY_CA` with the local CA file. With **Require**, plain connections fail with "QueryTap requires TLS on this listener."
+- [Upstream TLS](/docs/upstream-tls/): QueryTap encrypts the connection to your server and checks its certificate. If the server refuses TLS or its certificate fails the check, your app gets an error that says why.
+
+Logins with `caching_sha2_password` work when only one side uses TLS. When the app connects without TLS, it asks for an RSA key to encrypt the password. Turn on that option in your client, for example `--get-server-public-key` for the mysql command-line client or `allowPublicKeyRetrieval=true` for Connector/J.
+
+## Detection rules
+
+The [detection rules](/docs/detection-rules/) read MySQL syntax on MySQL listeners: backtick names, `#` comments, double-quoted strings and `?` placeholders. Queries group into the same shapes as on PostgreSQL.
+
+MySQL deadlocks (error `1213`) and lock wait timeouts (`1205` and `3572`) show up under the lock conflict rule.
+
+**Copy with values** in the query log fills `?` placeholders with the captured values.
+
+## CI mode
+
+Add `--engine mysql` to run [CI mode](/docs/ci-mode/) against MySQL or MariaDB:
+
+```sh
+querytap-cli ci --engine mysql --upstream localhost:3306 -- npm test
+```
+
+## Tested clients
+
+Every change is tested against MySQL 8.4 and MariaDB 11, with and without TLS between the client and QueryTap, using:
+
+- the `mysql` command-line client
+- mysql2 for Node.js
+- PyMySQL for Python
+- Connector/J for Java
