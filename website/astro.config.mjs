@@ -10,7 +10,7 @@ export default defineConfig({
     starlight({
       title: 'QueryTap',
       description:
-        'Open source desktop proxy for PostgreSQL that logs every query and flags slow queries, N+1 patterns and SELECT * without LIMIT.',
+        'Open source desktop proxy for PostgreSQL, MySQL and MariaDB that logs every query and flags slow queries, N+1 patterns and SELECT * without LIMIT.',
       logo: { light: './src/assets/logo-light.svg', dark: './src/assets/logo-dark.svg', alt: 'QueryTap' },
       favicon: '/favicon.svg',
       head: [
@@ -42,6 +42,7 @@ export default defineConfig({
           label: 'Using QueryTap',
           items: [
             { label: 'Listeners', slug: 'docs/listeners' },
+            { label: 'MySQL and MariaDB', slug: 'docs/mysql' },
             { label: 'Upstream TLS', slug: 'docs/upstream-tls' },
             { label: 'Client TLS', slug: 'docs/tls' },
             { label: 'Query log', slug: 'docs/query-log' },

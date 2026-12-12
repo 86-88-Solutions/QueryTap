@@ -50,5 +50,6 @@ Before the first send in each run of the app, QueryTap shows you exactly what wi
 - The stored plan or the plan in the explain editor, when there is one.
 - The findings of the detection rules for the query or issue.
 - The duration and the row count.
+- The database, and its version when a plan carries one, such as `MySQL 8.4.7` or `MariaDB 11.8.2`, so the answer uses that database's syntax. MySQL parameters are listed as `? #1`, `? #2` and so on.
 
 QueryTap sends nothing else. It does not send your connection details, your database login or response rows. With a local runner the request never leaves your machine.

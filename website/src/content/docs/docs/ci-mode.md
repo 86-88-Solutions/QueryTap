@@ -31,6 +31,7 @@ Point your tests at that host and port instead of the database. For example, set
 | --- | --- |
 | `--config <file>` | Settings file. Default: `querytap.toml` in the working directory, if it exists. See [Settings file](#settings-file). |
 | `--upstream <host:port>` | The real database. Required here or in the settings file. |
+| `--engine postgres\|mysql` | The database protocol. Use `mysql` for MySQL and MariaDB. Default `postgres`. |
 | `--listen <addr>` | Address to listen on. Default `127.0.0.1:0`, a free port. |
 | `--fail-on <rules>` | Comma-separated rules that fail the run. Default: all rules. Other findings are still reported. |
 | `--ignore <rules>` | Comma-separated rules to leave out of the report. |
@@ -82,7 +83,7 @@ table = "users"
 
 | Key | Same as |
 | --- | --- |
-| `upstream`, `listen`, `failOn`, `ignore`, `format`, `output` | The option of the same name. |
+| `upstream`, `engine`, `listen`, `failOn`, `ignore`, `format`, `output` | The option of the same name. |
 | `tls`, `tlsCa` | `--tls`, `--tls-ca` |
 | `queryLog`, `queryLogFormat` | `--query-log`, `--query-log-format` |
 | `[baseline]` | Limits for `--baseline`: `maxQueryGrowth`, `maxTimeGrowth` and `minTimeMs`. |

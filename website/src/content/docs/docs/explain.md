@@ -86,9 +86,21 @@ When a query keeps running past the [slow query](/docs/detection-rules/) limit, 
 - Queries from other sessions get the listener's [masking](/docs/settings/#capture-and-masking).
 - QueryTap only reads from the database. It never cancels or ends a session.
 - Nothing runs unless Auto-EXPLAIN is on for the listener.
-- To see the query text of other sessions, the login needs permission to read their activity, for example the `pg_read_all_stats` role. Without it, the issue shows the blocker without its text.
+- To see the query text of other sessions, the login needs permission to read their activity, for example the `pg_read_all_stats` role on PostgreSQL or the `PROCESS` privilege on MySQL and MariaDB. Without it, the issue shows the blocker without its text.
 - A listener checks each connection at most once a minute, and runs one lookup at a time.
+
+## MySQL and MariaDB
+
+_Added in 0.4.0._
+
+The editor, Auto-EXPLAIN, index suggestions, plan history and the blocked session check work on [MySQL and MariaDB listeners](/docs/mysql/) too. QueryTap runs `EXPLAIN FORMAT=JSON` and shows the plan in the same tree.
+
+- **Explain analyze** runs `EXPLAIN ANALYZE` on MySQL 8.3 or newer and `ANALYZE` on MariaDB. Older MySQL servers show the estimated plan only.
+- Each step shows the rows it read as **Rows examined**, next to the rows it returned. A full table scan counts as big when it reads 10,000 rows or more, even when its filter keeps few rows.
+- Index suggestions use MySQL syntax, which needs an index name, such as `CREATE INDEX idx_orders_status ON orders (status);`. Names that need quoting get backticks.
+- MariaDB reports very small costs, so **Plan got worse** fires on MariaDB mostly when a table that was read through an index is now scanned in full.
+- The blocked session check reads `performance_schema` on MySQL and `information_schema` on MariaDB. The login needs the `PROCESS` privilege. MariaDB refreshes its lock tables every 100 ms, so very short waits do not show up.
 
 ## Limits
 
-PostgreSQL only for now. Statements that PostgreSQL cannot explain, such as `CREATE TABLE`, return the database's error message in the editor.
+Statements that the database cannot explain, such as `CREATE TABLE`, return the database's error message in the editor.

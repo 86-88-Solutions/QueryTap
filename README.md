@@ -5,7 +5,7 @@
 
 # QueryTap
 
-QueryTap is an open source desktop app that sits between your application and your PostgreSQL database. It runs a transparent proxy, records every query your app sends, and points out slow queries, N+1 patterns, risky query shapes and long transactions while you develop.
+QueryTap is an open source desktop app that sits between your application and your PostgreSQL, MySQL or MariaDB database. It runs a transparent proxy, records every query your app sends, and points out slow queries, N+1 patterns, risky query shapes and long transactions while you develop.
 
 You point your app at a QueryTap listener instead of the database. QueryTap forwards the traffic unchanged and shows you what happened.
 
@@ -15,7 +15,7 @@ You point your app at a QueryTap listener instead of the database. QueryTap forw
 
 ## Features
 
-- **Transparent proxy** for PostgreSQL. Add a listener, point your app at its local port, and QueryTap forwards every message unchanged. See [Listeners](https://querytap.app/docs/listeners/).
+- **Transparent proxy** for PostgreSQL, MySQL and MariaDB. Add a listener, point your app at its local port, and QueryTap forwards every message unchanged. See [Listeners](https://querytap.app/docs/listeners/) and [MySQL and MariaDB](https://querytap.app/docs/mysql/).
 - **Listeners configured in the app.** Add, start and stop listeners from the UI. No config files to edit.
 - **Query log** with timings, parameters, row counts and errors, live as your app runs, with search and filters. Copy a query with its parameters, export the log, and see request context from SQL comments. See [Query log](https://querytap.app/docs/query-log/).
 - **Query groups** show each query shape with its calls, total time, mean, p95, rows and errors. See [Query groups](https://querytap.app/docs/query-groups/).
@@ -54,7 +54,7 @@ Download the installer for your platform from the [Releases page](https://github
 | --------------- | ------------------------------------------------------- |
 | `src/`          | The app frontend (Svelte)                               |
 | `src-tauri/`    | The Tauri app: window, tray and commands                |
-| `crates/proxy`  | The PostgreSQL proxy and wire protocol decoder          |
+| `crates/proxy`  | The PostgreSQL and MySQL proxy and wire protocol decoders |
 | `crates/store`  | Local storage for captures and settings (SQLite)        |
 | `crates/detect` | Query fingerprints and detection rules                  |
 | `website/`      | The querytap.app website and docs (Astro and Starlight) |
