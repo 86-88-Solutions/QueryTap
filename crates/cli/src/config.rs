@@ -12,6 +12,7 @@ pub const DEFAULT_FILE: &str = "querytap.toml";
 #[derive(Deserialize, Default, Debug)]
 #[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct Config {
+    pub engine: Option<String>,
     pub listen: Option<String>,
     pub upstream: Option<String>,
     pub fail_on: Option<Vec<String>>,
@@ -58,6 +59,7 @@ mod tests {
     fn parses_every_section() {
         let c: Config = toml::from_str(
             r#"
+            engine = "mysql"
             upstream = "db:5432"
             failOn = ["select_star"]
             queryLog = "q.csv"
@@ -76,6 +78,7 @@ mod tests {
             "#,
         )
         .unwrap();
+        assert_eq!(c.engine.as_deref(), Some("mysql"));
         assert_eq!(c.upstream.as_deref(), Some("db:5432"));
         assert_eq!(c.query_log, Some(PathBuf::from("q.csv")));
         assert_eq!(c.rules.slow_query_ms, 500);

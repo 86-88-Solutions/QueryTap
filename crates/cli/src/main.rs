@@ -13,7 +13,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use querytap_detect::{Detector, Rule};
-use querytap_proxy::{TlsConfig, TlsMode};
+use querytap_proxy::{Engine, TlsConfig, TlsMode};
 use querytap_store::Format as ExportFormat;
 
 use report::{Collector, QueryLog};
@@ -40,6 +40,9 @@ struct CiArgs {
     /// Flags override the file.
     #[arg(long)]
     config: Option<PathBuf>,
+    /// Database engine of the upstream. Default: postgres.
+    #[arg(long, value_enum)]
+    engine: Option<EngineArg>,
     /// Address the proxy listens on. Port 0 picks a free port. Default: 127.0.0.1:0.
     #[arg(long)]
     listen: Option<SocketAddr>,
@@ -89,6 +92,13 @@ struct CiArgs {
     /// The test command, after `--`. It gets QUERYTAP_ADDR, QUERYTAP_HOST and QUERYTAP_PORT.
     #[arg(last = true)]
     command: Vec<String>,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum EngineArg {
+    Postgres,
+    /// MySQL or MariaDB.
+    Mysql,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -154,6 +164,10 @@ async fn ci(args: CiArgs) -> Result<ExitCode, String> {
     if command.is_empty() {
         return Err("No test command. Pass it after -- or set command in querytap.toml.".into());
     }
+    let engine = match args.engine {
+        Some(e) => e,
+        None => from_file("engine", file.engine)?.unwrap_or(EngineArg::Postgres),
+    };
     let tls = match args.tls {
         Some(t) => t,
         None => from_file("tls", file.tls)?.unwrap_or(Tls::Off),
@@ -216,6 +230,10 @@ async fn ci(args: CiArgs) -> Result<ExitCode, String> {
         collector = collector.with_log(QueryLog::new(out, format)?);
     }
     let run = run::Run {
+        engine: match engine {
+            EngineArg::Postgres => Engine::Postgres,
+            EngineArg::Mysql => Engine::MySql,
+        },
         listen,
         upstream,
         tls: TlsConfig {
