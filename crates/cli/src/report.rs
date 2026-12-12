@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::io::BufWriter;
 
-use querytap_detect::{Detector, Issue, Rule, Runtime};
+use querytap_detect::{Detector, Dialect, Issue, Rule, Runtime};
 use querytap_proxy::Event;
 use querytap_store::{Exporter, QueryRecord};
 use serde::Serialize;
@@ -142,6 +142,7 @@ pub struct Collector {
     findings: Vec<Finding>,
     log: Option<QueryLog>,
     tests: BTreeMap<String, TestStats>,
+    dialect: Dialect,
 }
 
 /// Writes every captured query to the query log file as it arrives.
@@ -175,7 +176,14 @@ impl Collector {
             findings: Vec::new(),
             log: None,
             tests: BTreeMap::new(),
+            dialect: Dialect::Postgres,
         }
+    }
+
+    /// Parses queries as MySQL when the upstream is MySQL or MariaDB.
+    pub fn with_dialect(mut self, dialect: Dialect) -> Self {
+        self.dialect = dialect;
+        self
     }
 
     pub fn with_log(mut self, log: QueryLog) -> Self {
@@ -210,6 +218,7 @@ impl Collector {
                     params_hash: q.params_hash,
                     parsed: q.parsed,
                     error_code: q.error.as_ref().map(|e| e.code.clone()),
+                    dialect: self.dialect,
                 };
                 let analysis = self.detector.check_with(
                     q.connection,

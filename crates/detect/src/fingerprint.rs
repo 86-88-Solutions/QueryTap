@@ -1,13 +1,19 @@
 use sqlparser::ast::{Query, SelectItem, SetExpr, Statement};
-use sqlparser::dialect::PostgreSqlDialect;
 use sqlparser::parser::Parser;
 use sqlparser::tokenizer::{Token, Tokenizer};
 
+use crate::Dialect;
+
 /// Normalises SQL so that the same query shape gives the same text: literals and
 /// placeholders become `?`, lists of them collapse to one, unquoted words are lower
-/// case, and whitespace and comments are folded.
+/// case, and whitespace and comments are folded. PostgreSQL syntax.
 pub fn fingerprint(sql: &str) -> String {
-    let Ok(tokens) = Tokenizer::new(&PostgreSqlDialect {}, sql).tokenize() else {
+    fingerprint_as(sql, Dialect::Postgres)
+}
+
+/// [`fingerprint`] for SQL in `dialect`.
+pub fn fingerprint_as(sql: &str, dialect: Dialect) -> String {
+    let Ok(tokens) = Tokenizer::new(dialect.parser(), sql).tokenize() else {
         return sql.split_whitespace().collect::<Vec<_>>().join(" ");
     };
     let mut parts: Vec<String> = Vec::with_capacity(tokens.len());
@@ -20,6 +26,7 @@ pub fn fingerprint(sql: &str) -> String {
             Token::Placeholder(_)
             | Token::Number(..)
             | Token::SingleQuotedString(_)
+            | Token::DoubleQuotedString(_)
             | Token::DollarQuotedString(_)
             | Token::EscapedStringLiteral(_)
             | Token::NationalStringLiteral(_)
@@ -101,8 +108,8 @@ const SPACED: &[&str] = &[
 ];
 
 /// True for a top-level `SELECT *` (or `t.*`) with no `LIMIT` or `FETCH`.
-pub fn select_star_without_limit(sql: &str) -> bool {
-    match Parser::parse_sql(&PostgreSqlDialect {}, sql).as_deref() {
+pub fn select_star_without_limit(sql: &str, dialect: Dialect) -> bool {
+    match Parser::parse_sql(dialect.parser(), sql).as_deref() {
         Ok([Statement::Query(query)]) => unbounded_star(query),
         _ => false,
     }
@@ -125,8 +132,8 @@ fn unbounded_star(query: &Query) -> bool {
 }
 
 /// True for a top-level `SELECT` with no `LIMIT` or `FETCH`.
-pub fn select_without_limit(sql: &str) -> bool {
-    match Parser::parse_sql(&PostgreSqlDialect {}, sql).as_deref() {
+pub fn select_without_limit(sql: &str, dialect: Dialect) -> bool {
+    match Parser::parse_sql(dialect.parser(), sql).as_deref() {
         Ok([Statement::Query(query)]) => unbounded(query),
         _ => false,
     }

@@ -1,6 +1,7 @@
 //! Query fingerprints and the detection rules that run on every captured query.
 
 mod connections;
+mod dialect;
 mod errors;
 mod fingerprint;
 mod nplusone;
@@ -11,7 +12,10 @@ mod tuning;
 mod txn;
 mod window;
 
-pub use fingerprint::{fingerprint, select_star_without_limit, select_without_limit};
+pub use dialect::Dialect;
+pub use fingerprint::{
+    fingerprint, fingerprint_as, select_star_without_limit, select_without_limit,
+};
 pub use nplusone::Burst;
 pub use shape::{Shapes, shapes};
 pub use tuning::{Exclusion, RulesOverride, Tuning, tables};
@@ -257,8 +261,11 @@ pub struct Runtime {
     pub params_hash: u64,
     /// The statement was parsed just before this execution.
     pub parsed: bool,
-    /// The SQLSTATE of the error the server answered with, if it failed.
+    /// The error code the server answered with, if it failed: a SQLSTATE on PostgreSQL, the
+    /// error number on MySQL.
     pub error_code: Option<String>,
+    /// The SQL syntax of the listener's engine.
+    pub dialect: Dialect,
 }
 
 /// What the detector found for one query.
@@ -323,7 +330,8 @@ impl Detector {
         sql: &str,
         runtime: &Runtime,
     ) -> Analysis {
-        let fingerprint = fingerprint(sql);
+        let dialect = runtime.dialect;
+        let fingerprint = fingerprint_as(sql, dialect);
         self.connections.query(connection);
         let mut issues = Vec::new();
         if self.tuning.is_muted(&fingerprint) {
@@ -370,7 +378,7 @@ impl Detector {
             let flagged = *self
                 .select_star
                 .entry(fingerprint.clone())
-                .or_insert_with(|| select_star_without_limit(sql));
+                .or_insert_with(|| select_star_without_limit(sql, dialect));
             if flagged {
                 issues.push(Issue {
                     rule: Rule::SelectStar,
@@ -407,7 +415,7 @@ impl Detector {
         );
         self.check_unbounded(&rules, &fingerprint, sql, runtime, &mut issues);
         if shape_rules::wanted(&rules) {
-            let found = shapes(sql);
+            let found = shapes(sql, dialect);
             let hits = [
                 (
                     rules.write_without_where && found.write_without_where,
@@ -448,7 +456,7 @@ impl Detector {
         if issues.iter().any(|i| self.tuning.excludes(i.rule))
             || (burst.is_some() && self.tuning.excludes(Rule::NPlusOne))
         {
-            let touched = tables(sql);
+            let touched = tables(sql, dialect);
             issues.retain(|i| !self.tuning.is_excluded(i.rule, &touched));
             if self.tuning.is_excluded(Rule::NPlusOne, &touched) {
                 burst = None;
@@ -515,7 +523,7 @@ impl Detector {
         let unbounded = *self
             .unbounded
             .entry(fingerprint.to_owned())
-            .or_insert_with(|| select_without_limit(sql));
+            .or_insert_with(|| select_without_limit(sql, runtime.dialect));
         if unbounded {
             issues.push(Issue {
                 rule: Rule::UnboundedResult,
@@ -606,6 +614,8 @@ fn is_read(fingerprint: &str) -> bool {
     fingerprint.starts_with("select") || fingerprint.starts_with("with")
 }
 
+#[cfg(test)]
+mod mysql_tests;
 #[cfg(test)]
 mod query_rules_tests;
 #[cfg(test)]

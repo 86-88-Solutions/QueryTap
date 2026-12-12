@@ -214,7 +214,11 @@ async fn ci(args: CiArgs) -> Result<ExitCode, String> {
 
     let mut detector = Detector::new(file.rules);
     detector.set_tuning(file.tuning);
-    let mut collector = Collector::new(detector, fail_on, ignore);
+    let dialect = match engine {
+        EngineArg::Postgres => querytap_detect::Dialect::Postgres,
+        EngineArg::Mysql => querytap_detect::Dialect::MySql,
+    };
+    let mut collector = Collector::new(detector, fail_on, ignore).with_dialect(dialect);
     if let Some(path) = args.query_log.or(file.query_log) {
         let flag = match args.query_log_format {
             Some(f) => Some(f),
