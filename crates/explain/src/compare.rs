@@ -85,6 +85,7 @@ mod tests {
     fn plan(root: PlanNode) -> Plan {
         Plan {
             engine: crate::Engine::Postgres,
+            server_version: None,
             root,
             analyzed: false,
             planning_ms: None,

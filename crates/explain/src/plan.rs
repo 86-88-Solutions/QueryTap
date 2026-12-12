@@ -13,6 +13,9 @@ pub struct Plan {
     /// Plans saved before 0.4.0 have no engine; they all came from Postgres.
     #[serde(default)]
     pub engine: Engine,
+    /// The version the server reported, when the engine's client sees it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_version: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -153,6 +156,7 @@ pub fn parse_postgres(value: &Value) -> Option<Plan> {
         planning_ms: number(top, "Planning Time"),
         execution_ms: number(top, "Execution Time"),
         engine: Engine::Postgres,
+        server_version: None,
     })
 }
 
