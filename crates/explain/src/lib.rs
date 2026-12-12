@@ -83,7 +83,7 @@ pub async fn blocking(
 ) -> Result<Option<Blocking>, Error> {
     match engine {
         Engine::Postgres => postgres::blocking(target, pid).await,
-        Engine::MySql => Ok(None),
+        Engine::MySql => mysql::blocking(target, pid).await,
     }
 }
 
