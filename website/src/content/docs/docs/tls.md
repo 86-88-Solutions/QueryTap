@@ -21,6 +21,8 @@ Edit a listener and choose a mode under **Client TLS**.
 
 QueryTap accepts both ways PostgreSQL clients start TLS: the usual `SSLRequest` and direct TLS (`sslnegotiation=direct`, ALPN `postgresql`) from libpq 17 and later.
 
+MySQL and MariaDB listeners use the same modes and certificates. Your app connects with `ssl-mode=REQUIRED`, or `ssl-mode=VERIFY_CA` with the exported PEM. See [MySQL and MariaDB](/docs/mysql/#tls).
+
 ## Use your own CA or certificate
 
 By default QueryTap signs the listener certificate with its local CA. If your team already runs a private CA, or you have a certificate for the name your apps use, pick it under **Certificate** on the listener.
