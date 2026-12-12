@@ -118,7 +118,7 @@ jobs:
       - run: npm run build
 
   integration:
-    name: Integration (PostgreSQL)
+    name: Integration (databases)
     needs: changes
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-22.04
@@ -133,8 +133,30 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      mariadb:
+        image: mariadb:11
+        env:
+          MARIADB_ROOT_PASSWORD: root
+        ports: ["3307:3306"]
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     env:
       QUERYTAP_TEST_PG: postgres://postgres:postgres@localhost:5432/postgres
+      QUERYTAP_TEST_MYSQL: mysql://root:root@127.0.0.1:3306/
+      QUERYTAP_TEST_MARIADB: mysql://root:root@127.0.0.1:3307/
       QUERYTAP_TEST_PG_TLS: postgres://postgres:postgres@localhost:5433/postgres
       QUERYTAP_PGJDBC_JAR: ${{ github.workspace }}/target/postgresql.jar
       PGJDBC_VERSION: 42.7.8
@@ -186,7 +208,7 @@ jobs:
           until docker exec pgtls pg_isready -h localhost; do sleep 1; done
 
       # Tests that need a database are marked #[ignore] so `cargo test` works without one.
-      - name: Test against PostgreSQL
+      - name: Test against PostgreSQL, MySQL and MariaDB
         run: cargo test --workspace --locked -- --ignored
 
   # The one check to mark as required in the main ruleset. Skipped jobs count as passed.
