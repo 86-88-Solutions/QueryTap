@@ -156,6 +156,7 @@ pub fn parse_tree(value: &Value) -> Option<Plan> {
         execution_ms: analyzed.then_some(root.actual_ms).flatten(),
         root,
         engine: Engine::MySql,
+        server_version: None,
     })
 }
 
@@ -354,6 +355,7 @@ pub fn parse_blocks(value: &Value, sql: &str) -> Option<Plan> {
             .and_then(|q| number(q, "r_total_time_ms")),
         execution_ms,
         engine: Engine::MySql,
+        server_version: None,
     })
 }
 

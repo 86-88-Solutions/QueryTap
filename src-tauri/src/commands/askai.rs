@@ -126,6 +126,11 @@ fn context(state: &AppState, request: Request) -> CmdResult<Context> {
     ctx.sql = q.sql.to_string();
     ctx.duration_us = Some(q.duration_us);
     ctx.rows = q.rows;
+    ctx.engine = state
+        .defs()
+        .into_iter()
+        .find(|d| d.id == q.listener)
+        .map_or_else(Default::default, |d| d.engine);
     if ctx.plan.is_none() {
         ctx.plan = store.plan(id).map_err(err)?;
     }
