@@ -260,10 +260,7 @@ pub fn iso_time(ms: u64) -> String {
 /// Text with no `$n` placeholder and with values is read as MySQL.
 pub fn inline_params(sql: &str, params: &[Option<String>]) -> String {
     let b = sql.as_bytes();
-    let mysql = !params.is_empty()
-        && !b
-            .windows(2)
-            .any(|w| w[0] == b'$' && w[1].is_ascii_digit());
+    let mysql = !params.is_empty() && !b.windows(2).any(|w| w[0] == b'$' && w[1].is_ascii_digit());
     let mut next = 0;
     let (mut out, mut last, mut i) = (String::with_capacity(sql.len()), 0, 0);
     while i < b.len() {
