@@ -87,6 +87,7 @@ mod tests {
         ListenerDef {
             id: 1,
             name: "t".into(),
+            engine: querytap_proxy::Engine::Postgres,
             bind_host: "127.0.0.1".into(),
             bind_port: 6543,
             upstream_host: "localhost".into(),

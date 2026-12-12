@@ -142,6 +142,7 @@ const MIGRATIONS: &[&str] = &[
     create index plan_history_shape on plan_history (listener, fingerprint, id);
 ",
     "alter table connections add column backend_pid integer;",
+    "alter table listeners add column engine text not null default 'postgres';",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
