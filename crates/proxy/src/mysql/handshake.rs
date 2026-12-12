@@ -29,13 +29,21 @@ pub const STRIPPED: u32 = CLIENT_COMPRESS
 pub struct Greeting {
     pub server_version: String,
     pub connection_id: u32,
+    /// Capabilities the server offered.
+    pub server_capabilities: u32,
     /// Capabilities after the edit.
     pub capabilities: u32,
+    /// The scramble the server sent for password authentication.
+    pub nonce: Vec<u8>,
 }
 
-/// Parses the server greeting and removes `strip` from its capabilities, in place. MariaDB's
-/// extended capabilities are cleared too. `Ok(None)` when the server sent an error instead.
-pub fn edit_greeting(payload: &mut [u8], strip: u32) -> Result<Option<Greeting>, DecodeError> {
+/// Parses the server greeting, removes `strip` from its capabilities and adds `add`, in place.
+/// MariaDB's extended capabilities are cleared too. `Ok(None)` when the server sent an error.
+pub fn edit_greeting(
+    payload: &mut [u8],
+    strip: u32,
+    add: u32,
+) -> Result<Option<Greeting>, DecodeError> {
     if payload.first() == Some(&0xFF) {
         return Ok(None);
     }
@@ -45,7 +53,8 @@ pub fn edit_greeting(payload: &mut [u8], strip: u32) -> Result<Option<Greeting>,
     }
     let server_version = r.cstr();
     let connection_id = r.u32()?;
-    r.bytes(8 + 1)?;
+    let mut nonce = r.bytes(8)?.to_vec();
+    r.bytes(1)?;
     let lower_at = payload.len() - r.0.len();
     let mut r = Reader(&payload[lower_at..]);
     let lower = r.u16()?;
@@ -56,7 +65,8 @@ pub fn edit_greeting(payload: &mut [u8], strip: u32) -> Result<Option<Greeting>,
         upper_at = Some(payload.len() - r.0.len());
         capabilities |= u32::from(r.u16()?) << 16;
     }
-    let capabilities = capabilities & !strip;
+    let server_capabilities = capabilities;
+    let capabilities = (capabilities & !strip) | add;
     payload[lower_at..lower_at + 2].copy_from_slice(&(capabilities as u16).to_le_bytes());
     if let Some(at) = upper_at {
         payload[at..at + 2].copy_from_slice(&((capabilities >> 16) as u16).to_le_bytes());
@@ -65,11 +75,18 @@ pub fn edit_greeting(payload: &mut [u8], strip: u32) -> Result<Option<Greeting>,
         if capabilities & CLIENT_LONG_PASSWORD == 0 && payload.len() >= ext + 4 {
             payload[ext..ext + 4].fill(0);
         }
+        // The rest of the scramble follows, NUL terminated.
+        if let Some(rest) = payload.get(ext + 4..) {
+            let end = rest.iter().position(|&b| b == 0).unwrap_or(rest.len());
+            nonce.extend_from_slice(&rest[..end.min(12)]);
+        }
     }
     Ok(Some(Greeting {
         server_version,
         connection_id,
+        server_capabilities,
         capabilities,
+        nonce,
     }))
 }
 
@@ -93,12 +110,12 @@ impl Login {
     }
 }
 
-/// Removes `strip` from the capabilities in the client's login packet, in place. Clients may
+/// Removes `strip` from the capabilities in the client's login packet and adds `add`, in place. Clients may
 /// ask for features the greeting no longer offers, and the server would then expect them.
-pub fn edit_login(payload: &mut [u8], strip: u32) {
+pub fn edit_login(payload: &mut [u8], strip: u32, add: u32) {
     if payload.len() >= 4 {
         let caps = u32::from_le_bytes([payload[0], payload[1], payload[2], payload[3]]);
-        payload[..4].copy_from_slice(&(caps & !strip).to_le_bytes());
+        payload[..4].copy_from_slice(&((caps & !strip) | add).to_le_bytes());
     } else if payload.len() >= 2 {
         let caps = u16::from_le_bytes([payload[0], payload[1]]) & !(strip as u16);
         payload[..2].copy_from_slice(&caps.to_le_bytes());
@@ -149,6 +166,72 @@ pub fn parse_login(payload: &[u8]) -> Result<Login, DecodeError> {
         }
     }
     Ok(login)
+}
+
+/// The short packet a client sends to start TLS: the login packet's first 32 bytes, with
+/// `CLIENT_SSL` set.
+pub fn ssl_request(login: &[u8], capabilities: u32) -> Vec<u8> {
+    let mut p = (capabilities | CLIENT_SSL).to_le_bytes().to_vec();
+    p.extend_from_slice(login.get(4..9).unwrap_or(&[0, 0, 0, 1, 33]));
+    p.resize(32, 0);
+    p
+}
+
+/// The password a client sent in clear text, encrypted the way `caching_sha2_password` expects
+/// on a connection without TLS: XOR with the scramble, then RSA-OAEP with the server's key.
+pub fn encrypt_password(password: &[u8], nonce: &[u8], pem: &[u8]) -> Result<Vec<u8>, String> {
+    use rsa::pkcs1::DecodeRsaPublicKey;
+    use rsa::pkcs8::DecodePublicKey;
+    let pem = std::str::from_utf8(pem).map_err(|_| "the server key is not text")?;
+    let pem = pem.trim_end_matches('\0');
+    let key = rsa::PublicKey::from_public_key_pem(pem)
+        .or_else(|_| rsa::PublicKey::from_pkcs1_pem(pem))
+        .map_err(|e| format!("the server key cannot be read: {e}"))?;
+    let mut plain = password.to_vec();
+    if plain.last() != Some(&0) {
+        plain.push(0);
+    }
+    if !nonce.is_empty() {
+        for (i, b) in plain.iter_mut().enumerate() {
+            *b ^= nonce[i % nonce.len()];
+        }
+    }
+    key.oaep_encrypt::<sha1::Sha1>(&plain)
+        .map_err(|e| format!("could not encrypt the password: {e}"))
+}
+
+/// The proxy's own RSA key, made on first use. A client without TLS asks for the server's key
+/// to encrypt its password; when the server connection uses TLS the proxy hands out this key
+/// instead, decrypts the password and sends it to the server over TLS.
+pub fn proxy_key() -> Result<&'static (rsa::PrivateKey, Vec<u8>), String> {
+    use rsa::Generate;
+    use rsa::pkcs8::{EncodePublicKey, LineEnding};
+    static KEY: std::sync::OnceLock<(rsa::PrivateKey, Vec<u8>)> = std::sync::OnceLock::new();
+    if let Some(key) = KEY.get() {
+        return Ok(key);
+    }
+    let key =
+        rsa::PrivateKey::try_generate().map_err(|e| format!("could not make an RSA key: {e}"))?;
+    let pem = key
+        .to_public_key()
+        .to_public_key_pem(LineEnding::LF)
+        .map_err(|e| format!("could not encode the RSA key: {e}"))?;
+    Ok(KEY.get_or_init(|| (key, pem.into_bytes())))
+}
+
+/// Decrypts a password a client encrypted with [`proxy_key`] and returns it in clear, NUL
+/// terminated, the way a client on TLS sends it.
+pub fn decrypt_password(encrypted: &[u8], nonce: &[u8]) -> Result<Vec<u8>, String> {
+    let (key, _) = proxy_key()?;
+    let mut plain = key
+        .oaep_decrypt::<sha1::Sha1>(encrypted)
+        .map_err(|e| format!("could not decrypt the password: {e}"))?;
+    if !nonce.is_empty() {
+        for (i, b) in plain.iter_mut().enumerate() {
+            *b ^= nonce[i % nonce.len()];
+        }
+    }
+    Ok(plain)
 }
 
 /// An error packet a client shows as a normal connection error.
@@ -225,14 +308,15 @@ pub(crate) mod tests {
     fn strips_capabilities_from_the_greeting() {
         let all = CLIENT_PROTOCOL_41 | CLIENT_SSL | STRIPPED | CLIENT_DEPRECATE_EOF;
         let mut payload = greeting(all);
-        let g = edit_greeting(&mut payload, STRIPPED).unwrap().unwrap();
+        let g = edit_greeting(&mut payload, STRIPPED, 0).unwrap().unwrap();
+        assert_eq!(g.nonce, b"abcdefghijklmnopqrst");
         assert_eq!(g.server_version, "8.4.3");
         assert_eq!(g.connection_id, 42);
         assert_eq!(
             g.capabilities,
             CLIENT_PROTOCOL_41 | CLIENT_SSL | CLIENT_DEPRECATE_EOF
         );
-        let again = edit_greeting(&mut payload.clone(), 0).unwrap().unwrap();
+        let again = edit_greeting(&mut payload.clone(), 0, 0).unwrap().unwrap();
         assert_eq!(again.capabilities, g.capabilities);
         // MariaDB capabilities are cleared because CLIENT_LONG_PASSWORD is not set.
         assert!(!payload.windows(4).any(|w| w == [0xAA; 4]));
@@ -241,7 +325,7 @@ pub(crate) mod tests {
     #[test]
     fn passes_greeting_errors_through() {
         let mut payload = b"\xFF\x10\x04Too many connections".to_vec();
-        assert_eq!(edit_greeting(&mut payload, STRIPPED).unwrap(), None);
+        assert_eq!(edit_greeting(&mut payload, STRIPPED, 0).unwrap(), None);
     }
 
     #[test]
@@ -259,8 +343,19 @@ pub(crate) mod tests {
         let mut payload = login("app", None, &[]);
         let caps = parse_login(&payload).unwrap().capabilities;
         payload[3] |= (CLIENT_QUERY_ATTRIBUTES >> 24) as u8;
-        edit_login(&mut payload, STRIPPED);
+        edit_login(&mut payload, STRIPPED, 0);
         assert_eq!(parse_login(&payload).unwrap().capabilities, caps);
+    }
+
+    #[test]
+    fn round_trips_passwords_through_the_proxy_key() {
+        let nonce = b"abcdefghijklmnopqrst";
+        let (_, pem) = proxy_key().unwrap();
+        let encrypted = encrypt_password(b"Secret-123", nonce, pem).unwrap();
+        assert_eq!(
+            decrypt_password(&encrypted, nonce).unwrap(),
+            b"Secret-123\0"
+        );
     }
 
     #[test]
