@@ -22,6 +22,7 @@ pub async fn run(run: Run, collector: Collector) -> io::Result<Report> {
     let (sink, mut rx) = channel(100_000);
     let config = ListenerConfig {
         id: 1,
+        engine: querytap_proxy::Engine::Postgres,
         bind: run.listen,
         upstream: run.upstream,
         capture: Arc::new(Capture::default()),

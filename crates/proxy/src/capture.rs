@@ -138,11 +138,21 @@ impl Capture {
         sql: Arc<str>,
         params: Vec<Option<String>>,
     ) -> (Arc<str>, Vec<Option<String>>) {
+        self.query_as(Dialect::Postgres, sql, params)
+    }
+
+    /// [`Capture::query`] for statements written in `dialect`.
+    pub(crate) fn query_as(
+        &self,
+        dialect: Dialect,
+        sql: Arc<str>,
+        params: Vec<Option<String>>,
+    ) -> (Arc<str>, Vec<Option<String>>) {
         let keep_params = self.level != CaptureLevel::Statements;
         let Some(masker) = &self.masker else {
             return (sql, if keep_params { params } else { Vec::new() });
         };
-        let (sql, masked) = masker.sql(&sql);
+        let (sql, masked) = masker.sql(&sql, dialect);
         let sql = crate::tags::mask_tags(&sql, |v| masker.all || masker.matches(v), "***");
         let params = if keep_params {
             params
@@ -208,8 +218,8 @@ impl Masker {
     }
 
     /// Replaces the literals to hide and returns the zero-based parameters to hide.
-    fn sql(&self, sql: &str) -> (String, HashSet<usize>) {
-        let toks = tokenize(sql);
+    fn sql(&self, sql: &str, dialect: Dialect) -> (String, HashSet<usize>) {
+        let toks = tokenize(sql, dialect);
         let mut hide: HashSet<usize> = HashSet::new();
         for (i, tok) in toks.iter().enumerate() {
             let by_value = match tok.kind {
@@ -250,6 +260,15 @@ impl Masker {
     }
 }
 
+/// SQL syntax the tokenizer follows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Dialect {
+    Postgres,
+    /// Backtick identifiers, `#` comments, `?` placeholders, double-quoted strings and
+    /// backslash escapes.
+    MySql,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Word,
@@ -275,9 +294,11 @@ struct Tok<'a> {
     word: std::borrow::Cow<'a, str>,
 }
 
-fn tokenize(sql: &str) -> Vec<Tok<'_>> {
+fn tokenize(sql: &str, dialect: Dialect) -> Vec<Tok<'_>> {
+    let mysql = dialect == Dialect::MySql;
     let b = sql.as_bytes();
     let mut toks = Vec::new();
+    let mut placeholders = 0;
     let mut i = 0;
     while i < b.len() {
         let start = i;
@@ -286,6 +307,44 @@ fn tokenize(sql: &str) -> Vec<Tok<'_>> {
             _ if c.is_ascii_whitespace() => {
                 i += 1;
                 continue;
+            }
+            b'#' if mysql => {
+                while i < b.len() && b[i] != b'\n' {
+                    i += 1;
+                }
+                continue;
+            }
+            b'\'' | b'"' if mysql => {
+                i += 1;
+                while i < b.len() {
+                    if b[i] == b'\\' {
+                        i += 2;
+                        continue;
+                    }
+                    if b[i] == c {
+                        if b.get(i + 1) == Some(&c) {
+                            i += 2;
+                            continue;
+                        }
+                        break;
+                    }
+                    i += 1;
+                }
+                i = (i + 1).min(b.len());
+                Kind::Str
+            }
+            b'`' if mysql => {
+                i += 1;
+                while i < b.len() && b[i] != b'`' {
+                    i += 1;
+                }
+                i = (i + 1).min(b.len());
+                Kind::Word
+            }
+            b'?' if mysql => {
+                i += 1;
+                placeholders += 1;
+                Kind::Param(placeholders)
             }
             b'-' if b.get(i + 1) == Some(&b'-') => {
                 while i < b.len() && b[i] != b'\n' {
@@ -320,7 +379,7 @@ fn tokenize(sql: &str) -> Vec<Tok<'_>> {
                 i = (i + 1).min(b.len());
                 Kind::Word
             }
-            b'$' if b.get(i + 1).is_some_and(u8::is_ascii_digit) => {
+            b'$' if !mysql && b.get(i + 1).is_some_and(u8::is_ascii_digit) => {
                 i += 1;
                 while i < b.len() && b[i].is_ascii_digit() {
                     i += 1;
@@ -330,7 +389,7 @@ fn tokenize(sql: &str) -> Vec<Tok<'_>> {
                     _ => Kind::Punct(c),
                 }
             }
-            b'$' => match dollar_tag(&sql[i..]) {
+            b'$' if !mysql => match dollar_tag(&sql[i..]) {
                 Some(tag) => {
                     let body = i + tag.len();
                     i = sql[body..]
@@ -372,7 +431,7 @@ fn tokenize(sql: &str) -> Vec<Tok<'_>> {
             }
         };
         let word = match kind {
-            Kind::Word => sql[start..i].trim_matches('"').to_lowercase().into(),
+            Kind::Word => sql[start..i].trim_matches(['"', '`']).to_lowercase().into(),
             _ => "".into(),
         };
         toks.push(Tok {
