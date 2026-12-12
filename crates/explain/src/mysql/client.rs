@@ -373,7 +373,7 @@ mod tests {
 
     #[test]
     fn empty_passwords_send_nothing() {
-        assert!(scramble(NATIVE, b"", &random_bytes(20), false).is_empty());
+        assert!(scramble(NATIVE, &random_bytes(0), &random_bytes(20), false).is_empty());
     }
 
     #[test]
