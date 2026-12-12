@@ -47,6 +47,12 @@ MySQL deadlocks (error `1213`) and lock wait timeouts (`1205` and `3572`) show u
 
 **Copy with values** in the query log fills `?` placeholders with the captured values.
 
+## Explain, blocked sessions and Ask AI
+
+[Explain a query](/docs/explain/#mysql-and-mariadb), Auto-EXPLAIN, index suggestions, plan history and the **Blocked by another session** check work on MySQL listeners. **Explain analyze** works on MariaDB and on MySQL 8.3 or newer. The blocked session check needs a login with the `PROCESS` privilege.
+
+[Ask AI](/docs/ask-ai/) tells the model which database and version it is looking at, so its SQL and index advice use MySQL or MariaDB syntax.
+
 ## CI mode
 
 Add `--engine mysql` to run [CI mode](/docs/ci-mode/) against MySQL or MariaDB:
