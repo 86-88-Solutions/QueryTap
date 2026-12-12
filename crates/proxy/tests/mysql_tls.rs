@@ -32,6 +32,10 @@ struct Proxy {
 }
 
 async fn start(upstream: &Opts, tls: TlsMode, client: ClientTlsMode) -> Proxy {
+    // mysql_async's TLS uses the process default provider. A workspace build turns on more than
+    // one rustls provider, so pick one here.
+    #[allow(deprecated)] // only the post-quantum groups are missing, as in src/tls.rs
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let leaf = Ca::generate().unwrap().issue_loopback().unwrap();
     let config = ListenerConfig {
         id: 1,

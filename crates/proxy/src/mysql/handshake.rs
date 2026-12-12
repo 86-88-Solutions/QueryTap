@@ -235,11 +235,15 @@ pub fn decrypt_password(encrypted: &[u8], nonce: &[u8]) -> Result<Vec<u8>, Strin
 }
 
 /// An error packet a client shows as a normal connection error.
+/// With `seq` 0 the packet stands in for the greeting; clients read it before they agree on
+/// the protocol, so it carries no SQLSTATE.
 pub fn error_packet(seq: u8, code: u16, sqlstate: &str, message: &str) -> Vec<u8> {
     let mut payload = vec![0xFF];
     payload.extend_from_slice(&code.to_le_bytes());
-    payload.push(b'#');
-    payload.extend_from_slice(sqlstate.as_bytes());
+    if seq != 0 {
+        payload.push(b'#');
+        payload.extend_from_slice(sqlstate.as_bytes());
+    }
     payload.extend_from_slice(message.as_bytes());
     encode(seq, &payload)
 }
