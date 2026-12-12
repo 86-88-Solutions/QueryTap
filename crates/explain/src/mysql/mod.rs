@@ -84,7 +84,10 @@ async fn run(target: &Target, sql: &str, analyze: bool, writes: bool) -> Result<
     } else {
         plan::parse_tree(&value)
     };
-    parsed.ok_or_else(|| Error::new("The server returned a plan in an unknown format."))
+    let mut plan =
+        parsed.ok_or_else(|| Error::new("The server returned a plan in an unknown format."))?;
+    plan.server_version = Some(client.server_version.clone());
+    Ok(plan)
 }
 
 /// Lock waits of the connection `pid`, by the id the server sent in its greeting. MySQL lists

@@ -80,7 +80,7 @@
     <div>
       <h1>Listeners</h1>
       <p class="muted">
-        Each listener accepts app connections on a local port and forwards them to one PostgreSQL
+        Each listener accepts app connections on a local port and forwards them to one database
         server. Closing this window keeps them running in the tray.
       </p>
     </div>
@@ -174,7 +174,9 @@
             to the database unchanged.
           </p>
           <code>
-            postgres://USER:PASSWORD@{example.bindHost === '0.0.0.0'
+            {example.engine === 'mysql'
+              ? 'mysql'
+              : 'postgres'}://USER:PASSWORD@{example.bindHost === '0.0.0.0'
               ? '127.0.0.1'
               : host(example.bindHost)}:{example.bindPort}/DATABASE
           </code>

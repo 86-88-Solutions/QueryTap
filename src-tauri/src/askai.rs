@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use querytap_proxy::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -19,7 +20,8 @@ const SYSTEM: &str = "You are a database performance expert helping a developer 
 traffic between their application and a SQL database. Answer in Markdown. Cover three things, in \
 this order, under short headings: what the query does, why it is slow or was flagged, and a \
 suggested fix. Put every SQL statement in a fenced ```sql block. Parameter values and literals \
-may be masked as placeholders; do not guess them. Be concrete and brief.";
+may be masked as placeholders; do not guess them. Write SQL for the database the message names, \
+in its syntax and with features its version has. Be concrete and brief.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -81,6 +83,8 @@ pub struct Context {
     pub findings: Vec<Finding>,
     pub duration_us: Option<u64>,
     pub rows: Option<u64>,
+    /// The listener's engine.
+    pub engine: Engine,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -141,9 +145,27 @@ fn plan_text(node: &Value, depth: usize, out: &mut String) {
     }
 }
 
+/// The database as the prompt names it: the engine, and the version when a plan carries it.
+fn database(engine: Engine, plan: Option<&Value>) -> String {
+    let version = plan
+        .and_then(|p| p.get("serverVersion"))
+        .and_then(Value::as_str);
+    match (engine, version) {
+        (Engine::Postgres, Some(v)) => format!("PostgreSQL {v}"),
+        (Engine::Postgres, None) => "PostgreSQL".to_owned(),
+        // MariaDB reports versions such as `11.8.2-MariaDB-ubu2404`.
+        (Engine::MySql, Some(v)) if v.contains("MariaDB") => {
+            format!("MariaDB {}", v.split("-MariaDB").next().unwrap_or(v))
+        }
+        (Engine::MySql, Some(v)) => format!("MySQL {}", v.split('-').next().unwrap_or(v)),
+        (Engine::MySql, None) => "MySQL or MariaDB".to_owned(),
+    }
+}
+
 /// The prompt, as it will be sent. The confirmation dialog shows exactly this.
 pub fn build_prompt(ctx: &Context) -> Prompt {
-    let mut user = String::from("Query:\n```sql\n");
+    let mut user = format!("Database: {}\n\n", database(ctx.engine, ctx.plan.as_ref()));
+    user.push_str("Query:\n```sql\n");
     user.push_str(&clip(ctx.sql.trim()));
     user.push_str("\n```\n");
     if let Some(us) = ctx.duration_us {
@@ -155,9 +177,14 @@ pub fn build_prompt(ctx: &Context) -> Prompt {
     if let Some(params) = ctx.params.as_ref().filter(|p| !p.is_empty()) {
         user.push_str("\nParameters (masked as set in QueryTap):\n");
         for (i, p) in params.iter().enumerate() {
+            // MySQL placeholders are `?`, numbered here in the order they appear.
+            let name = match ctx.engine {
+                Engine::Postgres => format!("${}", i + 1),
+                Engine::MySql => format!("? #{}", i + 1),
+            };
             match p {
-                Some(v) => user.push_str(&format!("${} = {v}\n", i + 1)),
-                None => user.push_str(&format!("${} = NULL\n", i + 1)),
+                Some(v) => user.push_str(&format!("{name} = {v}\n")),
+                None => user.push_str(&format!("{name} = NULL\n")),
             }
         }
     }
@@ -423,7 +450,33 @@ mod tests {
             }],
             duration_us: Some(1500),
             rows: Some(1),
+            engine: Engine::Postgres,
         }
+    }
+
+    #[test]
+    fn prompt_names_the_database() {
+        assert!(
+            build_prompt(&ctx())
+                .user
+                .starts_with("Database: PostgreSQL\n")
+        );
+        let mut c = ctx();
+        c.engine = Engine::MySql;
+        c.sql = "select * from orders where id = ?".into();
+        let p = build_prompt(&c).user;
+        assert!(p.starts_with("Database: MySQL or MariaDB\n"), "{p}");
+        assert!(p.contains("? #1 = 42"));
+        c.plan = Some(
+            json!({"serverVersion": "11.8.2-MariaDB-ubu2404", "root": {"kind": "Table scan"}}),
+        );
+        assert!(
+            build_prompt(&c)
+                .user
+                .starts_with("Database: MariaDB 11.8.2\n")
+        );
+        c.plan = Some(json!({"serverVersion": "8.4.7", "root": {"kind": "Table scan"}}));
+        assert!(build_prompt(&c).user.starts_with("Database: MySQL 8.4.7\n"));
     }
 
     #[test]
