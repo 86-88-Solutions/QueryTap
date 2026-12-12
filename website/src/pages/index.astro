@@ -16,12 +16,12 @@ import listeners from '../assets/landing/listeners.png';
 const repo = 'https://github.com/86-88-Solutions/QueryTap';
 const title = 'QueryTap: see every query your app sends';
 const description =
-  'QueryTap is a free, open source desktop app that sits between your app and PostgreSQL. It logs each query and flags slow queries, N+1 patterns, risky query shapes and long transactions.';
+  'QueryTap is a free, open source desktop app that sits between your app and your database: PostgreSQL, MySQL or MariaDB. It logs each query and flags slow queries, N+1 patterns, risky query shapes and long transactions.';
 
 const features = [
   {
     title: 'Transparent proxy',
-    body: 'Add a listener, point your app at a local port, and QueryTap forwards every message to PostgreSQL unchanged. No code changes and no drivers to swap.',
+    body: 'Add a listener, point your app at a local port, and QueryTap forwards every message to your database unchanged. No code changes and no drivers to swap.',
   },
   {
     title: 'Query log',
@@ -58,7 +58,7 @@ const features = [
 ];
 
 const steps = [
-  { n: '1', title: 'Add a listener', body: 'Pick a local port and your PostgreSQL host.' },
+  { n: '1', title: 'Add a listener', body: 'Pick a local port and your database host.' },
   { n: '2', title: 'Point your app at it', body: 'Change the host and port in your connection string. Nothing else.' },
   { n: '3', title: 'Watch the log', body: 'Queries stream in. Problems get flagged as they happen.' },
 ];
@@ -98,7 +98,7 @@ const steps = [
           <Logo size={28} />
           <span>QueryTap</span>
         </a>
-        <span class="tagline">SQL probe for PostgreSQL</span>
+        <span class="tagline">SQL probe for PostgreSQL and MySQL</span>
         <nav aria-label="Main">
           <a href="/docs/">Docs</a>
           <a href={repo}>GitHub</a>
@@ -113,18 +113,18 @@ const steps = [
     <main id="main">
       <section class="hero wrap">
         <div class="hero-copy">
-          <p class="status"><span class="led" aria-hidden="true"></span>Version 0.2.0 is out</p>
+          <p class="status"><span class="led" aria-hidden="true"></span>Version 0.4.0 is out</p>
           <h1>See every query your app sends.</h1>
           <p class="lede">
-            QueryTap is a free, open source desktop app that sits between your app and PostgreSQL.
-            It logs every query your app runs, and flags slow queries, N+1 patterns, risky query shapes and
+            QueryTap is a free, open source desktop app that sits between your app and your
+            PostgreSQL, MySQL or MariaDB database. It logs every query your app runs, and flags slow queries, N+1 patterns, risky query shapes and
             long transactions while you work.
           </p>
           <div class="ctas">
-            <a class="btn primary" href={`${repo}/releases/latest`}>Download 0.2.0</a>
+            <a class="btn primary" href={`${repo}/releases/latest`}>Download 0.4.0</a>
             <a class="btn" href="/docs/">Read the docs</a>
           </div>
-          <p class="meta">PostgreSQL / Windows · macOS · Linux / MIT or Apache-2.0</p>
+          <p class="meta">PostgreSQL · MySQL · MariaDB / Windows · macOS · Linux / MIT or Apache-2.0</p>
         </div>
         <figure class="scope">
           <Image src={queryLog} alt="The QueryTap query log with a slow query selected and its details beside the list" widths={[640, 1280, 2000]} sizes="(max-width: 900px) 100vw, 700px" loading="eager" />

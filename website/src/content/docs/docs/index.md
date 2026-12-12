@@ -3,7 +3,7 @@ title: Introduction
 description: What QueryTap is, who it is for and what it does.
 ---
 
-QueryTap is a free, open source desktop app for Windows, macOS and Linux. It runs as a transparent proxy between your application and a PostgreSQL database. Every query passes through it, so you get a full log of what your app sends, with problems flagged as they happen.
+QueryTap is a free, open source desktop app for Windows, macOS and Linux. It runs as a transparent proxy between your application and a PostgreSQL, MySQL or MariaDB database. Every query passes through it, so you get a full log of what your app sends, with problems flagged as they happen.
 
 ![The QueryTap query log with a slow query selected](../../../assets/screenshots/query-log/query-log.png)
 

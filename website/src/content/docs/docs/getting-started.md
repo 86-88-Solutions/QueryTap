@@ -3,7 +3,7 @@ title: Getting started
 description: Install QueryTap and capture your first queries.
 ---
 
-QueryTap works with PostgreSQL. It connects to the server over plain TCP.
+QueryTap works with PostgreSQL, MySQL and MariaDB. This guide uses PostgreSQL. For MySQL and MariaDB, see [MySQL and MariaDB](/docs/mysql/).
 
 ## Install
 
