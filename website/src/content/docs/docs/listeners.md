@@ -7,7 +7,7 @@ _Added in 0.1.0. Capture levels were added in 0.2.0. The database engine choice 
 
 A listener is one local port that QueryTap accepts connections on, tied to one PostgreSQL, MySQL or MariaDB server. Run several at once, for example one per service or one per database.
 
-![The Listeners screen with two running listeners and their local and upstream addresses](../../../assets/screenshots/listeners/listeners.png)
+![The Listeners screen with two PostgreSQL listeners and one MySQL listener, their engine, local and upstream addresses](../../../assets/screenshots/listeners/listeners.png)
 
 ## Add or edit a listener
 

@@ -15,6 +15,8 @@ Choose **Add listener** and set **Database engine** to **MySQL or MariaDB**. The
 mysql://USER:PASSWORD@127.0.0.1:3307/DATABASE
 ```
 
+![The Edit listener form for a MySQL listener on port 3307 with the database engine set to MySQL or MariaDB and the upstream server on localhost:3306](../../../assets/screenshots/mysql/edit-listener.png)
+
 Each listener speaks one protocol. To watch PostgreSQL and MySQL at the same time, add one listener for each.
 
 ## What QueryTap captures
