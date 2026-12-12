@@ -1,0 +1,230 @@
+//! `EXPLAIN` against real MySQL and MariaDB servers. Run with
+//! `QUERYTAP_TEST_MYSQL=mysql://root:root@127.0.0.1:3306/` and/or
+//! `QUERYTAP_TEST_MARIADB=mysql://root:root@127.0.0.1:3307/`, then
+//! `cargo test -p querytap-explain --test mysql -- --ignored`.
+
+use mysql_async::prelude::*;
+use mysql_async::{Conn, Opts};
+use querytap_explain::{Engine, Kind, Plan, PlanNode, Target, explain, findings};
+use querytap_proxy::{TlsConfig, TlsMode, Upstream};
+
+fn servers() -> Vec<(&'static str, Opts)> {
+    let found: Vec<_> = ["QUERYTAP_TEST_MYSQL", "QUERYTAP_TEST_MARIADB"]
+        .into_iter()
+        .filter_map(|var| {
+            let url = std::env::var(var).ok()?;
+            Some((var, Opts::from_url(&url).expect("mysql:// URL")))
+        })
+        .collect();
+    assert!(
+        !found.is_empty(),
+        "set QUERYTAP_TEST_MYSQL or QUERYTAP_TEST_MARIADB to mysql://user:password@host:port/"
+    );
+    found
+}
+
+fn target(opts: &Opts, database: &str) -> Target {
+    Target {
+        host: opts.ip_or_hostname().to_string(),
+        port: opts.tcp_port(),
+        user: opts.user().unwrap_or("root").to_owned(),
+        database: database.to_owned(),
+        password: opts.pass().unwrap_or_default().to_owned(),
+        tls: None,
+    }
+}
+
+/// A fresh database `name` with an `orders` table of `rows` rows, indexed on `customer_id`.
+async fn setup(opts: &Opts, name: &str, rows: u32) -> Conn {
+    let mut conn = Conn::new(opts.clone()).await.unwrap();
+    conn.query_drop(format!(
+        "DROP DATABASE IF EXISTS {name}; CREATE DATABASE {name}; USE {name};
+         CREATE TABLE orders (id INT PRIMARY KEY AUTO_INCREMENT, customer_id INT,
+             status VARCHAR(20), total DECIMAL(10,2), KEY customer_id (customer_id))"
+    ))
+    .await
+    .unwrap();
+    let mut done = 0;
+    while done < rows {
+        let batch = (rows - done).min(1000);
+        let values: Vec<String> = (done..done + batch)
+            .map(|i| {
+                let status = if i % 50 == 0 { "open" } else { "done" };
+                format!("({}, '{status}', {}.50)", i % 300, i % 97)
+            })
+            .collect();
+        conn.query_drop(format!(
+            "INSERT INTO orders (customer_id, status, total) VALUES {}",
+            values.join(",")
+        ))
+        .await
+        .unwrap();
+        done += batch;
+    }
+    conn.query_drop("ANALYZE TABLE orders").await.unwrap();
+    conn
+}
+
+fn walk<'a>(node: &'a PlanNode, out: &mut Vec<&'a PlanNode>) {
+    out.push(node);
+    for child in &node.children {
+        walk(child, out);
+    }
+}
+
+fn nodes(plan: &Plan) -> Vec<&PlanNode> {
+    let mut out = Vec::new();
+    walk(&plan.root, &mut out);
+    out
+}
+
+#[tokio::test]
+#[ignore = "needs a database"]
+async fn full_scans_get_an_index_suggestion() {
+    for (name, opts) in servers() {
+        setup(&opts, "qt_explain_scan", 20_000).await;
+        let t = target(&opts, "qt_explain_scan");
+        let plan = explain(
+            Engine::MySql,
+            &t,
+            "select * from orders o where o.status = 'open';",
+            false,
+            false,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(!plan.analyzed, "{name}");
+        assert_eq!(plan.engine, Engine::MySql);
+        let scan = nodes(&plan)
+            .into_iter()
+            .find(|n| n.kind == "Table scan")
+            .unwrap_or_else(|| panic!("{name}: no table scan in {plan:#?}"));
+        assert_eq!(scan.table.as_ref().unwrap().name, "orders", "{name}");
+        let found = findings(&plan);
+        let full = found
+            .iter()
+            .find(|f| f.kind == Kind::FullScan)
+            .unwrap_or_else(|| panic!("{name}: no full scan finding in {plan:#?}"));
+        let suggestion = full.suggestion.as_deref().unwrap_or_default();
+        assert!(
+            suggestion.starts_with("CREATE INDEX idx_orders_status ON ")
+                && suggestion.ends_with("orders (status);"),
+            "{name}: {suggestion}"
+        );
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs a database"]
+async fn analyze_reports_timings_for_index_lookups() {
+    for (name, opts) in servers() {
+        setup(&opts, "qt_explain_analyze", 2_000).await;
+        let t = target(&opts, "qt_explain_analyze");
+        let plan = explain(
+            Engine::MySql,
+            &t,
+            "select * from orders where customer_id = 3",
+            true,
+            false,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(plan.analyzed, "{name}");
+        let lookup = nodes(&plan)
+            .into_iter()
+            .find(|n| n.kind == "Index lookup")
+            .unwrap_or_else(|| panic!("{name}: no index lookup in {plan:#?}"));
+        assert!(lookup.actual_rows.is_some(), "{name}: {lookup:#?}");
+        assert!(lookup.actual_ms.is_some(), "{name}: {lookup:#?}");
+        assert!(findings(&plan).is_empty(), "{name}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs a database"]
+async fn analyze_on_a_write_needs_confirmation_and_rolls_back() {
+    for (name, opts) in servers() {
+        let mut conn = setup(&opts, "qt_explain_write", 100).await;
+        let t = target(&opts, "qt_explain_write");
+        let sql = "update orders set total = 0 where customer_id = 1";
+        let refused = explain(Engine::MySql, &t, sql, true, false).await;
+        assert!(
+            refused.unwrap_err().to_string().contains("writes data"),
+            "{name}"
+        );
+        explain(Engine::MySql, &t, sql, true, true)
+            .await
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        let zeroed: Option<i64> = conn
+            .query_first("SELECT COUNT(*) FROM orders WHERE total = 0")
+            .await
+            .unwrap();
+        assert_eq!(zeroed, Some(0), "{name}: the update was not rolled back");
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs a database"]
+async fn server_errors_are_readable() {
+    for (name, opts) in servers() {
+        setup(&opts, "qt_explain_errors", 0).await;
+        let t = target(&opts, "qt_explain_errors");
+        let e = explain(Engine::MySql, &t, "select * from missing", false, false)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("missing"), "{name}: {e}");
+        let mut bad = target(&opts, "qt_explain_errors");
+        bad.password = "wrong".into();
+        let e = explain(Engine::MySql, &bad, "select 1", false, false)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.starts_with("Could not log in: Access denied"),
+            "{name}: {e}"
+        );
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs a database"]
+async fn logs_in_with_a_new_user_with_and_without_tls() {
+    for (name, opts) in servers() {
+        let mut conn = setup(&opts, "qt_explain_login", 10).await;
+        let mariadb = conn.server_version().0 >= 10;
+        let plugin = if mariadb {
+            ""
+        } else {
+            "WITH caching_sha2_password"
+        };
+        conn.query_drop(format!(
+            "DROP USER IF EXISTS 'qt_explain'@'%';
+             CREATE USER 'qt_explain'@'%' IDENTIFIED {plugin} BY 'explain-pw';
+             GRANT SELECT ON qt_explain_login.* TO 'qt_explain'@'%';
+             FLUSH PRIVILEGES"
+        ))
+        .await
+        .unwrap();
+        let mut t = target(&opts, "qt_explain_login");
+        t.user = "qt_explain".into();
+        t.password = "explain-pw".into();
+        // The first login after FLUSH PRIVILEGES needs the full exchange: RSA without TLS.
+        for _ in 0..2 {
+            explain(Engine::MySql, &t, "select * from orders", false, false)
+                .await
+                .unwrap_or_else(|e| panic!("{name} plain: {e}"));
+        }
+        conn.query_drop("FLUSH PRIVILEGES").await.unwrap();
+        let config = TlsConfig {
+            mode: TlsMode::NoVerify,
+            ..TlsConfig::default()
+        };
+        t.tls = Upstream::new(&t.host, &config).unwrap();
+        for _ in 0..2 {
+            explain(Engine::MySql, &t, "select * from orders", false, false)
+                .await
+                .unwrap_or_else(|e| panic!("{name} TLS: {e}"));
+        }
+    }
+}

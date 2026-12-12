@@ -1,13 +1,12 @@
 use std::collections::HashSet;
 
+use crate::plan::{full_scan, indexed};
 use crate::{Plan, PlanNode};
 
 /// A plan is worse when its total cost grows by this factor...
 pub const COST_FACTOR: f64 = 2.0;
 /// ...and by at least this much, so a tiny plan does not flap on small changes.
 pub const COST_FLOOR: f64 = 100.0;
-
-const INDEXED: [&str; 3] = ["Index Scan", "Index Only Scan", "Bitmap Heap Scan"];
 
 fn walk<'a>(node: &'a PlanNode, out: &mut Vec<&'a PlanNode>) {
     out.push(node);
@@ -39,10 +38,10 @@ pub fn worse(old: &Plan, new: &Plan) -> Option<String> {
     let (mut before, mut after) = (Vec::new(), Vec::new());
     walk(&old.root, &mut before);
     walk(&new.root, &mut after);
-    let indexed = tables(&before, |k| INDEXED.contains(&k));
-    let still_indexed = tables(&after, |k| INDEXED.contains(&k));
-    let scanned = tables(&after, |k| k == "Seq Scan");
-    if let Some(t) = indexed
+    let was_indexed = tables(&before, indexed);
+    let still_indexed = tables(&after, indexed);
+    let scanned = tables(&after, full_scan);
+    if let Some(t) = was_indexed
         .iter()
         .find(|t| scanned.contains(t) && !still_indexed.contains(t))
     {
@@ -85,6 +84,7 @@ mod tests {
 
     fn plan(root: PlanNode) -> Plan {
         Plan {
+            engine: crate::Engine::Postgres,
             root,
             analyzed: false,
             planning_ms: None,
@@ -117,7 +117,12 @@ mod tests {
 
     #[test]
     fn an_index_turned_scan_is_worse_even_when_cheap() {
-        for kind in INDEXED {
+        for kind in [
+            "Index Scan",
+            "Index Only Scan",
+            "Bitmap Heap Scan",
+            "Index lookup",
+        ] {
             let old = plan(node(
                 "Nested Loop",
                 None,

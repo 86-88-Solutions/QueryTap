@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use querytap_explain::{Engine, Kind, Plan, explain, explainable, findings, worse, writes};
+use querytap_explain::{Kind, Plan, explain, explainable, findings, worse, writes};
 use querytap_store::{Issue, QueryRecord, Rule, Store, inline_params};
 use tauri::async_runtime::Mutex as AsyncMutex;
 use tracing::warn;
@@ -102,10 +102,11 @@ async fn run(
         return Ok(());
     }
     let password = password(listener)?.ok_or("no password saved for the EXPLAIN login")?;
+    let engine = def.engine;
     let target = target(def, config.user, config.database, password)?;
     // Only a read runs under ANALYZE. A write gets the estimated plan and never executes.
-    let analyze = config.analyze && !writes(sql);
-    let plan = explain(Engine::Postgres, &target, sql, analyze, false)
+    let analyze = config.analyze && !writes(engine, sql);
+    let plan = explain(engine, &target, sql, analyze, false)
         .await
         .map_err(|e| e.to_string())?;
     let previous = {
