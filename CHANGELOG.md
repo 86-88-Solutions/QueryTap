@@ -22,6 +22,21 @@ At release time, rename "Unreleased" to the version and date, for example
 The release workflow uses that section as the GitHub release notes.
 -->
 
+## [0.4.0] - 2026-12-12
+
+This release adds MySQL and MariaDB. Pick the engine per listener, and the query log, detection rules, CI mode, Explain, blocked sessions and Ask AI work on MySQL 8 and MariaDB the same way as on PostgreSQL. See [MySQL and MariaDB](https://querytap.app/docs/mysql/) to start.
+
+### Added
+
+- Proxy MySQL and MariaDB. Set a listener's database engine to MySQL or MariaDB, point your app at its port, and QueryTap records every query, prepared statement, parameter and transaction. `caching_sha2_password` and `mysql_native_password` logins pass through unchanged. See [MySQL and MariaDB](https://querytap.app/docs/mysql/). (#105, #108)
+- Client TLS and upstream TLS work on MySQL listeners, on each side on its own, including `caching_sha2_password` logins when only one side uses TLS. See [TLS](https://querytap.app/docs/mysql/#tls). (#107)
+- Detection rules read MySQL syntax on MySQL listeners, MySQL deadlocks and lock wait timeouts show up as lock conflicts, and Copy with values fills `?` placeholders. See [Detection rules](https://querytap.app/docs/mysql/#detection-rules). (#110)
+- CI mode takes `--engine mysql`, or `engine = "mysql"` in `querytap.toml`, to test against MySQL or MariaDB. See [CI mode](https://querytap.app/docs/ci-mode/). (#109)
+- Explain, auto-EXPLAIN, index suggestions and plan history work on MySQL and MariaDB, with `EXPLAIN ANALYZE` on MySQL 8.3 or newer and `ANALYZE` on MariaDB. See [MySQL and MariaDB](https://querytap.app/docs/explain/#mysql-and-mariadb). (#112)
+- The Blocked by another session issue works on MySQL and MariaDB and shows the blocking session and its query. See [Blocked by another session](https://querytap.app/docs/explain/#blocked-by-another-session). (#113)
+- Ask AI tells the model which database and version a plan comes from, so its SQL and index advice use MySQL or MariaDB syntax. See [Ask AI](https://querytap.app/docs/ask-ai/). (#114)
+- Every change is tested against MySQL 8.4 and MariaDB 11 with the mysql client, mysql2, PyMySQL and Connector/J. See [Tested clients](https://querytap.app/docs/mysql/#tested-clients). (#111)
+
 ## [0.3.0] - 2026-12-12
 
 This release adds a headless CI mode, N+1 burst detection, 17 more detection rules, Explain with auto-EXPLAIN, index suggestions and plan history, query log export, and Ask AI. See [CI mode](https://querytap.app/docs/ci-mode/) and [Explain a query](https://querytap.app/docs/explain/) to start.
