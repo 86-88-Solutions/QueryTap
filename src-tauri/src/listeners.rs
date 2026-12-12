@@ -49,7 +49,7 @@ impl Listeners {
             let bind = bind_addr(def)?;
             let config = ListenerConfig {
                 id: def.id,
-                engine: querytap_proxy::Engine::Postgres,
+                engine: def.engine,
                 bind,
                 upstream: upstream_addr(def),
                 capture: Capture::new(def.capture, masking)?,
@@ -207,6 +207,7 @@ mod tests {
         ListenerDef {
             id: 1,
             name: "orders-db".into(),
+            engine: querytap_proxy::Engine::Postgres,
             bind_host: "127.0.0.1".into(),
             bind_port,
             upstream_host: "localhost".into(),

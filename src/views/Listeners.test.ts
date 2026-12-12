@@ -7,6 +7,7 @@ import Listeners from './Listeners.svelte';
 const orders: ListenerStatus = {
   id: 1,
   name: 'orders-db',
+  engine: 'postgres',
   bindHost: '127.0.0.1',
   bindPort: 6543,
   upstreamHost: 'localhost',
@@ -49,6 +50,7 @@ test('lists listeners with status and connections', async () => {
       ...orders,
       id: 2,
       name: 'billing',
+      engine: 'postgres',
       bindPort: 6544,
       state: 'error',
       error: 'Port 6544 is already in use.',
@@ -81,6 +83,7 @@ test('adds a listener on the next free port', async () => {
       def: {
         id: 0,
         name: 'reports',
+        engine: 'postgres',
         bindHost: '127.0.0.1',
         bindPort: 6544,
         upstreamHost: 'localhost',

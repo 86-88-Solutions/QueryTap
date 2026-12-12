@@ -6,6 +6,7 @@ fn saves_updates_and_deletes_listeners() {
     let def = ListenerDef {
         id: 0,
         name: "orders-db".into(),
+        engine: querytap_proxy::Engine::Postgres,
         bind_host: "127.0.0.1".into(),
         bind_port: 6543,
         upstream_host: "localhost".into(),
@@ -25,6 +26,7 @@ fn saves_updates_and_deletes_listeners() {
     assert!(saved.id > 0);
     let renamed = ListenerDef {
         name: "orders".into(),
+        engine: querytap_proxy::Engine::MySql,
         ..saved.clone()
     };
     assert_eq!(store.save_listener(&renamed).unwrap().id, saved.id);

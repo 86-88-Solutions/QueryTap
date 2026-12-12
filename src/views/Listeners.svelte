@@ -1,7 +1,7 @@
 <script lang="ts">
   import { listen } from '@tauri-apps/api/event';
   import { onDestroy, onMount } from 'svelte';
-  import { api, type ListenerDef, type ListenerStatus } from '../lib/api';
+  import { api, type Engine, type ListenerDef, type ListenerStatus } from '../lib/api';
   import ListenerForm from './ListenerForm.svelte';
 
   let listeners = $state<ListenerStatus[]>([]);
@@ -39,6 +39,7 @@
     editing = {
       id: 0,
       name: '',
+      engine: 'postgres',
       bindHost: '127.0.0.1',
       bindPort: port,
       upstreamHost: 'localhost',
@@ -54,6 +55,10 @@
       clientTlsCert: '',
       clientTlsKey: '',
     };
+  }
+
+  function engineName(engine: Engine) {
+    return engine === 'mysql' ? 'MySQL' : 'PostgreSQL';
   }
 
   function host(h: string) {
@@ -116,6 +121,7 @@
           <thead>
             <tr>
               <th>Listener</th>
+              <th>Engine</th>
               <th>Local</th>
               <th>Upstream</th>
               <th>Status</th>
@@ -127,6 +133,7 @@
             {#each listeners as l (l.id)}
               <tr>
                 <td class="name">{l.name}</td>
+                <td>{engineName(l.engine)}</td>
                 <td class="mono">{host(l.bindHost)}:{l.bindPort}</td>
                 <td class="mono">{host(l.upstreamHost)}:{l.upstreamPort}</td>
                 <td>
