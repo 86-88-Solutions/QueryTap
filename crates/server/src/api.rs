@@ -22,6 +22,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/healthz", get(|| async { "ok" }))
         .route("/readyz", get(ready))
         .route("/v1/info", get(info))
+        .route("/v1/events", get(crate::events::upgrade))
         .route("/v1/{command}", post(call))
         .with_state(app)
 }
