@@ -85,3 +85,45 @@
 | large | value-1MB | b10 | 4 | resp | 385 | 10.377 | 9.88 | 15.17 | 18.50 | 35 | 6 | 0 |
 | large | value-16MB | b10 | 4 | resp | 26 | 153.258 | 153.02 | 179.16 | 189.07 | 30 | 6 | 0 |
 | large | rows-1k | b10 | 4 | resp-all | 2213 | 1.807 | 1.63 | 3.19 | 4.41 | 103 | 8 | 0 |
+
+## querytapd, 2026-12-14
+
+`GROUPS_="server churn slow soak" bench/run.sh` on the same 4 vCPU machine, PostgreSQL 17 in Docker, REPEAT=3. Gate result from `bench/gate.py`:
+
+| check | target | result | pass |
+|---|---|---|---|
+| Throughput, 10 clients | >= 90% of the desktop engine | 89% (22160 / 24876 tps) | NO |
+| Throughput, 50 clients | >= 90% of the desktop engine | 96% (32337 / 33630 tps) | yes |
+| p99 at 5,000/s | <= +1 ms over direct | +0.72 ms (1.25 vs 0.53) | yes |
+| No lost captures at 5,000/s | 0 dropped | 0 dropped | yes |
+| Soak at 2,000/s | < 50 MB growth, 0 dropped | 0 MB growth, 0 dropped | yes |
+| One slow event client | <= 5% tps, slow one lags, others don't | 6.1% tps lost, lagged fast/server 0/1, 0/1, 0/1 | NO |
+| Connection churn | >= 70% of direct | 92% (189 / 205 per s) | yes |
+
+Two checks missed by a small margin in this run. An earlier run of the same code passed the throughput checks at 105% and 94%, so runs on this shared machine vary by about 10%. Rows:
+
+| group | workload | db | clients | variant | tps | avg ms | p50 ms | p95 ms | p99 ms | proxy cpu % | proxy peak MB | dropped | lagged fast/server | rss growth MB |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| server | select-prepared | b10 | 10 | core | 24135 | 0.414 | 0.37 | 0.68 | 0.95 | 131 | 38 | 31946 | 0/0 | - |
+| server | select-prepared | b10 | 10 | server | 21288 | 0.470 | 0.41 | 0.81 | 1.66 | 134 | 42 | 8738 | 0/0 | - |
+| server | select-prepared | b10 | 10 | core | 24876 | 0.402 | 0.36 | 0.66 | 0.95 | 134 | 38 | 19284 | 0/0 | - |
+| server | select-prepared | b10 | 10 | server | 22160 | 0.451 | 0.40 | 0.76 | 1.54 | 135 | 42 | 23845 | 0/0 | - |
+| server | select-prepared | b10 | 10 | core | 26072 | 0.384 | 0.34 | 0.62 | 0.90 | 130 | 38 | 47577 | 0/0 | - |
+| server | select-prepared | b10 | 10 | server | 22280 | 0.449 | 0.39 | 0.77 | 1.47 | 136 | 42 | 29738 | 0/0 | - |
+| server | select-prepared | b10 | 50 | core | 35885 | 1.393 | 1.24 | 2.48 | 3.59 | 110 | 39 | 232268 | 0/0 | - |
+| server | select-prepared | b10 | 50 | server | 30101 | 1.661 | 1.49 | 2.99 | 4.30 | 109 | 42 | 203867 | 0/0 | - |
+| server | select-prepared | b10 | 50 | core | 30890 | 1.619 | 1.48 | 2.75 | 3.69 | 111 | 39 | 188441 | 0/0 | - |
+| server | select-prepared | b10 | 50 | server | 32606 | 1.533 | 1.36 | 2.83 | 4.09 | 111 | 42 | 224838 | 0/0 | - |
+| server | select-prepared | b10 | 50 | core | 33630 | 1.487 | 1.35 | 2.56 | 3.53 | 115 | 39 | 193070 | 0/0 | - |
+| server | select-prepared | b10 | 50 | server | 32337 | 1.546 | 1.41 | 2.69 | 3.67 | 116 | 43 | 205930 | 0/0 | - |
+| server | select-prepared-5k | b10 | 10 | direct | 4991 | 0.252 | 0.24 | 0.37 | 0.53 | - | - | - | - | - |
+| server | select-prepared-5k | b10 | 10 | server | 4997 | 0.491 | 0.43 | 0.87 | 1.25 | 114 | 32 | 0 | 0/0 | - |
+| churn | select-connect | b10 | 10 | direct | 205 | 48.865 | 22.72 | 45.35 | 51.19 | - | - | - | - | - |
+| churn | select-connect | b10 | 10 | server | 189 | 52.845 | 24.21 | 49.18 | 56.12 | 16 | 21 | 0 | 0/0 | - |
+| slow | select-prepared | b10 | 10 | server | 24049 | 0.416 | 0.36 | 0.70 | 1.39 | 133 | 42 | 50943 | 0/0 | - |
+| slow | select-prepared | b10 | 10 | server-slow | 24614 | 0.406 | 0.35 | 0.69 | 1.36 | 135 | 45 | 50668 | 0/1 | - |
+| slow | select-prepared | b10 | 10 | server | 23380 | 0.428 | 0.37 | 0.77 | 1.34 | 139 | 41 | 9236 | 0/0 | - |
+| slow | select-prepared | b10 | 10 | server-slow | 22543 | 0.444 | 0.38 | 0.80 | 1.53 | 134 | 105 | 34550 | 0/1 | - |
+| slow | select-prepared | b10 | 10 | server | 24000 | 0.417 | 0.36 | 0.72 | 1.39 | 138 | 41 | 27452 | 0/0 | - |
+| slow | select-prepared | b10 | 10 | server-slow | 20974 | 0.477 | 0.42 | 0.80 | 1.62 | 134 | 91 | 24540 | 0/1 | - |
+| soak | select-prepared-2k | b10 | 10 | server | 1999 | 0.426 | 0.39 | 0.69 | 1.02 | 67 | 32 | 0 | 0/0 | 0 |
