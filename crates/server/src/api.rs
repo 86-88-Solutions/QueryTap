@@ -1,19 +1,27 @@
 //! The HTTP API. Each desktop command is `POST /v1/<command>` with the same arguments as a JSON
 //! object, so the app's calls map one to one.
 
+//!
+//! Every call but `/healthz`, `/readyz` and `/v1/info` needs `Authorization: Bearer <token>`.
+//! The WebSocket at `/v1/events` takes its token in its first message.
+
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::extract::{ConnectInfo, Path, State};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use querytap_explain::Engine;
+use querytap_store::{QueryFilter, QueryRecord};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
 use crate::App;
+use crate::auth::{self, Caller, Role};
+use crate::mask::ViewerMask;
+use crate::tls::Peer;
 
 pub const API_VERSION: u32 = 1;
 
@@ -60,12 +68,34 @@ async fn ready(State(app): State<Arc<App>>) -> Response {
     }
 }
 
-async fn info() -> Json<Value> {
-    Json(json!({
+/// The server version. With a valid token it also says who the caller is.
+async fn info(State(app): State<Arc<App>>, headers: HeaderMap) -> Json<Value> {
+    let mut info = json!({
         "version": env!("CARGO_PKG_VERSION"),
         "apiVersion": API_VERSION,
         "engines": [Engine::Postgres, Engine::MySql],
-    }))
+    });
+    if let Ok(caller) = authenticate(&app, &headers) {
+        info["caller"] = json!({ "name": caller.name, "role": caller.role });
+    }
+    Json(info)
+}
+
+fn unauthorized(message: &str) -> Error {
+    Error(StatusCode::UNAUTHORIZED, message.into())
+}
+
+/// The caller behind the request's bearer token.
+fn authenticate(app: &App, headers: &HeaderMap) -> Result<Caller, Error> {
+    let value = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .ok_or_else(|| unauthorized("Send a token in the Authorization header."))?;
+    let token = value
+        .strip_prefix("Bearer ")
+        .ok_or_else(|| unauthorized("Use Authorization: Bearer <token>."))?;
+    auth::check(&app.core.store(), token.trim(), querytap_core::now_ms())
+        .ok_or_else(|| unauthorized("The token is unknown, revoked or expired."))
 }
 
 /// Reads one named argument, as the app sends it.
@@ -76,23 +106,51 @@ fn arg<T: DeserializeOwned>(args: &Map<String, Value>, name: &str) -> Result<T, 
 
 async fn call(
     State(app): State<Arc<App>>,
+    ConnectInfo(Peer(peer)): ConnectInfo<Peer>,
     Path(command): Path<String>,
+    headers: HeaderMap,
     body: Option<Json<Map<String, Value>>>,
 ) -> Reply {
+    let caller = authenticate(&app, &headers)?;
+    if caller.role < auth::needed(&command) {
+        return Err(Error(
+            StatusCode::FORBIDDEN,
+            format!(
+                "{command} needs the {} role.",
+                auth::needed(&command).as_str()
+            ),
+        ));
+    }
     let args = body.map(|Json(a)| a).unwrap_or_default();
+    // Viewers only ever see masked values.
+    let mask = match caller.role {
+        Role::Viewer => Some(ViewerMask::new(&app.core)?),
+        _ => None,
+    };
     let core = &app.core;
     match command.as_str() {
         "listeners" => listeners(&app),
-        "queries" => ok(core
-            .store()
-            .queries(&arg(&args, "filter")?)
-            .map_err(store_err)?),
+        "queries" => {
+            let filter: QueryFilter = arg(&args, "filter")?;
+            match &mask {
+                Some(mask) => ok(viewer_queries(&app, mask, filter)?),
+                None => ok(core.store().queries(&filter).map_err(store_err)?),
+            }
+        }
         "query_stats" => ok(core
             .store()
             .query_stats(&arg(&args, "filter")?)
             .map_err(store_err)?),
         "rules" => ok(core.store().rules().map_err(store_err)?),
-        "issue_groups" => ok(core.store().issue_groups().map_err(store_err)?),
+        "issue_groups" => {
+            let mut groups = core.store().issue_groups().map_err(store_err)?;
+            if let Some(mask) = &mask {
+                for group in &mut groups {
+                    group.detail = mask.text(&group.detail);
+                }
+            }
+            ok(groups)
+        }
         "tuning" => ok(core.store().tuning().map_err(store_err)?),
         "masking" => ok(core.store().masking().map_err(store_err)?),
         "storage" => {
@@ -107,11 +165,17 @@ async fn call(
             .store()
             .plan_history(arg(&args, "query")?)
             .map_err(store_err)?),
-        "history_plan" => ok(core
-            .store()
-            .history_plan(arg(&args, "id")?)
-            .map_err(store_err)?),
-        "query_plan" => ok(core.store().plan(arg(&args, "id")?).map_err(store_err)?),
+        "history_plan" => {
+            let plan = core
+                .store()
+                .history_plan(arg(&args, "id")?)
+                .map_err(store_err)?;
+            ok(masked_plan(mask.as_ref(), plan))
+        }
+        "query_plan" => {
+            let plan = core.store().plan(arg(&args, "id")?).map_err(store_err)?;
+            ok(masked_plan(mask.as_ref(), plan))
+        }
         "auto_explain" => {
             let listener: u64 = arg(&args, "listener")?;
             let config = core.store().auto_explain(listener).map_err(store_err)?;
@@ -146,10 +210,102 @@ async fn call(
             let params: Vec<Option<String>> = arg(&args, "params")?;
             ok(querytap_store::inline_params(&sql, &params))
         }
+        "tokens" => ok(core.store().tokens().map_err(store_err)?),
+        "create_token" => {
+            let name: String = arg(&args, "name")?;
+            let role = Role::parse(&arg::<String>(&args, "role")?)?;
+            let expires_days: Option<u32> = arg(&args, "expiresDays")?;
+            let (token, record) = auth::create(
+                &core.store(),
+                &name,
+                role,
+                expires_days,
+                querytap_core::now_ms(),
+            )?;
+            let detail = format!("{} ({})", record.name, record.role);
+            app.audit(&caller.name, "token.create", &detail, Some(peer));
+            ok(json!({ "token": token, "record": record }))
+        }
+        "revoke_token" => {
+            let id: i64 = arg(&args, "id")?;
+            if !core.store().revoke_token(id).map_err(store_err)? {
+                return Err(Error(
+                    StatusCode::NOT_FOUND,
+                    format!("No token has id {id}."),
+                ));
+            }
+            app.audit(
+                &caller.name,
+                "token.revoke",
+                &format!("token {id}"),
+                Some(peer),
+            );
+            ok(json!({}))
+        }
+        "audit_log" => {
+            let before: Option<i64> = arg(&args, "before")?;
+            let limit: Option<usize> = arg(&args, "limit")?;
+            let limit = limit.unwrap_or(200).clamp(1, 1000);
+            ok(core.store().audit_log(before, limit).map_err(store_err)?)
+        }
         _ => Err(Error(
             StatusCode::NOT_FOUND,
             format!("{command} is not an API command."),
         )),
+    }
+}
+
+/// Most stored queries a viewer's text search reads.
+const VIEWER_SCAN: usize = 20_000;
+
+/// Queries as a viewer sees them. A text search matches the masked text, so a viewer can't
+/// probe for masked values.
+fn viewer_queries(
+    app: &App,
+    mask: &ViewerMask,
+    mut filter: QueryFilter,
+) -> Result<Vec<QueryRecord>, Error> {
+    let Some(text) = filter.text.take().filter(|t| !t.is_empty()) else {
+        let records = app.core.store().queries(&filter).map_err(store_err)?;
+        return Ok(records.into_iter().map(|r| mask.record(r)).collect());
+    };
+    let text = text.to_lowercase();
+    let want = if filter.limit == 0 {
+        1000
+    } else {
+        filter.limit
+    };
+    filter.limit = 1000;
+    let mut found = Vec::new();
+    let mut scanned = 0;
+    loop {
+        let page = app.core.store().queries(&filter).map_err(store_err)?;
+        let Some(oldest) = page.last().map(|r| r.id) else {
+            break;
+        };
+        let full = page.len() == filter.limit;
+        scanned += page.len();
+        for record in page {
+            let record = mask.record(record);
+            if record.sql.to_lowercase().contains(&text) {
+                found.push(record);
+                if found.len() == want {
+                    return Ok(found);
+                }
+            }
+        }
+        if !full || scanned >= VIEWER_SCAN {
+            break;
+        }
+        filter.before = Some(oldest);
+    }
+    Ok(found)
+}
+
+fn masked_plan(mask: Option<&ViewerMask>, plan: Option<Value>) -> Option<Value> {
+    match mask {
+        Some(mask) => plan.map(|p| mask.json(p)),
+        None => plan,
     }
 }
 

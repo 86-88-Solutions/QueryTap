@@ -233,6 +233,11 @@ impl ClientTls {
         Self::with_chain(mode, vec![CertificateDer::from(cert)], key)
     }
 
+    /// Accepts TLS connections with this certificate, for other servers that reuse it.
+    pub fn acceptor(&self) -> &TlsAcceptor {
+        &self.acceptor
+    }
+
     /// A ready-made certificate and key as PEM. The certificate text may hold the whole chain,
     /// server certificate first. Fails when the key does not match the certificate.
     pub fn from_pem(mode: ClientTlsMode, cert_pem: &[u8], key_pem: &[u8]) -> io::Result<Self> {

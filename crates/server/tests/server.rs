@@ -32,13 +32,26 @@ fn config(name: &str, listeners: &str) -> Config {
     .unwrap()
 }
 
+/// The admin token the server wrote on first start.
+fn admin(server: &Server) -> String {
+    std::fs::read_to_string(server.data_dir().join("initial-admin-token"))
+        .unwrap()
+        .trim()
+        .to_owned()
+}
+
 async fn call(server: &Server, command: &str, args: Value) -> (u16, Value) {
-    let res = reqwest::Client::new()
+    call_as(server, Some(&admin(server)), command, args).await
+}
+
+async fn call_as(server: &Server, token: Option<&str>, command: &str, args: Value) -> (u16, Value) {
+    let mut req = reqwest::Client::new()
         .post(format!("http://{}/v1/{command}", server.addr))
-        .json(&args)
-        .send()
-        .await
-        .unwrap();
+        .json(&args);
+    if let Some(token) = token {
+        req = req.bearer_auth(token);
+    }
+    let res = req.send().await.unwrap();
     (res.status().as_u16(), res.json().await.unwrap())
 }
 
@@ -125,6 +138,12 @@ async fn rejects_a_bad_first_event_message() {
     let server = Server::start(config("bad-hello", "")).await.unwrap();
     let mut socket = events(&server, json!("hello")).await;
     assert_eq!(next(&mut socket).await["type"], "error");
+    let mut socket = events(&server, json!({ "token": "qtp_nope" })).await;
+    let reply = next(&mut socket).await;
+    assert!(
+        reply["error"].as_str().unwrap().contains("token"),
+        "{reply}"
+    );
     server.shutdown().await;
 }
 
@@ -150,24 +169,167 @@ async fn restarts_keep_config_listener_ids() {
 }
 
 #[tokio::test]
-async fn refuses_an_api_beyond_loopback() {
+async fn needs_tls_beyond_loopback() {
     let mut config = config("lan", "");
     config.api.bind = "0.0.0.0:0".parse().unwrap();
     let err = Server::start(config).await.err().unwrap();
-    assert!(err.contains("loopback"), "{err}");
+    assert!(err.contains("needs TLS"), "{err}");
+}
+
+#[tokio::test]
+async fn serves_https_with_the_server_ca() {
+    let mut config = config("tls", "");
+    config.api.tls = Some(querytap_server::config::Tls {
+        self_signed: true,
+        ..Default::default()
+    });
+    let server = Server::start(config).await.unwrap();
+    assert!(server.tls);
+    let ca = std::fs::read(server.data_dir().join("local-ca.pem")).unwrap();
+    let client = reqwest::Client::builder()
+        .add_root_certificate(reqwest::Certificate::from_pem(&ca).unwrap())
+        .build()
+        .unwrap();
+    let url = format!("https://127.0.0.1:{}/v1/listeners", server.addr.port());
+    let res = client
+        .post(&url)
+        .bearer_auth(admin(&server))
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status().as_u16(), 200);
+    assert!(
+        reqwest::Client::new().post(&url).send().await.is_err(),
+        "unknown CA"
+    );
+    server.shutdown().await;
+}
+
+#[tokio::test]
+async fn tokens_roles_and_audit_log() {
+    let server = Server::start(config("tokens", "")).await.unwrap();
+    assert_eq!(call_as(&server, None, "listeners", json!({})).await.0, 401);
+    assert_eq!(
+        call_as(&server, Some("qtp_nope"), "listeners", json!({}))
+            .await
+            .0,
+        401
+    );
+    let info: Value = serde_json::from_str(&get(&server, "/v1/info").await.1).unwrap();
+    assert!(info.get("caller").is_none());
+
+    let (status, made) = call(
+        &server,
+        "create_token",
+        json!({ "name": "dashboards", "role": "viewer", "expiresDays": 30 }),
+    )
+    .await;
+    assert_eq!(status, 200, "{made}");
+    let viewer = made["token"].as_str().unwrap().to_owned();
+    assert_eq!(made["record"]["role"], "viewer");
+    assert!(made["record"]["expiresAtMs"].is_u64());
+
+    assert_eq!(
+        call_as(&server, Some(&viewer), "listeners", json!({}))
+            .await
+            .0,
+        200
+    );
+    let (status, error) = call_as(&server, Some(&viewer), "tokens", json!({})).await;
+    assert_eq!(status, 403);
+    assert_eq!(error["error"], "tokens needs the admin role.");
+    assert_eq!(
+        call(
+            &server,
+            "create_token",
+            json!({ "name": "x", "role": "root" })
+        )
+        .await
+        .0,
+        400
+    );
+
+    let (_, tokens) = call(&server, "tokens", json!({})).await;
+    let names: Vec<_> = tokens
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].clone())
+        .collect();
+    assert_eq!(names, [json!("initial admin"), json!("dashboards")]);
+    assert!(
+        !tokens.to_string().contains(&viewer),
+        "only hashes are kept"
+    );
+
+    let id = made["record"]["id"].clone();
+    assert_eq!(
+        call(&server, "revoke_token", json!({ "id": id })).await.0,
+        200
+    );
+    assert_eq!(
+        call(&server, "revoke_token", json!({ "id": id })).await.0,
+        404
+    );
+    assert_eq!(
+        call_as(&server, Some(&viewer), "listeners", json!({}))
+            .await
+            .0,
+        401
+    );
+
+    let (_, log) = call(&server, "audit_log", json!({})).await;
+    let actions: Vec<_> = log
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["action"].clone())
+        .collect();
+    assert_eq!(actions, [json!("token.revoke"), json!("token.create")]);
+    assert_eq!(log[1]["actor"], "initial admin");
+    assert_eq!(log[1]["detail"], "dashboards (viewer)");
+    assert_eq!(log[1]["address"], "127.0.0.1");
+    server.shutdown().await;
 }
 
 #[tokio::test]
 #[ignore = "needs PostgreSQL in QUERYTAP_TEST_PG"]
 async fn captures_postgres_queries() {
     let url = std::env::var("QUERYTAP_TEST_PG").expect("set QUERYTAP_TEST_PG");
-    let (server, pg) = postgres_server("postgres", &url).await;
+    let (server, pg) = postgres_server("postgres", &url, true).await;
     pg.simple_query("select 'querytapd' as marker")
+        .await
+        .unwrap();
+    pg.simple_query("select '4111 1111 1111 1111' as card")
         .await
         .unwrap();
 
     let found = wait_for(&server, "querytapd").await;
     assert_eq!(found["sql"], "select 'querytapd' as marker");
+    let raw = wait_for(&server, "4111 1111").await;
+    assert!(raw["sql"].as_str().unwrap().contains("4111 1111 1111 1111"));
+
+    // Captures keep raw values with masking off. A viewer still sees the card number masked, and can't find it by searching for it.
+    let (_, made) = call(
+        &server,
+        "create_token",
+        json!({ "name": "v", "role": "viewer" }),
+    )
+    .await;
+    let viewer = made["token"].as_str().unwrap();
+    let search = |text: &str| json!({ "filter": { "text": text } });
+    let (_, seen) = call_as(&server, Some(viewer), "queries", search("as card")).await;
+    let sql = seen[0]["sql"].as_str().unwrap();
+    assert!(!sql.contains("4111 1111 1111 1111"), "{sql}");
+    let (_, probe) = call_as(&server, Some(viewer), "queries", search("4111 1111")).await;
+    assert_eq!(probe, json!([]));
+    let mut live = events(&server, json!({ "token": viewer, "after": 0 })).await;
+    let replay = next(&mut live).await;
+    assert!(
+        !replay.to_string().contains("4111 1111 1111 1111"),
+        "{replay}"
+    );
     server.shutdown().await;
 }
 
@@ -220,9 +382,9 @@ async fn wait_for(server: &Server, text: &str) -> Value {
 #[ignore = "needs PostgreSQL in QUERYTAP_TEST_PG"]
 async fn streams_and_replays_events() {
     let url = std::env::var("QUERYTAP_TEST_PG").expect("set QUERYTAP_TEST_PG");
-    let (server, pg) = postgres_server("events", &url).await;
+    let (server, pg) = postgres_server("events", &url, false).await;
 
-    let mut live = events(&server, json!({})).await;
+    let mut live = events(&server, json!({ "token": admin(&server) })).await;
     pg.simple_query("select 'first event'").await.unwrap();
     let first = next(&mut live).await;
     assert_eq!(first["type"], "queries");
@@ -233,7 +395,11 @@ async fn streams_and_replays_events() {
     let second = wait_for(&server, "second event").await;
 
     // A client that saw only the first query catches up on the second, then gets new ones live.
-    let mut late = events(&server, json!({ "after": first_id })).await;
+    let mut late = events(
+        &server,
+        json!({ "token": admin(&server), "after": first_id }),
+    )
+    .await;
     let replay = next(&mut late).await;
     assert_eq!(replay["records"].as_array().unwrap().len(), 1);
     assert_eq!(replay["records"][0]["id"], second["id"]);
@@ -246,7 +412,11 @@ async fn streams_and_replays_events() {
 
 /// A server with one listener in front of the PostgreSQL at `url`, and a client connected
 /// through it with the same login.
-async fn postgres_server(name: &str, url: &str) -> (Server, tokio_postgres::Client) {
+async fn postgres_server(
+    name: &str,
+    url: &str,
+    masking_off: bool,
+) -> (Server, tokio_postgres::Client) {
     let upstream: tokio_postgres::Config = url.parse().unwrap();
     let host = match &upstream.get_hosts()[0] {
         tokio_postgres::config::Host::Tcp(h) => h.clone(),
@@ -255,14 +425,22 @@ async fn postgres_server(name: &str, url: &str) -> (Server, tokio_postgres::Clie
     };
     let up_port = upstream.get_ports().first().copied().unwrap_or(5432);
     let port = free_port();
-    let server = Server::start(config(
+    let config = config(
         name,
         &format!(
             "[[listener]]\nname = \"pg\"\nbind = \"127.0.0.1:{port}\"\nupstream = \"{host}:{up_port}\"\ntls_mode = \"off\""
         ),
-    ))
-    .await
-    .unwrap();
+    );
+    if masking_off {
+        std::fs::create_dir_all(&config.data_dir).unwrap();
+        let store = querytap_store::Store::open(&config.data_dir.join("captures.db")).unwrap();
+        let off = querytap_proxy::MaskConfig {
+            mode: querytap_proxy::MaskMode::Off,
+            ..Default::default()
+        };
+        store.set_masking(&off).unwrap();
+    }
+    let server = Server::start(config).await.unwrap();
     let mut client = tokio_postgres::Config::new();
     client
         .host("127.0.0.1")

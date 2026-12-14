@@ -1,5 +1,6 @@
 //! Local storage for captured queries and settings, in one SQLite file.
 
+mod access;
 mod autoexplain;
 mod export;
 mod issues;
@@ -13,6 +14,7 @@ mod stats;
 mod tuning;
 mod writer;
 
+pub use access::{AuditEntry, Token};
 pub use autoexplain::{AutoExplain, PlanEntry};
 pub use export::{Exporter, Format, export_queries, inline_params, iso_time};
 pub use issues::{IssueGroup, Rechecked};
@@ -143,6 +145,26 @@ const MIGRATIONS: &[&str] = &[
 ",
     "alter table connections add column backend_pid integer;",
     "alter table listeners add column engine text not null default 'postgres';",
+    r"
+    create table tokens (
+        id integer primary key,
+        name text not null,
+        role text not null,
+        hash text not null unique,
+        created_at integer not null,
+        last_used_at integer,
+        expires_at integer
+    );
+    create table audit_log (
+        id integer primary key,
+        at integer not null,
+        actor text not null,
+        action text not null,
+        detail text not null,
+        address text
+    );
+    create index audit_log_at on audit_log (at);
+",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
