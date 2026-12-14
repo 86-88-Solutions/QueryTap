@@ -18,6 +18,7 @@ base64 = "0.22"
 clap = { version = "4", features = ["derive", "env"] }
 getrandom = "0.3"
 openidconnect = { version = "4.1", default-features = false }
+querytap-askai = { path = "../askai" }
 querytap-core = { path = "../core" }
 querytap-explain = { path = "../explain" }
 querytap-proxy = { path = "../proxy" }

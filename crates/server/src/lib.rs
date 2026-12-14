@@ -2,6 +2,7 @@
 //! capture and serves it over an HTTP API under `/v1`.
 
 mod api;
+mod askai;
 pub mod auth;
 pub mod config;
 mod events;
@@ -43,6 +44,7 @@ pub(crate) struct App {
     pub from_config: HashSet<String>,
     pub hub: Arc<events::Hub>,
     pub sso: Option<sso::Sso>,
+    pub ask_ai: Option<askai::TeamKey>,
 }
 
 impl Server {
@@ -56,6 +58,11 @@ impl Server {
             ));
         }
         let sso = config.sso.as_ref().map(sso::Sso::new).transpose()?;
+        let ask_ai = config
+            .ask_ai
+            .as_ref()
+            .map(askai::TeamKey::new)
+            .transpose()?;
         let dir = &config.data_dir;
         std::fs::create_dir_all(dir)
             .map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
@@ -91,6 +98,7 @@ impl Server {
             from_config,
             hub,
             sso,
+            ask_ai,
         });
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
         let service = api::router(state.clone()).into_make_service_with_connect_info::<tls::Peer>();

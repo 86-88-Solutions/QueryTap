@@ -3980,6 +3980,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.3.4",
  "keyring",
+ "querytap-askai",
  "querytap-ca",
  "querytap-core",
  "querytap-explain",
@@ -4001,6 +4002,18 @@ dependencies = [
  "tokio-rustls",
  "tokio-tungstenite",
  "tracing",
+]
+
+[[package]]
+name = "querytap-askai"
+version = "0.4.0"
+dependencies = [
+ "querytap-proxy",
+ "querytap-store",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -4107,6 +4120,7 @@ dependencies = [
  "getrandom 0.3.4",
  "mysql_async",
  "openidconnect",
+ "querytap-askai",
  "querytap-core",
  "querytap-explain",
  "querytap-proxy",

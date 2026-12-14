@@ -1,6 +1,5 @@
-use querytap_store::{MaskMode, QueryFilter};
 use serde::Serialize;
-use tauri::State;
+use tauri::{AppHandle, Manager, State};
 
 use super::{CmdResult, err};
 use crate::askai::{self, Context, Prompt, Request, Settings};
@@ -16,8 +15,11 @@ pub struct SettingsView {
     has_key: bool,
     /// Set when the OS keychain cannot be reached; the message says what to install.
     keychain_error: Option<String>,
-    /// A provider is saved and ready: Ask AI buttons are on.
+    /// A provider is saved and ready, or the connected server offers its team key: Ask AI
+    /// buttons are on.
     configured: bool,
+    /// The connected server's team key, when it has one.
+    server: Option<serde_json::Value>,
 }
 
 fn view(settings: Settings) -> SettingsView {
@@ -36,11 +38,24 @@ fn view(settings: Settings) -> SettingsView {
         has_key,
         keychain_error,
         configured,
+        server: None,
     }
 }
 
+/// The connected server's team key offer, in Remote mode.
+async fn server_offer(app: &AppHandle, state: &AppState) -> Option<serde_json::Value> {
+    let remote = app.state::<crate::remote::Remote>();
+    if !remote.is_connected().await {
+        return None;
+    }
+    crate::remote::call(app, state, &remote, "ask_ai_server", serde_json::json!({}))
+        .await
+        .ok()
+        .filter(|offer| !offer.is_null())
+}
+
 #[tauri::command]
-pub fn ask_ai_settings(state: State<'_, AppState>) -> CmdResult<SettingsView> {
+pub async fn ask_ai_settings(app: AppHandle, state: State<'_, AppState>) -> CmdResult<SettingsView> {
     let mut settings: Settings = state.store().setting(KEY).map_err(err)?;
     // A keychain that is down is worth a message even before a provider is saved.
     let mut v = view(std::mem::take(&mut settings));
@@ -49,6 +64,8 @@ pub fn ask_ai_settings(state: State<'_, AppState>) -> CmdResult<SettingsView> {
     {
         v.keychain_error = Some(e);
     }
+    v.server = server_offer(&app, &state).await;
+    v.configured |= v.server.is_some();
     Ok(v)
 }
 
@@ -99,63 +116,49 @@ pub async fn test_ask_ai(settings: Settings, api_key: Option<String>) -> CmdResu
 }
 
 fn context(state: &AppState, request: Request) -> CmdResult<Context> {
-    let store = state.store();
-    let mut ctx = Context {
-        plan: request.plan,
-        findings: request.findings,
-        ..Default::default()
-    };
-    let Some(id) = request.query_id else {
-        return Err("There is no query to ask about.".into());
-    };
-    let found = store
-        .queries(&QueryFilter {
-            before: Some(id + 1),
-            after: Some(id - 1),
-            limit: 1,
-            ..Default::default()
-        })
-        .map_err(err)?;
-    let q = found
-        .into_iter()
-        .next()
-        .ok_or("This query is no longer stored.")?;
-    // The stored SQL and values are already masked. With masking off, values are not sent.
-    let masking = store.masking().map_err(err)?;
-    ctx.params = (masking.mode != MaskMode::Off).then(|| q.params.clone());
-    ctx.sql = q.sql.to_string();
-    ctx.duration_us = Some(q.duration_us);
-    ctx.rows = q.rows;
-    ctx.engine = state
-        .defs()
-        .into_iter()
-        .find(|d| d.id == q.listener)
-        .map_or_else(Default::default, |d| d.engine);
-    if ctx.plan.is_none() {
-        ctx.plan = store.plan(id).map_err(err)?;
+    let engines: std::collections::HashMap<u64, _> =
+        state.defs().into_iter().map(|d| (d.id, d.engine)).collect();
+    askai::context(
+        &state.store(),
+        |listener| engines.get(&listener).copied().unwrap_or_default(),
+        request,
+        |q| q,
+        |p| p,
+    )
+}
+
+/// The prompt for a request. In Remote mode the server builds it from its own store.
+async fn prompt(app: &AppHandle, state: &AppState, request: Request) -> CmdResult<Prompt> {
+    let remote = app.state::<crate::remote::Remote>();
+    if remote.is_connected().await {
+        let args = serde_json::json!({ "request": request });
+        let prompt = crate::remote::call(app, state, &remote, "ask_ai_preview", args).await?;
+        return serde_json::from_value(prompt).map_err(err);
     }
-    if ctx.findings.is_empty() {
-        ctx.findings = q
-            .issues
-            .iter()
-            .map(|i| askai::Finding {
-                rule: i.rule.as_str().to_owned(),
-                detail: i.detail.clone(),
-            })
-            .collect();
-    }
-    Ok(ctx)
+    Ok(askai::build_prompt(&context(state, request)?))
 }
 
 /// The exact prompt that `ask_ai` would send, for the confirmation dialog.
 #[tauri::command]
-pub fn ask_ai_preview(state: State<'_, AppState>, request: Request) -> CmdResult<Prompt> {
-    Ok(askai::build_prompt(&context(&state, request)?))
+pub async fn ask_ai_preview(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: Request,
+) -> CmdResult<Prompt> {
+    prompt(&app, &state, request).await
 }
 
+/// Asks with the person's own provider, or in Remote mode with the server's team key when the
+/// person has none.
 #[tauri::command]
-pub async fn ask_ai(state: State<'_, AppState>, request: Request) -> CmdResult<String> {
+pub async fn ask_ai(app: AppHandle, state: State<'_, AppState>, request: Request) -> CmdResult<String> {
     let settings: Settings = state.store().setting(KEY).map_err(err)?;
+    let remote = app.state::<crate::remote::Remote>();
+    if !settings.complete() && remote.is_connected().await {
+        let args = serde_json::json!({ "request": request });
+        let answer = crate::remote::call(&app, &state, &remote, "ask_ai", args).await?;
+        return Ok(answer.as_str().unwrap_or_default().to_owned());
+    }
     if !settings.complete() {
         return Err("Set up a provider in Settings > Ask AI first.".into());
     }
@@ -164,6 +167,6 @@ pub async fn ask_ai(state: State<'_, AppState>, request: Request) -> CmdResult<S
     } else {
         None
     };
-    let prompt = askai::build_prompt(&context(&state, request)?);
+    let prompt = prompt(&app, &state, request).await?;
     askai::ask(&settings, key.as_deref(), &prompt).await
 }
