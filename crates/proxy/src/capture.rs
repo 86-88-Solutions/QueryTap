@@ -132,6 +132,27 @@ impl Capture {
         self.query(sql.into(), Vec::new()).0.to_string()
     }
 
+    /// A stored statement, its parameters and rows masked again, for readers who must not see
+    /// values that capture kept.
+    pub fn remask(
+        &self,
+        engine: crate::Engine,
+        sql: &str,
+        params: Vec<Option<String>>,
+        response: Option<Response>,
+    ) -> (String, Vec<Option<String>>, Option<Response>) {
+        let dialect = match engine {
+            crate::Engine::Postgres => Dialect::Postgres,
+            crate::Engine::MySql => Dialect::MySql,
+        };
+        let (sql, params) = self.query_as(dialect, sql.into(), params);
+        let response = response.map(|r| {
+            let names = (!r.columns.is_empty()).then_some(r.columns);
+            self.response(names, r.rows, r.truncated)
+        });
+        (sql.to_string(), params, response)
+    }
+
     /// The statement and parameters to report.
     pub(crate) fn query(
         &self,

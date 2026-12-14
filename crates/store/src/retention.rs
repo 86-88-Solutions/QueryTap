@@ -70,6 +70,7 @@ impl Store {
                 as u64;
             self.conn
                 .execute("delete from connections where closed_at < ?", [cutoff])?;
+            self.prune_audit(cutoff)?;
         }
         if let Some(max_bytes) = retention.max_bytes {
             while self.usage()?.bytes > max_bytes {

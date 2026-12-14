@@ -1,5 +1,5 @@
 //! Live events at `/v1/events`, over WebSocket. A client sends one JSON message first:
-//! `{"after": <query id>}` (optional). The server replays stored queries after that id, then
+//! `{"token": "qtp_...", "after": <query id>}` (`after` is optional). The server replays stored queries after that id, then
 //! streams new ones as they are stored. Messages:
 //!
 //! - `{"type": "queries", "records": [...], "last": <id>}`
@@ -21,6 +21,8 @@ use serde_json::json;
 use tokio::sync::broadcast;
 
 use crate::App;
+use crate::auth::Role;
+use crate::mask::ViewerMask;
 
 /// Batches a client may fall behind before it is told it lagged.
 pub const QUEUE: usize = 256;
@@ -62,6 +64,7 @@ impl Notify for Hub {
 
 #[derive(Default, Deserialize)]
 struct Hello {
+    token: String,
     after: Option<i64>,
 }
 
@@ -76,6 +79,22 @@ async fn serve(app: Arc<App>, mut socket: WebSocket) {
             Err(e) => return close(socket, &format!("The first message is not valid: {e}")).await,
         },
         _ => return,
+    };
+    let Some(caller) = crate::auth::check(&app.core.store(), &hello.token, querytap_core::now_ms())
+    else {
+        return close(socket, "The token is unknown, revoked or expired.").await;
+    };
+    // Viewers only ever see masked values.
+    let mut mask = match caller.role {
+        Role::Viewer => match ViewerMask::new(&app.core) {
+            Ok(mask) => Some(mask),
+            Err(e) => return close(socket, &e).await,
+        },
+        _ => None,
+    };
+    let view = |mask: &Option<ViewerMask>, records: Vec<QueryRecord>| match mask {
+        Some(mask) => records.into_iter().map(|r| mask.record(r)).collect(),
+        None => records,
     };
     // Subscribe before the replay, so nothing stored in between is missed.
     let mut events = app.hub.subscribe();
@@ -97,6 +116,7 @@ async fn serve(app: Arc<App>, mut socket: WebSocket) {
         } else if !records.is_empty() {
             records.reverse();
             last = records.last().map_or(0, |r| r.id);
+            let records = view(&mask, records);
             if send(&mut socket, queries(&records, last)).await.is_err() {
                 return;
             }
@@ -111,9 +131,18 @@ async fn serve(app: Arc<App>, mut socket: WebSocket) {
                         let fresh: Vec<_> = records.iter().filter(|r| r.id > last).cloned().collect();
                         let Some(newest) = fresh.iter().map(|r| r.id).max() else { continue };
                         last = newest;
-                        queries(&fresh, last)
+                        queries(&view(&mask, fresh), last)
                     }
-                    Ok(Event::ListenersChanged) => json!({ "type": "listeners-changed" }),
+                    Ok(Event::ListenersChanged) => {
+                        // A new listener may have another engine.
+                        if mask.is_some() {
+                            mask = ViewerMask::new(&app.core).ok();
+                            if mask.is_none() {
+                                return close(socket, "Could not read the masking rules.").await;
+                            }
+                        }
+                        json!({ "type": "listeners-changed" })
+                    }
                     Err(broadcast::error::RecvError::Lagged(missed)) => {
                         json!({ "type": "lagged", "missed": missed })
                     }

@@ -2,8 +2,11 @@
 //! capture and serves it over an HTTP API under `/v1`.
 
 mod api;
+pub mod auth;
 pub mod config;
 mod events;
+mod mask;
+mod tls;
 
 use std::collections::HashSet;
 use std::net::SocketAddr;
@@ -20,6 +23,8 @@ pub use config::Config;
 /// A running server. Dropping it does not stop it: call [`Server::shutdown`].
 pub struct Server {
     pub addr: SocketAddr,
+    /// Whether the API serves HTTPS.
+    pub tls: bool,
     state: Arc<App>,
     stop: tokio::sync::oneshot::Sender<()>,
     task: tokio::task::JoinHandle<std::io::Result<()>>,
@@ -36,9 +41,10 @@ pub(crate) struct App {
 impl Server {
     /// Opens the data directory, starts the listeners and serves the API.
     pub async fn start(config: Config) -> Result<Self, String> {
-        if !config.api.bind.ip().is_loopback() {
+        if !config.api.bind.ip().is_loopback() && config.api.tls.is_none() {
             return Err(format!(
-                "The API can only listen on a loopback address for now, not {}.",
+                "The API needs TLS to listen on {}. Add [api.tls] to the config file, or \
+                 set QUERYTAP_API_TLS=self-signed.",
                 config.api.bind
             ));
         }
@@ -54,6 +60,13 @@ impl Server {
         )
         .map_err(|e| format!("Could not open the store in {}: {e}", dir.display()))?;
         let from_config = sync_listeners(&core, &config)?;
+        if let Some(path) = auth::bootstrap(&core.store(), dir, querytap_core::now_ms())? {
+            info!("Wrote the first admin token to {path}. Keep it safe, then delete the file.");
+        }
+        let acceptor = match &config.api.tls {
+            Some(tls) => Some(tls::acceptor(tls, &core, config.api.bind)?),
+            None => None,
+        };
         core.start_all(true).await;
         for status in core.statuses() {
             if let Some(error) = status.error {
@@ -71,21 +84,40 @@ impl Server {
             hub,
         });
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-        let router = api::router(state.clone());
-        let task = tokio::spawn(async move {
-            axum::serve(socket, router)
-                .with_graceful_shutdown(async {
-                    let _ = stopped.await;
+        let service = api::router(state.clone()).into_make_service_with_connect_info::<tls::Peer>();
+        let stopped = async {
+            let _ = stopped.await;
+        };
+        let tls = acceptor.is_some();
+        let task = match acceptor {
+            Some(acceptor) => {
+                let listener = tls::Listener::new(socket, acceptor).map_err(|e| e.to_string())?;
+                tokio::spawn(async move {
+                    axum::serve(listener, service)
+                        .with_graceful_shutdown(stopped)
+                        .await
                 })
-                .await
-        });
-        info!("API listening on http://{addr}");
+            }
+            None => tokio::spawn(async move {
+                axum::serve(socket, service)
+                    .with_graceful_shutdown(stopped)
+                    .await
+            }),
+        };
+        let scheme = if tls { "https" } else { "http" };
+        info!("API listening on {scheme}://{addr}");
         Ok(Self {
             addr,
+            tls,
             state,
             stop,
             task,
         })
+    }
+
+    /// Where the store, the CA, the secrets and the first admin token live.
+    pub fn data_dir(&self) -> &std::path::Path {
+        &self.state.data_dir
     }
 
     /// Stops the API and every listener.
@@ -93,6 +125,23 @@ impl Server {
         let _ = self.stop.send(());
         let _ = self.task.await;
         self.state.core.stop_all().await;
+    }
+}
+
+impl App {
+    /// Records an action in the audit log. A failure to write it is logged, not returned.
+    pub fn audit(&self, actor: &str, action: &str, detail: &str, address: Option<SocketAddr>) {
+        let address = address.map(|a| a.ip().to_string());
+        let written = self.core.store().audit(
+            querytap_core::now_ms(),
+            actor,
+            action,
+            detail,
+            address.as_deref(),
+        );
+        if let Err(e) = written {
+            warn!("Could not write the audit log: {e}");
+        }
     }
 }
 
