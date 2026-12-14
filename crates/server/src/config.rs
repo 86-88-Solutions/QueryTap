@@ -28,14 +28,28 @@ pub struct Config {
 pub struct Api {
     #[serde(default = "default_api")]
     pub bind: SocketAddr,
+    /// HTTPS for the API. Needed for any address other than loopback.
+    pub tls: Option<Tls>,
 }
 
 impl Default for Api {
     fn default() -> Self {
         Self {
             bind: default_api(),
+            tls: None,
         }
     }
+}
+
+/// `[api.tls]`: a PEM certificate and key, or `self_signed = true` for a certificate signed by
+/// the server's own CA.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tls {
+    pub cert: Option<PathBuf>,
+    pub key: Option<PathBuf>,
+    #[serde(default)]
+    pub self_signed: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -106,6 +120,20 @@ impl Config {
                 .parse()
                 .map_err(|_| format!("QUERYTAP_API_BIND: {bind} is not an address and port."))?;
         }
+        if let Some(tls) = var("QUERYTAP_API_TLS") {
+            self.api.tls = match tls.as_str() {
+                "self-signed" => Some(Tls {
+                    self_signed: true,
+                    ..Tls::default()
+                }),
+                "off" => None,
+                _ => {
+                    return Err(format!(
+                        "QUERYTAP_API_TLS: use self-signed or off, not {tls}."
+                    ));
+                }
+            };
+        }
         Ok(())
     }
 }
@@ -151,6 +179,9 @@ mod tests {
             data_dir = "/var/lib/querytapd"
             [api]
             bind = "127.0.0.1:7500"
+            [api.tls]
+            cert = "/etc/querytapd/cert.pem"
+            key = "/etc/querytapd/key.pem"
             [[listener]]
             name = "orders"
             engine = "mysql"
@@ -161,6 +192,12 @@ mod tests {
         .unwrap();
         assert_eq!(config.data_dir, PathBuf::from("/var/lib/querytapd"));
         assert_eq!(config.api.bind.port(), 7500);
+        let tls = config.api.tls.as_ref().unwrap();
+        assert_eq!(
+            tls.cert.as_deref(),
+            Some(Path::new("/etc/querytapd/cert.pem"))
+        );
+        assert!(!tls.self_signed);
         let def = config.listeners[0].def(0).unwrap();
         assert_eq!(
             (def.engine, def.bind_host.as_str(), def.bind_port),
@@ -181,11 +218,13 @@ mod tests {
             .apply_env(|name| match name {
                 "QUERYTAP_DATA_DIR" => Some("/data".into()),
                 "QUERYTAP_API_BIND" => Some("127.0.0.1:9000".into()),
+                "QUERYTAP_API_TLS" => Some("self-signed".into()),
                 _ => None,
             })
             .unwrap();
         assert_eq!(config.data_dir, PathBuf::from("/data"));
         assert_eq!(config.api.bind.port(), 9000);
+        assert!(config.api.tls.as_ref().unwrap().self_signed);
         assert!(config.apply_env(|_| Some("nope".into())).is_err());
     }
 }
