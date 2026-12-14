@@ -7,15 +7,15 @@
 
 use std::sync::Arc;
 
-use axum::extract::{ConnectInfo, Path, State};
+use axum::extract::{ConnectInfo, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use querytap_explain::Engine;
 use querytap_store::{QueryFilter, QueryRecord};
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::App;
@@ -31,6 +31,11 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/readyz", get(ready))
         .route("/v1/info", get(info))
         .route("/v1/events", get(crate::events::upgrade))
+        .route("/v1/sso", get(sso_info))
+        .route("/v1/sso/start", get(sso_start))
+        .route("/v1/sso/callback", get(sso_callback))
+        .route("/v1/sso/token", post(sso_token))
+        .route("/v1/sso/refresh", post(sso_refresh))
         .route("/v1/{command}", post(call))
         .with_state(app)
 }
@@ -81,20 +86,127 @@ async fn info(State(app): State<Arc<App>>, headers: HeaderMap) -> Json<Value> {
     Json(info)
 }
 
+/// Whether the server offers sign-in, and the name for the app's button.
+async fn sso_info(State(app): State<Arc<App>>) -> Json<Value> {
+    Json(match &app.sso {
+        Some(sso) => json!({ "enabled": true, "label": sso.label() }),
+        None => json!({ "enabled": false }),
+    })
+}
+
+fn sso(app: &App) -> Result<&crate::sso::Sso, Error> {
+    app.sso.as_ref().ok_or_else(|| {
+        Error(
+            StatusCode::NOT_FOUND,
+            "Single sign-on is not set up.".into(),
+        )
+    })
+}
+
+#[derive(Deserialize)]
+struct Start {
+    redirect: String,
+    state: String,
+    challenge: String,
+}
+
+/// The app opens this in the system browser. It sends the browser on to the provider.
+async fn sso_start(State(app): State<Arc<App>>, Query(start): Query<Start>) -> Response {
+    let sso = match sso(&app) {
+        Ok(sso) => sso,
+        Err(e) => return e.into_response(),
+    };
+    match sso
+        .start(&start.redirect, &start.state, &start.challenge)
+        .await
+    {
+        Ok(url) => Redirect::to(url.as_str()).into_response(),
+        Err(e) => page(StatusCode::BAD_REQUEST, &e),
+    }
+}
+
+#[derive(Deserialize)]
+struct Callback {
+    state: Option<String>,
+    code: Option<String>,
+    error: Option<String>,
+}
+
+/// The provider sends the browser here, and it goes on to the app.
+async fn sso_callback(
+    State(app): State<Arc<App>>,
+    ConnectInfo(Peer(peer)): ConnectInfo<Peer>,
+    Query(back): Query<Callback>,
+) -> Response {
+    let sso = match sso(&app) {
+        Ok(sso) => sso,
+        Err(e) => return e.into_response(),
+    };
+    let finished = sso
+        .callback(
+            &app.core.store,
+            back.state.as_deref().unwrap_or_default(),
+            back.code.as_deref(),
+            back.error.as_deref(),
+            querytap_core::now_ms(),
+        )
+        .await;
+    match finished {
+        Ok(finished) => {
+            if let Some(user) = &finished.user {
+                let detail = format!("{} as {}", sso.label(), user.role);
+                app.audit(&user.email, "sso.sign_in", &detail, Some(peer));
+            }
+            if let Some((who, why)) = &finished.denied {
+                app.audit(who, "sso.denied", why, Some(peer));
+            }
+            Redirect::to(finished.redirect.as_str()).into_response()
+        }
+        Err(e) => page(StatusCode::BAD_REQUEST, &e),
+    }
+}
+
+/// A short plain page for the browser, when the sign-in can't go back to the app.
+fn page(status: StatusCode, message: &str) -> Response {
+    (status, format!("QueryTap sign-in: {message}\n")).into_response()
+}
+
+async fn sso_token(State(app): State<Arc<App>>, Json(args): Json<Map<String, Value>>) -> Reply {
+    let sso = sso(&app)?;
+    let code: String = arg(&args, "code")?;
+    let verifier: String = arg(&args, "verifier")?;
+    let issued = sso
+        .token(&app.core.store(), &code, &verifier, querytap_core::now_ms())
+        .map_err(|e| Error(StatusCode::BAD_REQUEST, e))?;
+    ok(issued)
+}
+
+async fn sso_refresh(State(app): State<Arc<App>>, Json(args): Json<Map<String, Value>>) -> Reply {
+    sso(&app)?;
+    let refresh: String = arg(&args, "refreshToken")?;
+    let issued = crate::sso::refresh(&app.core.store(), &refresh, querytap_core::now_ms())
+        .map_err(|e| unauthorized(&e))?;
+    ok(issued)
+}
+
 fn unauthorized(message: &str) -> Error {
     Error(StatusCode::UNAUTHORIZED, message.into())
 }
 
+fn bearer(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get(header::AUTHORIZATION)?
+        .to_str()
+        .ok()?
+        .strip_prefix("Bearer ")
+        .map(str::trim)
+}
+
 /// The caller behind the request's bearer token.
 fn authenticate(app: &App, headers: &HeaderMap) -> Result<Caller, Error> {
-    let value = headers
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .ok_or_else(|| unauthorized("Send a token in the Authorization header."))?;
-    let token = value
-        .strip_prefix("Bearer ")
-        .ok_or_else(|| unauthorized("Use Authorization: Bearer <token>."))?;
-    auth::check(&app.core.store(), token.trim(), querytap_core::now_ms())
+    let token =
+        bearer(headers).ok_or_else(|| unauthorized("Send Authorization: Bearer <token>."))?;
+    auth::check(&app.core.store(), token, querytap_core::now_ms())
         .ok_or_else(|| unauthorized("The token is unknown, revoked or expired."))
 }
 
@@ -211,6 +323,34 @@ async fn call(
             ok(querytap_store::inline_params(&sql, &params))
         }
         "tokens" => ok(core.store().tokens().map_err(store_err)?),
+        "users" => ok(core.store().users().map_err(store_err)?),
+        "remove_user" => {
+            let id: i64 = arg(&args, "id")?;
+            if !core.store().remove_user(id).map_err(store_err)? {
+                return Err(Error(
+                    StatusCode::NOT_FOUND,
+                    format!("No user has id {id}."),
+                ));
+            }
+            app.audit(
+                &caller.name,
+                "user.remove",
+                &format!("user {id}"),
+                Some(peer),
+            );
+            ok(json!({}))
+        }
+        "sign_out" => {
+            // Ends the session the call came with. A token has no session to end.
+            if let Some(token) = bearer(&headers)
+                && token.starts_with(crate::sso::SESSION_PREFIX)
+            {
+                core.store()
+                    .end_session(&auth::hash(token))
+                    .map_err(store_err)?;
+            }
+            ok(json!({}))
+        }
         "create_token" => {
             let name: String = arg(&args, "name")?;
             let role = Role::parse(&arg::<String>(&args, "role")?)?;

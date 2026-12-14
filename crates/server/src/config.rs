@@ -18,6 +18,8 @@ pub struct Config {
     pub data_dir: PathBuf,
     #[serde(default)]
     pub api: Api,
+    /// Single sign-on for people. Machines keep using tokens.
+    pub sso: Option<Sso>,
     /// Listeners kept in this file. They start with the server and can't be edited through the API.
     #[serde(default, rename = "listener")]
     pub listeners: Vec<ConfigListener>,
@@ -50,6 +52,55 @@ pub struct Tls {
     pub key: Option<PathBuf>,
     #[serde(default)]
     pub self_signed: bool,
+}
+
+/// `[sso]`: one sign-in provider. A preset fills in the issuer, scopes and groups claim, so
+/// each needs only a few fields.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sso {
+    pub preset: Preset,
+    /// How browsers reach this server, such as `https://querytap.example.com:7420`. The
+    /// provider sends people back to `<public_url>/v1/sso/callback`.
+    pub public_url: String,
+    pub client_id: String,
+    /// Also read from `QUERYTAP_SSO_CLIENT_SECRET`, which wins.
+    #[serde(default)]
+    pub client_secret: String,
+    /// What people get when no `[sso.roles]` entry matches them: a role, or `none` for no access.
+    pub default_role: String,
+    /// Entra ID tenant.
+    pub tenant_id: Option<String>,
+    /// Okta or Auth0 domain.
+    pub domain: Option<String>,
+    /// Keycloak realm URL, authentik provider URL, GitLab or GitHub Enterprise URL, or the
+    /// issuer for the generic preset.
+    pub url: Option<String>,
+    /// Google Workspace domain. Only accounts from it get in.
+    pub allowed_domain: Option<String>,
+    /// GitHub organization. Only its members get in.
+    pub org: Option<String>,
+    /// The claim that lists groups, for Auth0 and the generic preset.
+    pub groups_claim: Option<String>,
+    /// The name on the desktop sign-in button, for the generic preset.
+    pub label: Option<String>,
+    /// Group, team (`org/team-slug`), email or `@domain` to role.
+    #[serde(default)]
+    pub roles: std::collections::BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Preset {
+    Entra,
+    Google,
+    Okta,
+    Auth0,
+    Keycloak,
+    Authentik,
+    Gitlab,
+    Github,
+    Generic,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -87,6 +138,7 @@ impl Default for Config {
         Self {
             data_dir: default_data_dir(),
             api: Api::default(),
+            sso: None,
             listeners: Vec::new(),
         }
     }
@@ -119,6 +171,9 @@ impl Config {
             self.api.bind = bind
                 .parse()
                 .map_err(|_| format!("QUERYTAP_API_BIND: {bind} is not an address and port."))?;
+        }
+        if let (Some(sso), Some(secret)) = (&mut self.sso, var("QUERYTAP_SSO_CLIENT_SECRET")) {
+            sso.client_secret = secret;
         }
         if let Some(tls) = var("QUERYTAP_API_TLS") {
             self.api.tls = match tls.as_str() {
