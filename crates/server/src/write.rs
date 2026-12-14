@@ -58,10 +58,8 @@ fn to_value(value: impl serde::Serialize) -> Result<Value, String> {
 /// What the audit log keeps of a call: its arguments without passwords, cut short.
 pub fn audit_detail(args: &Args) -> String {
     let mut args = args.clone();
-    for secret in ["password"] {
-        if args.contains_key(secret) {
-            args.insert(secret.into(), json!("(hidden)"));
-        }
+    if args.contains_key("password") {
+        args.insert("password".into(), json!("(hidden)"));
     }
     let text = Value::Object(args).to_string();
     match text.char_indices().nth(AUDIT_DETAIL) {
