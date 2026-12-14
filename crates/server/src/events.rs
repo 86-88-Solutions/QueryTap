@@ -8,15 +8,15 @@
 //!
 //! Each client reads from its own bounded queue, so a slow client never holds up the proxy.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use axum::extract::State;
-use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::ws::{Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
 use axum::response::Response;
 use querytap_core::Notify;
 use querytap_store::{QueryFilter, QueryRecord};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::sync::broadcast;
 
@@ -24,8 +24,9 @@ use crate::App;
 use crate::auth::Role;
 use querytap_core::mask::ViewerMask;
 
-/// Batches a client may fall behind before it is told it lagged.
-pub const QUEUE: usize = 256;
+/// Batches a client may fall behind before it is told it lagged. Each batch holds up to 1,000
+/// queries, and a slow client keeps the whole queue in memory, so this stays small.
+pub const QUEUE: usize = 64;
 /// Most queries replayed on connect. A client further behind is told it lagged.
 pub const REPLAY: usize = 1000;
 /// How long a client has to send its first message.
@@ -33,14 +34,46 @@ const HELLO: Duration = Duration::from_secs(10);
 
 #[derive(Clone)]
 pub enum Event {
-    Queries(Arc<Vec<QueryRecord>>),
+    Queries(Arc<Batch>),
     ListenersChanged,
+}
+
+/// Queries stored together. The message every unmasked client gets is built once, by the
+/// first client that needs it, and shared.
+pub struct Batch {
+    records: Vec<QueryRecord>,
+    text: OnceLock<Utf8Bytes>,
+}
+
+impl Batch {
+    fn new(records: Vec<QueryRecord>) -> Self {
+        Self {
+            records,
+            text: OnceLock::new(),
+        }
+    }
+
+    fn newest(&self) -> i64 {
+        self.records.iter().map(|r| r.id).max().unwrap_or(0)
+    }
+
+    fn oldest(&self) -> i64 {
+        self.records.iter().map(|r| r.id).min().unwrap_or(0)
+    }
+
+    fn text(&self) -> Utf8Bytes {
+        self.text
+            .get_or_init(|| queries_text(&self.records, self.newest()))
+            .clone()
+    }
 }
 
 /// Fans events out to every connected client, and counts them for `/metrics`.
 pub struct Hub {
     sender: broadcast::Sender<Event>,
     pub metrics: crate::metrics::Metrics,
+    /// Times a client fell behind and was told it lagged.
+    lagged: std::sync::atomic::AtomicU64,
 }
 
 impl Hub {
@@ -48,11 +81,16 @@ impl Hub {
         Self {
             sender: broadcast::channel(QUEUE).0,
             metrics: Default::default(),
+            lagged: Default::default(),
         }
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Event> {
         self.sender.subscribe()
+    }
+
+    pub fn lagged(&self) -> u64 {
+        self.lagged.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Clients on the event stream now.
@@ -65,7 +103,9 @@ impl Notify for Hub {
     fn queries(&self, records: Vec<QueryRecord>) {
         if !records.is_empty() {
             self.metrics.record(&records);
-            let _ = self.sender.send(Event::Queries(Arc::new(records)));
+            let _ = self
+                .sender
+                .send(Event::Queries(Arc::new(Batch::new(records))));
         }
     }
 
@@ -129,7 +169,10 @@ async fn serve(app: Arc<App>, mut socket: WebSocket) {
             records.reverse();
             last = records.last().map_or(0, |r| r.id);
             let records = view(&mask, records);
-            if send(&mut socket, queries(&records, last)).await.is_err() {
+            if send_text(&mut socket, queries_text(&records, last))
+                .await
+                .is_err()
+            {
                 return;
             }
         }
@@ -138,12 +181,23 @@ async fn serve(app: Arc<App>, mut socket: WebSocket) {
         tokio::select! {
             event = events.recv() => {
                 let message = match event {
-                    Ok(Event::Queries(records)) => {
-                        // Skip what the replay already sent.
-                        let fresh: Vec<_> = records.iter().filter(|r| r.id > last).cloned().collect();
-                        let Some(newest) = fresh.iter().map(|r| r.id).max() else { continue };
-                        last = newest;
-                        queries(&view(&mask, fresh), last)
+                    Ok(Event::Queries(batch)) => {
+                        if batch.records.is_empty() || batch.newest() <= last {
+                            continue;
+                        }
+                        let text = if mask.is_none() && batch.oldest() > last {
+                            batch.text()
+                        } else {
+                            // Skip what the replay already sent, and mask for viewers.
+                            let fresh: Vec<_> =
+                                batch.records.iter().filter(|r| r.id > last).cloned().collect();
+                            queries_text(&view(&mask, fresh), batch.newest())
+                        };
+                        last = batch.newest();
+                        if send_text(&mut socket, text).await.is_err() {
+                            return;
+                        }
+                        continue;
                     }
                     Ok(Event::ListenersChanged) => {
                         // A new listener may have another engine.
@@ -156,6 +210,7 @@ async fn serve(app: Arc<App>, mut socket: WebSocket) {
                         json!({ "type": "listeners-changed" })
                     }
                     Err(broadcast::error::RecvError::Lagged(missed)) => {
+                        app.hub.lagged.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         json!({ "type": "lagged", "missed": missed })
                     }
                     Err(broadcast::error::RecvError::Closed) => return,
@@ -172,12 +227,31 @@ async fn serve(app: Arc<App>, mut socket: WebSocket) {
     }
 }
 
-fn queries(records: &[QueryRecord], last: i64) -> serde_json::Value {
-    json!({ "type": "queries", "records": records, "last": last })
+#[derive(Serialize)]
+struct Queries<'a> {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    records: &'a [QueryRecord],
+    last: i64,
+}
+
+fn queries_text(records: &[QueryRecord], last: i64) -> Utf8Bytes {
+    let message = Queries {
+        kind: "queries",
+        records,
+        last,
+    };
+    serde_json::to_string(&message)
+        .unwrap_or_else(|_| r#"{"type":"lagged","missed":1}"#.into())
+        .into()
+}
+
+async fn send_text(socket: &mut WebSocket, text: Utf8Bytes) -> Result<(), axum::Error> {
+    socket.send(Message::Text(text)).await
 }
 
 async fn send(socket: &mut WebSocket, message: serde_json::Value) -> Result<(), axum::Error> {
-    socket.send(Message::Text(message.to_string().into())).await
+    send_text(socket, message.to_string().into()).await
 }
 
 async fn close(mut socket: WebSocket, reason: &str) {

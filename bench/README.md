@@ -42,3 +42,31 @@ What the run shows:
 - Large results: 1,000 rows per query runs at 63 percent of direct throughput, 100,000 rows at 76 percent, 1 MB values at 70 percent, 16 MB values at 79 percent.
 - Proxy memory stays between 4 and 14 MB. No events were dropped in any case.
 - About 70 percent of the proxy CPU is kernel time (reads, writes and wakeups), so the decoder is not the main cost.
+
+## querytapd and the release gate
+
+The groups `server`, `churn`, `slow` and `soak` run querytapd itself (`target/release/querytapd`): its listener, the capture store on disk and `EVENT_CLIENTS` clients (default 5) on the live event stream, from `crates/server/examples/bench_clients.rs`. Variants:
+
+- `core`: querytapd with no event clients. This is the engine the desktop app runs.
+- `server`: querytapd with the event clients.
+- `server-slow`: one more client that waits `SLOW_MS` (default 50) after each message.
+
+Dropped events come from querytapd's `/metrics`. The `lagged fast/server` column counts the lagged messages the fast clients read, then the lags querytapd counted for all clients (`querytap_event_lagged_total`). A slow client reads its own lagged message only after the backlog in its socket, so the server's count is the one to trust, and `rss growth MB` is the memory added after `WARMUP` seconds of the soak.
+
+```sh
+GROUPS_="server churn slow soak" bench/run.sh   # about 20 minutes
+bench/gate.py bench/out/results.md              # exits 1 when a target is missed
+```
+
+Settings: `REPEAT` (default 3) alternating runs per case in `server` and `slow`, `RATE_DUR` seconds for the fixed rate runs (default 60), `SOAK` seconds (default 600), `WARMUP` seconds (default 60), `API_PORT` (default 7420).
+
+A release with server changes passes these targets, checked by `bench/gate.py` on the medians:
+
+| check | target |
+|---|---|
+| Throughput at 10 and 50 clients, select-only | querytapd reaches 90% of the desktop engine's tps |
+| Latency at 5,000 statements per second | p99 within 1 ms of a direct connection |
+| Lost captures at 5,000 statements per second for 60 seconds | none dropped |
+| Soak, 10 minutes at 2,000 statements per second | under 50 MB memory growth after warm-up, none dropped |
+| One slow event client | costs under 5% tps, gets a lagged message, the other clients don't |
+| Connection churn | new connections per second reach 70% of direct |
