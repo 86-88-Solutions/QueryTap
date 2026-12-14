@@ -6,6 +6,7 @@ pub mod auth;
 pub mod config;
 mod events;
 mod mask;
+pub mod sso;
 mod tls;
 
 use std::collections::HashSet;
@@ -36,6 +37,7 @@ pub(crate) struct App {
     /// Names of the listeners that come from the config file.
     pub from_config: HashSet<String>,
     pub hub: Arc<events::Hub>,
+    pub sso: Option<sso::Sso>,
 }
 
 impl Server {
@@ -48,6 +50,7 @@ impl Server {
                 config.api.bind
             ));
         }
+        let sso = config.sso.as_ref().map(sso::Sso::new).transpose()?;
         let dir = &config.data_dir;
         std::fs::create_dir_all(dir)
             .map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
@@ -82,6 +85,7 @@ impl Server {
             data_dir: dir.clone(),
             from_config,
             hub,
+            sso,
         });
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
         let service = api::router(state.clone()).into_make_service_with_connect_info::<tls::Peer>();
