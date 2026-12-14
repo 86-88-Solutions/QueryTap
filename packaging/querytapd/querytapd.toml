@@ -1,0 +1,30 @@
+# querytapd configuration. Every key can also come from a QUERYTAP_* environment variable,
+# which wins over this file. Restart querytapd after a change.
+
+# Where the capture store, the server CA, secrets and the first admin token live.
+data_dir = "/var/lib/querytap"
+
+[api]
+# The HTTP API, event stream, /v1/mcp and /metrics. Any address other than loopback needs TLS.
+bind = "127.0.0.1:7420"
+# The read-only MCP server at /v1/mcp. It needs a token like the rest of the API.
+mcp = true
+
+# HTTPS for the API. Use your own certificate and key, or a certificate from the server's CA.
+# [api.tls]
+# cert = "/etc/querytap/api.crt"
+# key = "/etc/querytap/api.key"
+# self_signed = true
+# names = ["querytap.internal"]
+
+# [metrics]
+# Serve /metrics without a token.
+# public = false
+
+# One block per listener. Apps connect to `bind` instead of the database at `upstream`.
+# [[listener]]
+# name = "orders"
+# engine = "postgres"            # or "mysql" for MySQL and MariaDB
+# bind = "0.0.0.0:6432"
+# upstream = "db.internal:5432"
+# tls_mode = "verify"            # off, no-verify or verify
