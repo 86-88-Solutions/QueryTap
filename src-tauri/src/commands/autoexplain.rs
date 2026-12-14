@@ -18,7 +18,7 @@ pub fn auto_explain(state: State<'_, AppState>, listener: u64) -> CmdResult<Auto
     let config = state.store().auto_explain(listener).map_err(err)?;
     Ok(AutoExplainView {
         config,
-        has_password: crate::autoexplain::password(listener)?.is_some(),
+        has_password: state.explain_password(listener)?.is_some(),
     })
 }
 
@@ -32,13 +32,13 @@ pub fn set_auto_explain(
     password: Option<String>,
 ) -> CmdResult<()> {
     if let Some(password) = password.filter(|p| !p.is_empty()) {
-        crate::autoexplain::set_password(listener, &password)?;
+        state.set_explain_password(listener, &password)?;
     }
     if config.enabled {
         if config.user.is_empty() || config.database.is_empty() {
             return Err("Enter the user and the database to log in with.".into());
         }
-        if crate::autoexplain::password(listener)?.is_none() {
+        if state.explain_password(listener)?.is_none() {
             return Err("Enter the password for this login.".into());
         }
     }

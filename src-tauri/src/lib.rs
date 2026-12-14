@@ -1,10 +1,6 @@
 mod askai;
-mod autoexplain;
-mod ca;
-mod client_cert;
 mod commands;
-mod listeners;
-mod locks;
+mod keychain;
 mod state;
 mod tray;
 mod updates;
@@ -69,7 +65,7 @@ pub fn run() {
             updates::open_release,
         ])
         .setup(|app| {
-            app.manage(state::AppState::new(app.handle())?);
+            app.manage(state::create(app.handle())?);
             tray::create(app.handle())?;
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {

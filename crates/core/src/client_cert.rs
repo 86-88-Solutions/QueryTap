@@ -194,7 +194,7 @@ mod tests {
             ..def("ca", &cert, &key)
         };
         assert!(
-            client_tls(&CaStore::new(&dir, Box::new(NoKeys)), &lan)
+            client_tls(&CaStore::new(&dir, std::sync::Arc::new(NoKeys)), &lan)
                 .unwrap()
                 .is_some()
         );
@@ -202,13 +202,17 @@ mod tests {
 
     struct NoKeys;
 
-    impl crate::ca::Keys for NoKeys {
-        fn load(&self) -> Result<Option<String>, String> {
+    impl crate::secrets::Secrets for NoKeys {
+        fn get(&self, _: &str) -> Result<Option<String>, String> {
             Err("not used".into())
         }
 
-        fn save(&self, _: &str) -> Result<(), String> {
+        fn set(&self, _: &str, _: &str) -> Result<(), String> {
             Err("not used".into())
+        }
+
+        fn place(&self) -> &'static str {
+            "nowhere"
         }
     }
 }

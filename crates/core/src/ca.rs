@@ -1,46 +1,15 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use querytap_ca::Ca;
 use querytap_proxy::{ClientTls, ClientTlsMode};
 use serde::Serialize;
 
-const SERVICE: &str = "QueryTap";
+use crate::secrets::Secrets;
+
 const ACCOUNT: &str = "local CA private key";
-
-/// Where the CA private key lives. The OS keychain in the app, memory in tests.
-pub trait Keys: Send + Sync {
-    fn load(&self) -> Result<Option<String>, String>;
-    fn save(&self, key: &str) -> Result<(), String>;
-}
-
-pub struct Keychain;
-
-impl Keychain {
-    fn entry() -> Result<keyring::Entry, String> {
-        keyring::Entry::new(SERVICE, ACCOUNT).map_err(keychain_error)
-    }
-}
-
-impl Keys for Keychain {
-    fn load(&self) -> Result<Option<String>, String> {
-        match Self::entry()?.get_password() {
-            Ok(key) => Ok(Some(key)),
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(e) => Err(keychain_error(e)),
-        }
-    }
-
-    fn save(&self, key: &str) -> Result<(), String> {
-        Self::entry()?.set_password(key).map_err(keychain_error)
-    }
-}
-
-fn keychain_error(e: keyring::Error) -> String {
-    format!("The OS keychain is not available: {e}")
-}
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -71,18 +40,18 @@ fn random_password() -> Result<String, String> {
         .collect())
 }
 
-/// The local CA: certificate in the app data folder, private key in the keychain.
+/// The local CA: certificate in the data folder, private key in the secret store.
 pub struct CaStore {
     cert_path: PathBuf,
-    keys: Box<dyn Keys>,
+    secrets: Arc<dyn Secrets>,
     cached: Mutex<Option<Ca>>,
 }
 
 impl CaStore {
-    pub fn new(dir: &Path, keys: Box<dyn Keys>) -> Self {
+    pub fn new(dir: &Path, secrets: Arc<dyn Secrets>) -> Self {
         Self {
             cert_path: dir.join("local-ca.pem"),
-            keys,
+            secrets,
             cached: Mutex::default(),
         }
     }
@@ -93,10 +62,12 @@ impl CaStore {
             let Ok(cert) = fs::read_to_string(&self.cert_path) else {
                 return Ok(None);
             };
-            let key = self
-                .keys
-                .load()?
-                .ok_or("The CA private key is missing from the OS keychain. Regenerate the CA.")?;
+            let key = self.secrets.get(ACCOUNT)?.ok_or_else(|| {
+                format!(
+                    "The CA private key is missing from {}. Regenerate the CA.",
+                    self.secrets.place()
+                )
+            })?;
             *cached = Some(Ca::from_pem(cert, key).map_err(|e| e.to_string())?);
         }
         Ok(cached.clone())
@@ -105,7 +76,7 @@ impl CaStore {
     /// Replaces the CA. Certificates signed by the old one stop working.
     pub fn regenerate(&self) -> Result<Ca, String> {
         let ca = Ca::generate().map_err(|e| e.to_string())?;
-        self.keys.save(ca.key_pem())?;
+        self.secrets.set(ACCOUNT, ca.key_pem())?;
         if let Some(dir) = self.cert_path.parent() {
             fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
@@ -352,22 +323,26 @@ mod store {
 mod tests {
     use super::*;
 
+    /// Memory that names itself like the keychain, as the messages in the app read.
     #[derive(Default)]
-    struct Memory(Mutex<Option<String>>);
+    struct Keychain(crate::secrets::Memory);
 
-    impl Keys for Memory {
-        fn load(&self) -> Result<Option<String>, String> {
-            Ok(self.0.lock().unwrap().clone())
+    impl Secrets for Keychain {
+        fn get(&self, account: &str) -> Result<Option<String>, String> {
+            self.0.get(account)
         }
 
-        fn save(&self, key: &str) -> Result<(), String> {
-            *self.0.lock().unwrap() = Some(key.into());
-            Ok(())
+        fn set(&self, account: &str, value: &str) -> Result<(), String> {
+            self.0.set(account, value)
+        }
+
+        fn place(&self) -> &'static str {
+            "the OS keychain"
         }
     }
 
     fn store(dir: &Path) -> CaStore {
-        CaStore::new(dir, Box::<Memory>::default())
+        CaStore::new(dir, Arc::<Keychain>::default())
     }
 
     #[test]
@@ -397,7 +372,7 @@ mod tests {
         let dir = tempdir("missing-key");
         store(&dir).ensure().unwrap();
         let err = store(&dir).status().unwrap_err();
-        assert!(err.contains("missing from the OS keychain"), "{err}");
+        assert!(err.contains("missing from the OS keychain"));
     }
 
     #[test]

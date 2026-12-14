@@ -1,35 +1,15 @@
-use querytap_explain::{Engine, Plan, Target};
-use querytap_proxy::Upstream;
-use querytap_store::ListenerDef;
+use querytap_core::explain::target;
+use querytap_explain::{Engine, Plan};
 use serde::Serialize;
 use tauri::State;
 
 use super::{CmdResult, err};
-use crate::listeners::tls_config;
 use crate::state::AppState;
 
 #[derive(Serialize)]
 pub struct Login {
     user: String,
     database: String,
-}
-
-/// Where to run `EXPLAIN` for a listener: its upstream, with the listener's TLS settings.
-pub fn target(
-    def: ListenerDef,
-    user: String,
-    database: String,
-    password: String,
-) -> CmdResult<Target> {
-    let tls = Upstream::new(&def.upstream_host, &tls_config(&def)?).map_err(err)?;
-    Ok(Target {
-        host: def.upstream_host,
-        port: def.upstream_port,
-        user,
-        database,
-        password,
-        tls,
-    })
 }
 
 /// The user and database to prefill in the editor for a captured connection.

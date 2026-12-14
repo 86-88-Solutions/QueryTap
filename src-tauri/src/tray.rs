@@ -3,8 +3,8 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, Wry};
 
-use crate::listeners::{ListenerStatus, State};
 use crate::state::{AppState, listeners_changed};
+use querytap_core::listeners::{ListenerStatus, State};
 
 pub const TRAY_ID: &str = "main";
 

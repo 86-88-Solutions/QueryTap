@@ -2,8 +2,8 @@ use querytap_store::ListenerDef;
 use tauri::{AppHandle, State};
 
 use super::{CmdResult, err};
-use crate::listeners::{ListenerStatus, validate};
 use crate::state::{AppState, listeners_changed};
+use querytap_core::listeners::{ListenerStatus, validate};
 
 #[tauri::command]
 pub async fn listeners(state: State<'_, AppState>) -> CmdResult<Vec<ListenerStatus>> {

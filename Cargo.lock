@@ -3552,6 +3552,7 @@ dependencies = [
  "getrandom 0.4.4",
  "keyring",
  "querytap-ca",
+ "querytap-core",
  "querytap-explain",
  "querytap-proxy",
  "querytap-store",
@@ -3595,6 +3596,23 @@ dependencies = [
  "tempfile",
  "tokio",
  "toml",
+]
+
+[[package]]
+name = "querytap-core"
+version = "0.4.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "querytap-ca",
+ "querytap-explain",
+ "querytap-proxy",
+ "querytap-store",
+ "rcgen",
+ "serde",
+ "serde_json",
+ "time",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

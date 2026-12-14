@@ -9,10 +9,12 @@ use std::time::{Duration, Instant};
 use querytap_explain::{BlockerView, Blocking, blocked_detail, blocking};
 use querytap_proxy::Capture;
 use querytap_store::{Issue, QueryRecord, Rule, Store, Wait, inline_params};
-use tauri::async_runtime::Mutex as AsyncMutex;
+use tokio::runtime::Handle;
+use tokio::sync::Mutex as AsyncMutex;
 use tracing::warn;
 
-use crate::commands::explain::target;
+use crate::explain::target;
+use crate::secrets::Secrets;
 
 /// A connection is looked up again only after this long.
 const WINDOW: Duration = Duration::from_secs(60);
@@ -52,23 +54,34 @@ fn gate(listener: u64) -> Arc<AsyncMutex<()>> {
 }
 
 /// Starts a lookup for each query that is still running past the threshold. Returns at once.
-pub fn schedule(store: &Arc<Mutex<Store>>, waits: Vec<Wait>) {
+pub fn schedule(
+    rt: &Handle,
+    store: &Arc<Mutex<Store>>,
+    secrets: &Arc<dyn Secrets>,
+    waits: Vec<Wait>,
+) {
     for wait in waits {
         let Some(pid) = wait.pid else { continue };
         if !claim(wait.listener, wait.connection) {
             continue;
         }
         let store = store.clone();
-        tauri::async_runtime::spawn(async move {
+        let secrets = secrets.clone();
+        rt.spawn(async move {
             let _gate = gate(wait.listener).lock_owned().await;
-            if let Err(e) = lookup(&store, &wait, pid).await {
+            if let Err(e) = lookup(&store, secrets.as_ref(), &wait, pid).await {
                 warn!(listener = wait.listener, "lock lookup failed: {e}");
             }
         });
     }
 }
 
-async fn lookup(store: &Mutex<Store>, wait: &Wait, pid: i32) -> Result<(), String> {
+async fn lookup(
+    store: &Mutex<Store>,
+    secrets: &dyn Secrets,
+    wait: &Wait,
+    pid: i32,
+) -> Result<(), String> {
     let (config, def, masking) = {
         let store = lock(store);
         let config = store
@@ -87,7 +100,7 @@ async fn lookup(store: &Mutex<Store>, wait: &Wait, pid: i32) -> Result<(), Strin
         return Ok(());
     };
     let capture = Capture::new(def.capture, &masking)?;
-    let password = crate::autoexplain::password(wait.listener)?
+    let password = crate::autoexplain::password(secrets, wait.listener)?
         .ok_or("no password saved for the EXPLAIN login")?;
     let engine = def.engine;
     let target = target(def, config.user, config.database, password)?;
