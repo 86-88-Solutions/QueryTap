@@ -70,3 +70,5 @@ A release with server changes passes these targets, checked by `bench/gate.py` o
 | Soak, 10 minutes at 2,000 statements per second | under 50 MB memory growth after warm-up, none dropped |
 | One slow event client | costs under 5% tps, gets a lagged message, the other clients don't |
 | Connection churn | new connections per second reach 70% of direct |
+
+To gate a release, run **Actions > Benchmark gate > Run workflow** on main. It runs these groups on a fresh runner with PostgreSQL 17 as a service, `REPEAT=5` by default, writes the gate table to the job summary and fails when a target is missed. Pick a larger runner label when the organization has one, for steadier numbers.
