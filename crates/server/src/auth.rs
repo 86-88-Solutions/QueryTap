@@ -45,6 +45,12 @@ pub struct Caller {
 
 /// The least role that may run a command.
 pub fn needed(command: &str) -> Role {
+    if crate::write::ADMIN.contains(&command) {
+        return Role::Admin;
+    }
+    if crate::write::OPERATOR.contains(&command) {
+        return Role::Operator;
+    }
     match command {
         "tokens" | "create_token" | "revoke_token" | "audit_log" | "users" | "remove_user" => {
             Role::Admin

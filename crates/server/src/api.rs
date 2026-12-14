@@ -234,6 +234,17 @@ async fn call(
         ));
     }
     let args = body.map(|Json(a)| a).unwrap_or_default();
+    if crate::write::is_write(&command) {
+        let result = crate::write::run(&app, &command, &args).await;
+        let detail = crate::write::audit_detail(&args);
+        match result {
+            Ok(value) => {
+                app.audit(&caller.name, &command, &detail, Some(peer));
+                return Ok(Json(value));
+            }
+            Err(e) => return Err(Error::from(e)),
+        }
+    }
     // Viewers only ever see masked values.
     let mask = match caller.role {
         Role::Viewer => Some(ViewerMask::new(&app.core)?),
