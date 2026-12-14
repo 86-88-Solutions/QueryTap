@@ -17,7 +17,7 @@ time = "0.3"
 x509-parser = "0.18"
 
 [dev-dependencies]
-pem = "3"
+pem = "4"
 
 [lints]
 workspace = true
