@@ -22,6 +22,8 @@ pub struct Config {
     pub sso: Option<Sso>,
     /// A team key for Ask AI. People can still use their own key in the app.
     pub ask_ai: Option<AskAi>,
+    #[serde(default)]
+    pub metrics: Metrics,
     /// Listeners kept in this file. They start with the server and can't be edited through the API.
     #[serde(default, rename = "listener")]
     pub listeners: Vec<ConfigListener>,
@@ -37,6 +39,15 @@ pub struct Api {
     /// The read-only MCP server at `/v1/mcp`. On by default. It needs a token like the rest.
     #[serde(default = "yes")]
     pub mcp: bool,
+}
+
+/// `[metrics]`: Prometheus metrics at `/metrics`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Metrics {
+    /// Serve `/metrics` without a token. Off by default.
+    #[serde(default)]
+    pub public: bool,
 }
 
 fn yes() -> bool {
@@ -175,6 +186,7 @@ impl Default for Config {
             api: Api::default(),
             sso: None,
             ask_ai: None,
+            metrics: Metrics::default(),
             listeners: Vec::new(),
         }
     }
@@ -207,6 +219,17 @@ impl Config {
             self.api.bind = bind
                 .parse()
                 .map_err(|_| format!("QUERYTAP_API_BIND: {bind} is not an address and port."))?;
+        }
+        if let Some(public) = var("QUERYTAP_METRICS_PUBLIC") {
+            self.metrics.public = match public.as_str() {
+                "on" | "true" => true,
+                "off" | "false" => false,
+                _ => {
+                    return Err(format!(
+                        "QUERYTAP_METRICS_PUBLIC: use on or off, not {public}."
+                    ));
+                }
+            };
         }
         if let Some(mcp) = var("QUERYTAP_API_MCP") {
             self.api.mcp = match mcp.as_str() {

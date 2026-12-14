@@ -37,28 +37,40 @@ pub enum Event {
     ListenersChanged,
 }
 
-/// Fans events out to every connected client.
-pub struct Hub(broadcast::Sender<Event>);
+/// Fans events out to every connected client, and counts them for `/metrics`.
+pub struct Hub {
+    sender: broadcast::Sender<Event>,
+    pub metrics: crate::metrics::Metrics,
+}
 
 impl Hub {
     pub fn new() -> Self {
-        Self(broadcast::channel(QUEUE).0)
+        Self {
+            sender: broadcast::channel(QUEUE).0,
+            metrics: Default::default(),
+        }
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Event> {
-        self.0.subscribe()
+        self.sender.subscribe()
+    }
+
+    /// Clients on the event stream now.
+    pub fn clients(&self) -> usize {
+        self.sender.receiver_count()
     }
 }
 
 impl Notify for Hub {
     fn queries(&self, records: Vec<QueryRecord>) {
         if !records.is_empty() {
-            let _ = self.0.send(Event::Queries(Arc::new(records)));
+            self.metrics.record(&records);
+            let _ = self.sender.send(Event::Queries(Arc::new(records)));
         }
     }
 
     fn listeners_changed(&self) {
-        let _ = self.0.send(Event::ListenersChanged);
+        let _ = self.sender.send(Event::ListenersChanged);
     }
 }
 

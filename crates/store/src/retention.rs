@@ -47,11 +47,16 @@ impl Store {
         self.set_setting(KEY, retention)
     }
 
-    pub fn usage(&self) -> Result<Usage> {
+    /// Bytes the store uses on disk, without counting its queries.
+    pub fn bytes(&self) -> Result<u64> {
         let page = |name: &str| -> Result<u64> {
             Ok(self.conn.pragma_query_value(None, name, |r| r.get(0))?)
         };
-        let bytes = (page("page_count")? - page("freelist_count")?) * page("page_size")?;
+        Ok((page("page_count")? - page("freelist_count")?) * page("page_size")?)
+    }
+
+    pub fn usage(&self) -> Result<Usage> {
+        let bytes = self.bytes()?;
         let queries = self
             .conn
             .query_row("select count(*) from queries", [], |r| r.get(0))?;

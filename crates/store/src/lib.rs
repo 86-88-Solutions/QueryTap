@@ -644,6 +644,11 @@ const INSERT_ISSUE: &str = "insert into issues (query_id, rule, detail, fingerpr
 const UNKNOWN_SQL: &str = "/* unknown traffic */";
 const CONNECTION_SQL: &str = "/* connection */";
 
+/// Whether a stored query is a placeholder that only carries a connection or traffic issue.
+pub fn is_marker(sql: &str) -> bool {
+    sql == UNKNOWN_SQL || sql == CONNECTION_SQL
+}
+
 /// A placeholder query that carries an issue about a connection or unrecognised traffic.
 fn marker(
     sql: &str,

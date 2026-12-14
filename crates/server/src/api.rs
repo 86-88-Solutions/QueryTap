@@ -2,7 +2,7 @@
 //! object, so the app's calls map one to one.
 
 //!
-//! Every call but `/healthz`, `/readyz` and `/v1/info` needs `Authorization: Bearer <token>`.
+//! Every call but `/healthz`, `/readyz`, `/v1/info` and a public `/metrics` needs `Authorization: Bearer <token>`.
 //! The WebSocket at `/v1/events` takes its token in its first message. `/v1/mcp` serves the
 //! read-only MCP tools to AI assistants, masked for everyone.
 
@@ -32,6 +32,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/healthz", get(|| async { "ok" }))
         .route("/readyz", get(ready))
         .route("/v1/info", get(info))
+        .route("/metrics", get(metrics))
         .route("/v1/events", get(crate::events::upgrade))
         .route("/v1/sso", get(sso_info))
         .route("/v1/sso/start", get(sso_start))
@@ -91,6 +92,43 @@ async fn info(State(app): State<Arc<App>>, headers: HeaderMap) -> Json<Value> {
         info["caller"] = json!({ "name": caller.name, "role": caller.role });
     }
     Json(info)
+}
+
+/// Prometheus metrics. Any token may read them, or anyone when `[metrics] public = true`.
+async fn metrics(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
+    if !app.metrics_public
+        && let Err(e) = authenticate(&app, &headers)
+    {
+        return e.into_response();
+    }
+    let core = &app.core;
+    let listeners = core
+        .statuses()
+        .into_iter()
+        .map(|s| {
+            let engine = serde_json::to_value(s.def.engine)
+                .ok()
+                .and_then(|v| v.as_str().map(str::to_owned))
+                .unwrap_or_default();
+            let up = s.state == querytap_core::listeners::State::Running;
+            (s.def.id, s.def.name, engine, up, s.connections)
+        })
+        .collect();
+    let snapshot = crate::metrics::Snapshot {
+        version: env!("CARGO_PKG_VERSION"),
+        listeners,
+        dropped_events: core.sink.dropped(),
+        store_bytes: core.store().bytes().ok(),
+        event_clients: app.hub.clients(),
+    };
+    (
+        [(
+            header::CONTENT_TYPE,
+            "text/plain; version=0.0.4; charset=utf-8",
+        )],
+        app.hub.metrics.render(&snapshot),
+    )
+        .into_response()
 }
 
 /// Whether the server offers sign-in, and the name for the app's button.
