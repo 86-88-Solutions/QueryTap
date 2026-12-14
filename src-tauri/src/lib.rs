@@ -1,6 +1,7 @@
 mod askai;
 mod commands;
 mod keychain;
+mod remote;
 mod state;
 mod tray;
 mod updates;
@@ -15,6 +16,15 @@ pub fn run() {
             show_main_window(app)
         }))
         .invoke_handler(tauri::generate_handler![
+            remote::probe_server,
+            remote::servers,
+            remote::save_server,
+            remote::delete_server,
+            remote::connect_server,
+            remote::disconnect_server,
+            remote::sign_in_server,
+            remote::sign_out_server,
+            remote::remote,
             commands::storage::storage,
             commands::storage::set_retention,
             commands::storage::prune_captures,
@@ -66,6 +76,7 @@ pub fn run() {
         ])
         .setup(|app| {
             app.manage(state::create(app.handle())?);
+            app.manage(remote::Remote::default());
             tray::create(app.handle())?;
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {

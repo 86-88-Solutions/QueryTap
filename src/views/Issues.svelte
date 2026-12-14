@@ -1,7 +1,7 @@
 <script lang="ts">
   import { listen } from '@tauri-apps/api/event';
   import { onDestroy, onMount } from 'svelte';
-  import { api, type IssueGroup, type Rechecked, type Rule } from '../lib/api';
+  import { api, type IssueGroup, type Rechecked, type Rule, can } from '../lib/api';
   import { formatCount, formatTime } from '../lib/format';
   import AskAiButton from './AskAiButton.svelte';
   import { ruleLabel, ruleTitle } from '../lib/rules';
@@ -126,7 +126,11 @@
                     findings: [{ rule: g.rule, detail: g.detail }],
                   }}
                 />
-                <button class="small" onclick={() => mute(g.fingerprint)}>
+                <button
+                  class="small"
+                  disabled={!can('operator')}
+                  onclick={() => mute(g.fingerprint)}
+                >
                   Mute<span class="sr-only"> this query</span>
                 </button>
               </td>
@@ -153,7 +157,9 @@
         <span class="label">To</span>
         <input type="datetime-local" bind:value={toTime} />
       </label>
-      <button onclick={recheck} disabled={rechecking || !fromTime || !toTime}>Check again</button>
+      <button onclick={recheck} disabled={rechecking || !fromTime || !toTime || !can('operator')}>
+        Check again
+      </button>
     </div>
     {#if rechecked}
       <p class="muted" role="status">
@@ -169,7 +175,7 @@
         {#each muted as fingerprint (fingerprint)}
           <li>
             <span class="mono shape">{fingerprint}</span>
-            <button class="small" onclick={() => unmute(fingerprint)}>
+            <button class="small" disabled={!can('operator')} onclick={() => unmute(fingerprint)}>
               Unmute<span class="sr-only"> {fingerprint}</span>
             </button>
           </li>

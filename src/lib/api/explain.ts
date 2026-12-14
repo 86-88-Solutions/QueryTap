@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { call } from './transport.svelte';
 
 export type PlanDetail = { label: string; value: string };
 
@@ -33,8 +33,8 @@ export type ExplainRequest = {
 
 export const explainApi = {
   explainLogin: (connection: number) =>
-    invoke<{ user: string; database: string }>('explain_login', { connection }),
+    call<{ user: string; database: string }>('explain_login', { connection }),
   explainWrites: (listener: number, sql: string) =>
-    invoke<boolean>('explain_writes', { listener, sql }),
-  explainQuery: (request: ExplainRequest) => invoke<Plan>('explain_query', { ...request }),
+    call<boolean>('explain_writes', { listener, sql }),
+  explainQuery: (request: ExplainRequest) => call<Plan>('explain_query', { ...request }),
 };

@@ -10,6 +10,7 @@ import { queriesApi } from './api/queries';
 import { rulesApi } from './api/rules';
 import { statsApi } from './api/stats';
 import { storageApi } from './api/storage';
+import { serversApi } from './api/servers';
 import { tuningApi } from './api/tuning';
 export * from './api/askai';
 export * from './api/autoexplain';
@@ -23,6 +24,8 @@ export * from './api/queries';
 export * from './api/rules';
 export * from './api/stats';
 export * from './api/storage';
+export * from './api/servers';
+export * from './api/transport.svelte';
 export * from './api/tuning';
 
 // One file per feature in ./api. Add a feature's types and calls there, then list it here.
@@ -35,6 +38,7 @@ export const api = {
   ...rulesApi,
   ...caApi,
   ...tuningApi,
+  ...serversApi,
   ...maskingApi,
   ...exportApi,
   ...explainApi,

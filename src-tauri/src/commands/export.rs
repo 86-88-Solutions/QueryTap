@@ -14,9 +14,9 @@ use crate::state::AppState;
 pub async fn export_log(
     app: AppHandle,
     state: State<'_, AppState>,
-    filter: QueryFilter,
+    filter: serde_json::Value,
     ids: Vec<i64>,
-    format: Format,
+    format: serde_json::Value,
     file_name: String,
 ) -> CmdResult<String> {
     let name = Path::new(&file_name)
@@ -32,6 +32,16 @@ pub async fn export_log(
             .map_err(err)?
             .join(name)
     };
+    let remote = app.state::<crate::remote::Remote>();
+    if remote.is_connected().await {
+        let args = serde_json::json!({ "filter": filter, "ids": ids, "format": format });
+        let reply = crate::remote::call(&app, &state, &remote, "export_text", args).await?;
+        let text = reply["text"].as_str().unwrap_or_default();
+        std::fs::write(&path, text).map_err(err)?;
+        return Ok(path.display().to_string());
+    }
+    let filter: QueryFilter = serde_json::from_value(filter).map_err(err)?;
+    let format: Format = serde_json::from_value(format).map_err(err)?;
     let names = state.defs().into_iter().map(|d| (d.id, d.name)).collect();
     let out = BufWriter::new(File::create(&path).map_err(err)?);
     export_queries(out, format, names, &filter, &ids, |f| {

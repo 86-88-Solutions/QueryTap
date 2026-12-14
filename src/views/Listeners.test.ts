@@ -108,3 +108,15 @@ test('shows the empty state', async () => {
   render(Listeners);
   expect(await screen.findByText('No listeners yet')).toBeTruthy();
 });
+
+test('a server viewer sees listeners without the controls to change them', async () => {
+  const { session } = await import('../lib/api');
+  session.remote = true;
+  session.role = 'viewer';
+  backend([orders]);
+  render(Listeners);
+  expect(await screen.findByText('orders-db')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '+ Add listener' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+});

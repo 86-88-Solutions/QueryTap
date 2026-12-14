@@ -1,7 +1,7 @@
 <script lang="ts">
   import { listen } from '@tauri-apps/api/event';
   import { onDestroy, onMount } from 'svelte';
-  import { api, type Engine, type ListenerDef, type ListenerStatus } from '../lib/api';
+  import { api, can, type Engine, type ListenerDef, type ListenerStatus } from '../lib/api';
   import ListenerForm from './ListenerForm.svelte';
 
   let listeners = $state<ListenerStatus[]>([]);
@@ -84,14 +84,16 @@
         server. Closing this window keeps them running in the tray.
       </p>
     </div>
-    {#if listeners.length}
+    {#if listeners.length && can('operator')}
       {#if running.length}
         <button onclick={() => act(api.stopAll)}>Stop all</button>
       {:else}
         <button onclick={() => act(api.startAll)}>Start all</button>
       {/if}
     {/if}
-    <button class="primary" onclick={add}>+ Add listener</button>
+    {#if can('admin')}
+      <button class="primary" onclick={add}>+ Add listener</button>
+    {/if}
   </header>
 
   <div class="body">
@@ -102,7 +104,9 @@
         <p class="muted">
           Add a listener for your database, then point your app at its local port.
         </p>
-        <button class="primary" onclick={add}>+ Add listener</button>
+        {#if can('admin')}
+          <button class="primary" onclick={add}>+ Add listener</button>
+        {/if}
       </section>
     {:else}
       <div class="stats">
@@ -149,7 +153,9 @@
                 </td>
                 <td>{l.state === 'running' ? l.connections : '–'}</td>
                 <td class="actions">
-                  {#if l.state === 'running'}
+                  {#if !can('operator')}
+                    <!-- Viewers only look. -->
+                  {:else if l.state === 'running'}
                     <button class="small" onclick={() => act(() => api.stopListener(l.id))}>
                       Stop
                     </button>
@@ -158,7 +164,9 @@
                       Start
                     </button>
                   {/if}
-                  <button class="small" onclick={() => (editing = { ...l })}>Edit</button>
+                  {#if can('admin')}
+                    <button class="small" onclick={() => (editing = { ...l })}>Edit</button>
+                  {/if}
                 </td>
               </tr>
             {/each}
