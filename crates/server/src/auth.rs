@@ -46,7 +46,9 @@ pub struct Caller {
 /// The least role that may run a command.
 pub fn needed(command: &str) -> Role {
     match command {
-        "tokens" | "create_token" | "revoke_token" | "audit_log" => Role::Admin,
+        "tokens" | "create_token" | "revoke_token" | "audit_log" | "users" | "remove_user" => {
+            Role::Admin
+        }
         _ => Role::Viewer,
     }
 }
@@ -59,6 +61,11 @@ pub fn hash(token: &str) -> String {
 }
 
 fn generate() -> Result<String, String> {
+    random(PREFIX)
+}
+
+/// `prefix` plus 32 random bytes in base62.
+pub fn random(prefix: &str) -> Result<String, String> {
     const ALPHABET: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
@@ -75,7 +82,7 @@ fn generate() -> Result<String, String> {
         digits.push(ALPHABET[rem as usize]);
     }
     digits.reverse();
-    Ok(format!("{PREFIX}{}", String::from_utf8_lossy(&digits)))
+    Ok(format!("{prefix}{}", String::from_utf8_lossy(&digits)))
 }
 
 /// Creates a token and returns it in plain text with its record. The plain text is not kept.
@@ -97,8 +104,15 @@ pub fn create(
     Ok((token, record))
 }
 
-/// The caller behind a token, if the token is known and current.
+/// The caller behind a token or a sign-in session, if it is known and current.
 pub fn check(store: &Store, token: &str, now_ms: u64) -> Option<Caller> {
+    if token.starts_with(crate::sso::SESSION_PREFIX) {
+        let user = store.session_user(&hash(token), now_ms).ok()??;
+        return Some(Caller {
+            role: Role::parse(&user.role).ok()?,
+            name: user.email,
+        });
+    }
     if !token.starts_with(PREFIX) {
         return None;
     }

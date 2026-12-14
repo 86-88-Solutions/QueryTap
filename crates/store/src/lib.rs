@@ -12,6 +12,7 @@ mod nplusone;
 mod retention;
 mod stats;
 mod tuning;
+mod users;
 mod writer;
 
 pub use access::{AuditEntry, Token};
@@ -24,6 +25,7 @@ pub use querytap_detect::{Exclusion, Issue, Rule, Rules, RulesOverride, Tuning};
 pub use querytap_proxy::{CaptureLevel, MaskConfig, MaskMode};
 pub use retention::{Pruned, Retention, Usage};
 pub use stats::{QueryStats, StatsFilter};
+pub use users::{Session, User};
 pub use writer::{spawn_writer, spawn_writer_with};
 
 use std::borrow::Cow;
@@ -164,6 +166,25 @@ const MIGRATIONS: &[&str] = &[
         address text
     );
     create index audit_log_at on audit_log (at);
+",
+    r"
+    create table users (
+        id integer primary key,
+        subject text not null unique,
+        email text not null,
+        name text not null,
+        role text not null,
+        created_at integer not null,
+        last_sign_in_at integer not null
+    );
+    create table sessions (
+        id integer primary key,
+        user_id integer not null references users (id) on delete cascade,
+        hash text not null unique,
+        refresh_hash text not null unique,
+        expires_at integer not null,
+        refresh_expires_at integer not null
+    );
 ",
 ];
 
