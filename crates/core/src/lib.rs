@@ -1,0 +1,14 @@
+//! The QueryTap engine without a window: listeners, the store writer, the local CA, auto-EXPLAIN
+//! and lock lookups. The desktop app and other front ends build on [`Core`].
+
+pub mod autoexplain;
+pub mod ca;
+pub mod client_cert;
+mod core;
+pub mod explain;
+pub mod listeners;
+pub mod locks;
+pub mod secrets;
+
+pub use crate::core::{Core, EVENT_CAPACITY, Notify, now_ms};
+pub use secrets::Secrets;

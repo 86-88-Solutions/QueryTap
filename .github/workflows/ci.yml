@@ -96,7 +96,7 @@ jobs:
       # The runner is a throwaway VM with administrator rights and no prompt.
       - name: Trust and untrust the local CA
         timeout-minutes: 3
-        run: cargo test -p querytap --lib --locked -- --ignored trusts_and_untrusts
+        run: cargo test -p querytap-core --lib --locked -- --ignored trusts_and_untrusts
 
   frontend:
     name: Frontend

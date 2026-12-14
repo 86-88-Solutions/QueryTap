@@ -1,8 +1,8 @@
 use tauri::{AppHandle, Manager, State};
 
 use super::{CmdResult, err};
-use crate::ca::{CaStatus, Elevation, Export};
 use crate::state::{AppState, listeners_changed};
+use querytap_core::ca::{CaStatus, Elevation, Export};
 
 #[tauri::command]
 pub async fn ca_status(state: State<'_, AppState>) -> CmdResult<Option<CaStatus>> {
