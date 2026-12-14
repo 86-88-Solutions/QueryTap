@@ -6,6 +6,7 @@
     presets,
     type AskAiKind,
     type AskAiSettings,
+    type AskAiSettingsView,
   } from '../../lib/api';
   import { refreshAskAi } from '../../lib/askai.svelte';
 
@@ -26,12 +27,14 @@
   let error = $state('');
   let status = $state('');
   let busy = $state(false);
+  let server = $state<AskAiSettingsView['server']>(null);
 
   const options = $derived(presets.filter((p) => p.kind === kind));
   const settings = $derived<AskAiSettings>({ kind, preset, baseUrl, model });
 
   onMount(async () => {
     const saved = await api.askAiSettings();
+    server = saved.server ?? null;
     keychainError = saved.keychainError;
     hasKey = saved.hasKey;
     if (saved.kind) {
@@ -104,6 +107,16 @@
   first. The SQL and values are already masked by your capture settings. If masking is off,
   parameter values are not sent.
 </p>
+
+{#if server}
+  <section class="panel">
+    <h2>Team key</h2>
+    <p>
+      The connected server lends its key ({server.model}): {server.usedToday} of {server.dailyLimit}
+      questions used today. A provider set up below takes its place.
+    </p>
+  </section>
+{/if}
 
 <section class="panel">
   <label class="field">

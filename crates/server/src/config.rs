@@ -20,6 +20,8 @@ pub struct Config {
     pub api: Api,
     /// Single sign-on for people. Machines keep using tokens.
     pub sso: Option<Sso>,
+    /// A team key for Ask AI. People can still use their own key in the app.
+    pub ask_ai: Option<AskAi>,
     /// Listeners kept in this file. They start with the server and can't be edited through the API.
     #[serde(default, rename = "listener")]
     pub listeners: Vec<ConfigListener>,
@@ -56,6 +58,27 @@ pub struct Tls {
     /// `["querytap.internal", "10.0.0.5"]`. Loopback is always covered.
     #[serde(default)]
     pub names: Vec<String>,
+}
+
+/// `[ask_ai]`: the provider and key the server uses when someone asks with the team key.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AskAi {
+    /// `anthropic`, `openai` (any OpenAI-compatible host) or `local`.
+    pub kind: querytap_askai::Kind,
+    #[serde(default)]
+    pub base_url: String,
+    pub model: String,
+    /// Also read from `QUERYTAP_ASK_AI_KEY`, which wins.
+    #[serde(default)]
+    pub api_key: String,
+    /// Questions each person may ask per day (UTC).
+    #[serde(default = "default_daily_limit")]
+    pub daily_limit: u32,
+}
+
+fn default_daily_limit() -> u32 {
+    50
 }
 
 /// `[sso]`: one sign-in provider. A preset fills in the issuer, scopes and groups claim, so
@@ -143,6 +166,7 @@ impl Default for Config {
             data_dir: default_data_dir(),
             api: Api::default(),
             sso: None,
+            ask_ai: None,
             listeners: Vec::new(),
         }
     }
@@ -175,6 +199,9 @@ impl Config {
             self.api.bind = bind
                 .parse()
                 .map_err(|_| format!("QUERYTAP_API_BIND: {bind} is not an address and port."))?;
+        }
+        if let (Some(ask), Some(key)) = (&mut self.ask_ai, var("QUERYTAP_ASK_AI_KEY")) {
+            ask.api_key = key;
         }
         if let (Some(sso), Some(secret)) = (&mut self.sso, var("QUERYTAP_SSO_CLIENT_SECRET")) {
             sso.client_secret = secret;
