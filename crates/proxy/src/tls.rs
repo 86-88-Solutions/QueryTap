@@ -233,6 +233,20 @@ impl ClientTls {
         Self::with_chain(mode, vec![CertificateDer::from(cert)], key)
     }
 
+    /// A DER certificate chain, server certificate first, and its DER key.
+    pub fn from_der_chain(
+        mode: ClientTlsMode,
+        chain: Vec<Vec<u8>>,
+        key: Vec<u8>,
+    ) -> io::Result<Self> {
+        let key = PrivateKeyDer::try_from(key).map_err(|e| invalid(e.to_string()))?;
+        Self::with_chain(
+            mode,
+            chain.into_iter().map(CertificateDer::from).collect(),
+            key,
+        )
+    }
+
     /// Accepts TLS connections with this certificate, for other servers that reuse it.
     pub fn acceptor(&self) -> &TlsAcceptor {
         &self.acceptor

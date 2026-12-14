@@ -25,14 +25,18 @@ pub fn acceptor(tls: &Tls, core: &Core, bind: SocketAddr) -> Result<TlsAcceptor,
         }
         (None, None, true) => {
             let ca = core.ca.ensure()?;
-            let leaf = ca.issue_for(Some(bind.ip())).map_err(|e| e.to_string())?;
+            let mut names = tls.names.clone();
+            names.push(bind.ip().to_string());
+            let leaf = ca.issue_for_names(&names).map_err(|e| e.to_string())?;
             if let Ok(info) = ca.info() {
                 info!(
                     "API certificate signed by the server CA, fingerprint {}",
                     info.fingerprint
                 );
             }
-            ClientTls::new(ClientTlsMode::Require, leaf.cert, leaf.key)
+            // The CA goes in the chain, so the desktop app can show its fingerprint and pin it.
+            let chain = vec![leaf.cert, ca.cert_der().map_err(|e| e.to_string())?];
+            ClientTls::from_der_chain(ClientTlsMode::Require, chain, leaf.key)
         }
         _ => return Err("[api.tls] needs either cert and key, or self_signed = true.".into()),
     };

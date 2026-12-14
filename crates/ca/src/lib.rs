@@ -150,12 +150,25 @@ impl Ca {
 
     /// Like [`Self::issue_loopback`], plus `extra` when it is a specific address.
     pub fn issue_for(&self, extra: Option<IpAddr>) -> Result<Leaf> {
+        let names: Vec<String> = extra.iter().map(ToString::to_string).collect();
+        self.issue_for_names(&names)
+    }
+
+    /// A server certificate for loopback plus `names`, each a host name or an IP address.
+    pub fn issue_for_names(&self, names: &[String]) -> Result<Leaf> {
         let key = KeyPair::generate()?;
         let mut params = CertificateParams::default();
         params.distinguished_name = name("localhost");
         params.subject_alt_names = loopback().into();
-        if let Some(ip) = extra.filter(|ip| !ip.is_loopback() && !ip.is_unspecified()) {
-            params.subject_alt_names.push(SanType::IpAddress(ip));
+        for name in names {
+            let san = match name.parse::<IpAddr>() {
+                Ok(ip) if ip.is_loopback() || ip.is_unspecified() => continue,
+                Ok(ip) => SanType::IpAddress(ip),
+                Err(_) => SanType::DnsName(name.as_str().try_into()?),
+            };
+            if !params.subject_alt_names.contains(&san) {
+                params.subject_alt_names.push(san);
+            }
         }
         params.is_ca = IsCa::ExplicitNoCa;
         params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
@@ -346,6 +359,19 @@ mod tests {
         assert!(check_server_cert(&ip_only, Some(lan)).is_ok());
         let err = check_server_cert(&ip_only, Some("10.0.0.1".parse().unwrap())).unwrap_err();
         assert!(err.to_string().contains("10.0.0.1"), "{err}");
+    }
+
+    #[test]
+    fn issues_for_host_names_and_addresses() {
+        let ca = Ca::generate().unwrap();
+        let names = [
+            "querytap.internal".to_owned(),
+            "10.0.0.5".to_owned(),
+            "0.0.0.0".to_owned(),
+        ];
+        let leaf = ca.issue_for_names(&names).unwrap();
+        let pem = pem_of(&leaf.cert);
+        assert!(check_server_cert(&pem, Some("10.0.0.5".parse().unwrap())).is_ok());
     }
 
     #[test]
