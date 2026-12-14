@@ -324,6 +324,37 @@ async fn captures_postgres_queries() {
     assert!(!sql.contains("4111 1111 1111 1111"), "{sql}");
     let (_, probe) = call_as(&server, Some(viewer), "queries", search("4111 1111")).await;
     assert_eq!(probe, json!([]));
+    // Operators run EXPLAIN with a typed login. The audit log never keeps the password.
+    let upstream: tokio_postgres::Config = url.parse().unwrap();
+    let password = String::from_utf8(upstream.get_password().unwrap_or_default().to_vec()).unwrap();
+    let (_, made) = call(
+        &server,
+        "create_token",
+        json!({ "name": "op", "role": "operator" }),
+    )
+    .await;
+    let operator = made["token"].as_str().unwrap();
+    let explain = json!({
+        "listener": found["listener"], "user": upstream.get_user().unwrap_or("postgres"),
+        "database": upstream.get_dbname().unwrap_or("postgres"), "password": password,
+        "sql": "select 1", "analyze": false, "confirmWrites": false,
+    });
+    assert_eq!(
+        call_as(&server, Some(viewer), "explain_query", explain.clone())
+            .await
+            .0,
+        403
+    );
+    let (status, plan) = call_as(&server, Some(operator), "explain_query", explain).await;
+    assert_eq!(status, 200, "{plan}");
+    assert_eq!(plan["engine"], "postgres");
+    let (_, log) = call(&server, "audit_log", json!({})).await;
+    assert_eq!(log[0]["action"], "explain_query");
+    let detail = log[0]["detail"].as_str().unwrap();
+    assert!(
+        detail.contains("(hidden)") && !detail.contains(&format!("\"password\":\"{password}\""))
+    );
+
     let mut live = events(&server, json!({ "token": viewer, "after": 0 })).await;
     let replay = next(&mut live).await;
     assert!(
@@ -453,4 +484,147 @@ async fn postgres_server(
     let (pg, conn) = client.connect(tokio_postgres::NoTls).await.unwrap();
     tokio::spawn(conn);
     (server, pg)
+}
+
+#[tokio::test]
+async fn write_commands_follow_roles() {
+    let config_port = free_port();
+    let server = Server::start(config(
+        "writes",
+        &format!(
+            "[[listener]]\nname = \"orders\"\nbind = \"127.0.0.1:{config_port}\"\nupstream = \"127.0.0.1:1\"\ntls_mode = \"off\""
+        ),
+    ))
+    .await
+    .unwrap();
+    let token = |role: &'static str| {
+        let server = &server;
+        async move {
+            let (_, made) = call(
+                server,
+                "create_token",
+                json!({ "name": role, "role": role }),
+            )
+            .await;
+            made["token"].as_str().unwrap().to_owned()
+        }
+    };
+    let (operator, viewer) = (token("operator").await, token("viewer").await);
+
+    // Admins add listeners. Operators can't, but they start and stop them.
+    let port = free_port();
+    let def = json!({
+        "id": 0, "name": "api", "engine": "postgres", "bindHost": "127.0.0.1", "bindPort": port,
+        "upstreamHost": "127.0.0.1", "upstreamPort": 1, "autoStart": true, "tlsMode": "off",
+        "tlsCaFile": "", "tlsClientCert": "", "tlsClientKey": "", "clientTls": "off",
+        "clientTlsSource": "local", "clientTlsCert": "", "clientTlsKey": "", "capture": "responses",
+    });
+    let save = json!({ "def": def });
+    assert_eq!(
+        call_as(&server, Some(&operator), "save_listener", save.clone())
+            .await
+            .0,
+        403
+    );
+    let (status, saved) = call(&server, "save_listener", save).await;
+    assert_eq!(status, 200, "{saved}");
+    assert_eq!(saved["state"], "running");
+    let id = saved["id"].clone();
+    let stop = json!({ "id": id });
+    assert_eq!(
+        call_as(&server, Some(&viewer), "stop_listener", stop.clone())
+            .await
+            .0,
+        403
+    );
+    assert_eq!(
+        call_as(&server, Some(&operator), "stop_listener", stop.clone())
+            .await
+            .0,
+        200
+    );
+    let (_, listeners) = call(&server, "listeners", json!({})).await;
+    let api = listeners
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["name"] == "api")
+        .unwrap();
+    assert_eq!(api["state"], "stopped");
+    assert_eq!(
+        call_as(&server, Some(&operator), "start_listener", stop)
+            .await
+            .0,
+        200
+    );
+
+    // The config file owns its listeners.
+    let (_, listeners) = call(&server, "listeners", json!({})).await;
+    let orders = listeners
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["name"] == "orders")
+        .unwrap();
+    let (status, error) = call(&server, "delete_listener", json!({ "id": orders["id"] })).await;
+    assert_eq!(status, 400);
+    assert!(
+        error["error"].as_str().unwrap().contains("config file"),
+        "{error}"
+    );
+
+    // Operators mute queries. Viewers can't.
+    let mute = json!({ "fingerprint": "select $1" });
+    assert_eq!(
+        call_as(&server, Some(&viewer), "mute_query", mute.clone())
+            .await
+            .0,
+        403
+    );
+    assert_eq!(
+        call_as(&server, Some(&operator), "mute_query", mute)
+            .await
+            .0,
+        200
+    );
+    let (_, tuning) = call(&server, "tuning", json!({})).await;
+    assert_eq!(tuning["muted"], json!(["select $1"]));
+
+    let masking = json!({ "masking": { "mode": "all", "columns": [], "patterns": [] } });
+    assert_eq!(
+        call_as(&server, Some(&operator), "set_masking", masking.clone())
+            .await
+            .0,
+        403
+    );
+    assert_eq!(call(&server, "set_masking", masking).await.0, 200);
+    let (_, masking) = call(&server, "masking", json!({})).await;
+    assert_eq!(masking["mode"], "all");
+    assert_eq!(
+        call(&server, "delete_listener", json!({ "id": id }))
+            .await
+            .0,
+        200
+    );
+
+    let (_, log) = call(&server, "audit_log", json!({})).await;
+    let actions: Vec<_> = log
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            (
+                e["actor"].as_str().unwrap().to_owned(),
+                e["action"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    let has = |actor: &str, action: &str| actions.iter().any(|(a, b)| a == actor && b == action);
+    assert!(
+        has("initial admin", "save_listener") && has("operator", "stop_listener"),
+        "{actions:?}"
+    );
+    assert!(has("operator", "mute_query") && has("initial admin", "set_masking"));
+    assert!(!has("viewer", "mute_query"), "refused calls change nothing");
+    server.shutdown().await;
 }

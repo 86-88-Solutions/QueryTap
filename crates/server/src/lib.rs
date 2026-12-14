@@ -8,6 +8,7 @@ mod events;
 mod mask;
 pub mod sso;
 mod tls;
+mod write;
 
 use std::collections::HashSet;
 use std::net::SocketAddr;
@@ -29,7 +30,11 @@ pub struct Server {
     state: Arc<App>,
     stop: tokio::sync::oneshot::Sender<()>,
     task: tokio::task::JoinHandle<std::io::Result<()>>,
+    housekeeping: tokio::task::JoinHandle<()>,
 }
+
+/// How often the server applies retention and drops ended sessions.
+const HOUSEKEEPING: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
 pub(crate) struct App {
     pub core: Core,
@@ -108,6 +113,7 @@ impl Server {
                     .await
             }),
         };
+        let housekeeping = tokio::spawn(housekeeping(state.clone()));
         let scheme = if tls { "https" } else { "http" };
         info!("API listening on {scheme}://{addr}");
         Ok(Self {
@@ -116,6 +122,7 @@ impl Server {
             state,
             stop,
             task,
+            housekeeping,
         })
     }
 
@@ -126,9 +133,25 @@ impl Server {
 
     /// Stops the API and every listener.
     pub async fn shutdown(self) {
+        self.housekeeping.abort();
         let _ = self.stop.send(());
         let _ = self.task.await;
         self.state.core.stop_all().await;
+    }
+}
+
+/// Applies the retention settings on a timer, since a server rarely restarts.
+async fn housekeeping(app: Arc<App>) {
+    let mut tick = tokio::time::interval(HOUSEKEEPING);
+    loop {
+        tick.tick().await;
+        let now = querytap_core::now_ms();
+        let store = app.core.store();
+        match store.prune(now) {
+            Ok(pruned) => tracing::debug!(?pruned, "applied retention"),
+            Err(e) => warn!("Could not apply retention: {e}"),
+        }
+        let _ = store.prune_sessions(now);
     }
 }
 
