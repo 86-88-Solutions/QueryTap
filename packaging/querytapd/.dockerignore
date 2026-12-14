@@ -1,0 +1,3 @@
+*
+!bin/querytapd-*
+!docker.toml

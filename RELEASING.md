@@ -13,6 +13,10 @@ Releases are built by the [Release workflow](.github/workflows/release.yml) when
 
 Linux builds run on Ubuntu 22.04 so the AppImage and `.deb` work on older glibc versions. The workflow also builds the headless `querytap-cli` binary for the same targets (a `.tar.gz`, or a `.zip` on Windows), the Tauri updater manifest (`latest.json`) and a `SHA256SUMS.txt` file.
 
+It also builds the `querytapd` server for the same targets plus Linux arm64 (`aarch64-unknown-linux-gnu` on `ubuntu-22.04-arm`). Each archive holds the binary, the licences and a sample `querytapd.toml`; the Linux and macOS ones also hold the systemd unit from `packaging/querytapd/`.
+
+When you publish the release, the [Docker image workflow](.github/workflows/docker.yml) builds `ghcr.io/86-88-solutions/querytapd` for `linux/amd64` and `linux/arm64` from the Linux archives and pushes it with the version, `X.Y` and `latest` tags (prereleases get the version tag only). To rebuild the image of a published release, open **Actions > Docker image > Run workflow** and enter the tag. After the first push, open the package under the organization's **Packages** and check that its visibility is public, so `docker pull` works without signing in.
+
 ## Release steps
 
 1. Open a release PR that:

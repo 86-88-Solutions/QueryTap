@@ -1,0 +1,11 @@
+# The container's default configuration. Mount your own file over
+# /etc/querytap/querytapd.toml to add listeners, SSO or your own certificate.
+data_dir = "/var/lib/querytap"
+
+[api]
+bind = "0.0.0.0:7420"
+
+# Outside loopback the API needs TLS. This certificate comes from the server's own CA. Set
+# QUERYTAP_API_TLS_NAMES to the host names clients use, such as querytap.internal.
+[api.tls]
+self_signed = true

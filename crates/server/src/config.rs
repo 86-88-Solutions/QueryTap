@@ -344,6 +344,17 @@ mod tests {
     }
 
     #[test]
+    fn packaged_config_files_parse() {
+        for text in [
+            include_str!("../../../packaging/querytapd/querytapd.toml"),
+            include_str!("../../../packaging/querytapd/docker.toml"),
+        ] {
+            let config = Config::parse(text).unwrap();
+            assert_eq!(config.data_dir, PathBuf::from("/var/lib/querytap"));
+        }
+    }
+
+    #[test]
     fn environment_wins_over_the_file() {
         let mut config = Config::default();
         config

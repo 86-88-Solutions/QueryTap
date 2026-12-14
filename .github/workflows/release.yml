@@ -308,9 +308,68 @@ jobs:
             gh release upload "$TAG" "$name.tar.gz" --clobber
           fi
 
+  server:
+    name: querytapd (${{ matrix.target }})
+    needs: prepare
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            target: aarch64-apple-darwin
+          - platform: macos-latest
+            target: x86_64-apple-darwin
+          # Ubuntu 22.04 keeps glibc old enough for most Linux servers and the Docker image.
+          - platform: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - platform: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+          - platform: windows-latest
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: server-${{ matrix.target }}
+
+      - run: cargo build --release --locked -p querytap-server --target ${{ matrix.target }}
+
+      # The archive holds the binary, the licences and, on Linux and macOS, a sample config and
+      # the systemd unit.
+      - name: Package and upload
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          dir="target/$TARGET/release"
+          name="querytapd-$TAG-$TARGET"
+          mkdir "$name"
+          cp LICENSE-MIT LICENSE-APACHE "$name/"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            cp "$dir/querytapd.exe" packaging/querytapd/querytapd.toml "$name/"
+            7z a "$name.zip" "./$name"
+            gh release upload "$TAG" "$name.zip" --clobber
+          else
+            cp "$dir/querytapd" packaging/querytapd/querytapd.toml packaging/querytapd/querytapd.service "$name/"
+            tar -czf "$name.tar.gz" "$name"
+            gh release upload "$TAG" "$name.tar.gz" --clobber
+          fi
+
   checksums:
     name: Add SHA256 checksums
-    needs: [prepare, build, cli]
+    needs: [prepare, build, cli, server]
     runs-on: ubuntu-latest
     permissions:
       contents: write
