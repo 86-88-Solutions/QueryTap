@@ -372,7 +372,7 @@ mod tests {
         let dir = tempdir("missing-key");
         store(&dir).ensure().unwrap();
         let err = store(&dir).status().unwrap_err();
-        assert!(err.contains("missing from the OS keychain"), "{err}");
+        assert!(err.contains("missing from the OS keychain"));
     }
 
     #[test]
