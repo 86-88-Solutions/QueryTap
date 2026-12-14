@@ -55,7 +55,10 @@ async fn server_offer(app: &AppHandle, state: &AppState) -> Option<serde_json::V
 }
 
 #[tauri::command]
-pub async fn ask_ai_settings(app: AppHandle, state: State<'_, AppState>) -> CmdResult<SettingsView> {
+pub async fn ask_ai_settings(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CmdResult<SettingsView> {
     let mut settings: Settings = state.store().setting(KEY).map_err(err)?;
     // A keychain that is down is worth a message even before a provider is saved.
     let mut v = view(std::mem::take(&mut settings));
@@ -151,7 +154,11 @@ pub async fn ask_ai_preview(
 /// Asks with the person's own provider, or in Remote mode with the server's team key when the
 /// person has none.
 #[tauri::command]
-pub async fn ask_ai(app: AppHandle, state: State<'_, AppState>, request: Request) -> CmdResult<String> {
+pub async fn ask_ai(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: Request,
+) -> CmdResult<String> {
     let settings: Settings = state.store().setting(KEY).map_err(err)?;
     let remote = app.state::<crate::remote::Remote>();
     if !settings.complete() && remote.is_connected().await {

@@ -3984,6 +3984,7 @@ dependencies = [
  "querytap-ca",
  "querytap-core",
  "querytap-explain",
+ "querytap-mcp",
  "querytap-proxy",
  "querytap-server",
  "querytap-store",
@@ -4086,6 +4087,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "querytap-mcp"
+version = "0.4.0"
+dependencies = [
+ "axum",
+ "querytap-core",
+ "querytap-explain",
+ "querytap-proxy",
+ "querytap-store",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "querytap-proxy"
 version = "0.4.0"
 dependencies = [
@@ -4123,6 +4141,7 @@ dependencies = [
  "querytap-askai",
  "querytap-core",
  "querytap-explain",
+ "querytap-mcp",
  "querytap-proxy",
  "querytap-store",
  "reqwest",

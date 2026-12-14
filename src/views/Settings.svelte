@@ -2,6 +2,7 @@
   import AskAi from './settings/AskAi.svelte';
   import AutoExplain from './settings/AutoExplain.svelte';
   import Capture from './settings/Capture.svelte';
+  import Mcp from './settings/Mcp.svelte';
   import Rules from './settings/Rules.svelte';
   import Server from './settings/Server.svelte';
   import TlsCa from './settings/TlsCa.svelte';
@@ -21,6 +22,8 @@
     { id: 'askai', label: 'Ask AI' },
     // The local CA and the OS trust store belong to this computer.
     { id: 'tls', label: 'TLS and local CA', local: true },
+    // Local MCP serves this computer's captures. A server has its own at /v1/mcp.
+    { id: 'mcp', label: 'MCP', local: true },
     { id: 'updates', label: 'Updates' },
   ];
   const sections = $derived(all.filter((s) => !(s.local && session.remote)));
@@ -69,6 +72,8 @@
         <AskAi />
       {:else if current === 'tls'}
         <TlsCa />
+      {:else if current === 'mcp'}
+        <Mcp />
       {:else if current === 'updates'}
         <Updates />
       {/if}
