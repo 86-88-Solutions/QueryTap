@@ -20,6 +20,7 @@ querytap-askai = { path = "../crates/askai" }
 querytap-ca = { path = "../crates/ca" }
 querytap-core = { path = "../crates/core" }
 querytap-explain = { path = "../crates/explain" }
+querytap-mcp = { path = "../crates/mcp" }
 querytap-proxy = { path = "../crates/proxy" }
 querytap-store = { path = "../crates/store" }
 tauri = { version = "2.13", features = ["tray-icon", "image-png"] }

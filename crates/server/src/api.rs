@@ -3,7 +3,8 @@
 
 //!
 //! Every call but `/healthz`, `/readyz` and `/v1/info` needs `Authorization: Bearer <token>`.
-//! The WebSocket at `/v1/events` takes its token in its first message.
+//! The WebSocket at `/v1/events` takes its token in its first message. `/v1/mcp` serves the
+//! read-only MCP tools to AI assistants, masked for everyone.
 
 use std::sync::Arc;
 
@@ -13,20 +14,21 @@ use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use querytap_explain::Engine;
-use querytap_store::{QueryFilter, QueryRecord};
+use querytap_store::QueryFilter;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::App;
 use crate::auth::{self, Caller, Role};
-use crate::mask::ViewerMask;
 use crate::tls::Peer;
+use querytap_core::mask::{ViewerMask, viewer_queries};
 
 pub const API_VERSION: u32 = 1;
 
 pub fn router(app: Arc<App>) -> Router {
-    Router::new()
+    let mcp = app.mcp;
+    let router = Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/readyz", get(ready))
         .route("/v1/info", get(info))
@@ -36,8 +38,13 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/v1/sso/callback", get(sso_callback))
         .route("/v1/sso/token", post(sso_token))
         .route("/v1/sso/refresh", post(sso_refresh))
-        .route("/v1/{command}", post(call))
-        .with_state(app)
+        .route("/v1/{command}", post(call));
+    let router = if mcp {
+        router.merge(querytap_mcp::router(app.clone(), "/v1/mcp"))
+    } else {
+        router
+    };
+    router.with_state(app)
 }
 
 pub struct Error(StatusCode, String);
@@ -256,7 +263,7 @@ async fn call(
         "queries" => {
             let filter: QueryFilter = arg(&args, "filter")?;
             match &mask {
-                Some(mask) => ok(viewer_queries(&app, mask, filter)?),
+                Some(mask) => ok(viewer_queries(&app.core, mask, filter).map_err(store_err)?),
                 None => ok(core.store().queries(&filter).map_err(store_err)?),
             }
         }
@@ -474,53 +481,6 @@ async fn call(
             format!("{command} is not an API command."),
         )),
     }
-}
-
-/// Most stored queries a viewer's text search reads.
-const VIEWER_SCAN: usize = 20_000;
-
-/// Queries as a viewer sees them. A text search matches the masked text, so a viewer can't
-/// probe for masked values.
-fn viewer_queries(
-    app: &App,
-    mask: &ViewerMask,
-    mut filter: QueryFilter,
-) -> Result<Vec<QueryRecord>, Error> {
-    let Some(text) = filter.text.take().filter(|t| !t.is_empty()) else {
-        let records = app.core.store().queries(&filter).map_err(store_err)?;
-        return Ok(records.into_iter().map(|r| mask.record(r)).collect());
-    };
-    let text = text.to_lowercase();
-    let want = if filter.limit == 0 {
-        1000
-    } else {
-        filter.limit
-    };
-    filter.limit = 1000;
-    let mut found = Vec::new();
-    let mut scanned = 0;
-    loop {
-        let page = app.core.store().queries(&filter).map_err(store_err)?;
-        let Some(oldest) = page.last().map(|r| r.id) else {
-            break;
-        };
-        let full = page.len() == filter.limit;
-        scanned += page.len();
-        for record in page {
-            let record = mask.record(record);
-            if record.sql.to_lowercase().contains(&text) {
-                found.push(record);
-                if found.len() == want {
-                    return Ok(found);
-                }
-            }
-        }
-        if !full || scanned >= VIEWER_SCAN {
-            break;
-        }
-        filter.before = Some(oldest);
-    }
-    Ok(found)
 }
 
 fn masked_plan(mask: Option<&ViewerMask>, plan: Option<Value>) -> Option<Value> {

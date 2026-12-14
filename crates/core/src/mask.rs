@@ -4,9 +4,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use querytap_core::Core;
+use crate::Core;
 use querytap_proxy::{Capture, CaptureLevel, Engine, MaskConfig, MaskMode, parse_tags};
-use querytap_store::QueryRecord;
+use querytap_store::{QueryFilter, QueryRecord};
 use serde_json::Value;
 
 pub struct ViewerMask {
@@ -63,4 +63,51 @@ impl ViewerMask {
             other => other,
         }
     }
+}
+
+/// Most stored queries a viewer's text search reads.
+const VIEWER_SCAN: usize = 20_000;
+
+/// Queries as a viewer sees them. A text search matches the masked text, so a viewer can't
+/// probe for masked values.
+pub fn viewer_queries(
+    core: &Core,
+    mask: &ViewerMask,
+    mut filter: QueryFilter,
+) -> querytap_store::Result<Vec<QueryRecord>> {
+    let Some(text) = filter.text.take().filter(|t| !t.is_empty()) else {
+        let records = core.store().queries(&filter)?;
+        return Ok(records.into_iter().map(|r| mask.record(r)).collect());
+    };
+    let text = text.to_lowercase();
+    let want = if filter.limit == 0 {
+        1000
+    } else {
+        filter.limit
+    };
+    filter.limit = 1000;
+    let mut found = Vec::new();
+    let mut scanned = 0;
+    loop {
+        let page = core.store().queries(&filter)?;
+        let Some(oldest) = page.last().map(|r| r.id) else {
+            break;
+        };
+        let full = page.len() == filter.limit;
+        scanned += page.len();
+        for record in page {
+            let record = mask.record(record);
+            if record.sql.to_lowercase().contains(&text) {
+                found.push(record);
+                if found.len() == want {
+                    return Ok(found);
+                }
+            }
+        }
+        if !full || scanned >= VIEWER_SCAN {
+            break;
+        }
+        filter.before = Some(oldest);
+    }
+    Ok(found)
 }

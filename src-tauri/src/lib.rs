@@ -1,6 +1,7 @@
 mod askai;
 mod commands;
 mod keychain;
+mod mcp;
 mod remote;
 mod state;
 mod tray;
@@ -73,15 +74,20 @@ pub fn run() {
             updates::set_update_settings,
             updates::check_for_updates,
             updates::open_release,
+            mcp::mcp_settings,
+            mcp::set_mcp_settings,
+            mcp::new_mcp_token,
         ])
         .setup(|app| {
             app.manage(state::create(app.handle())?);
             app.manage(remote::Remote::default());
+            app.manage(mcp::LocalMcp::default());
             tray::create(app.handle())?;
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 handle.state::<state::AppState>().start_all(true).await;
                 state::listeners_changed(&handle);
+                mcp::start(&handle).await;
             });
             Ok(())
         })

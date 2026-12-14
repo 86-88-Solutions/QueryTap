@@ -727,3 +727,102 @@ async fn asks_ai_with_the_team_key() {
     assert_eq!(status, 429, "{limit}");
     server.shutdown().await;
 }
+
+#[tokio::test]
+async fn serves_read_only_mcp_with_a_token() {
+    let server = Server::start(config("mcp", "")).await.unwrap();
+    let url = format!("http://{}/v1/mcp", server.addr);
+    let http = reqwest::Client::new();
+    let list = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
+    assert_eq!(
+        http.post(&url).json(&list).send().await.unwrap().status(),
+        401
+    );
+
+    let (_, made) = call(
+        &server,
+        "create_token",
+        json!({ "name": "assistant", "role": "viewer" }),
+    )
+    .await;
+    let viewer = made["token"].as_str().unwrap().to_owned();
+    let reply: Value = http
+        .post(&url)
+        .bearer_auth(&viewer)
+        .json(&list)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        reply["result"]["tools"].as_array().unwrap().len(),
+        6,
+        "{reply}"
+    );
+
+    let discover = json!({
+        "jsonrpc": "2.0", "id": 2, "method": "server/discover",
+        "params": { "_meta": { "io.modelcontextprotocol/protocolVersion": "2026-07-28" } },
+    });
+    let reply: Value = http
+        .post(&url)
+        .bearer_auth(&viewer)
+        .json(&discover)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        reply["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]["name"],
+        "querytapd"
+    );
+
+    let tool = json!({
+        "jsonrpc": "2.0", "id": 3, "method": "tools/call",
+        "params": { "name": "list_listeners", "arguments": {} },
+    });
+    let reply: Value = http
+        .post(&url)
+        .bearer_auth(&viewer)
+        .json(&tool)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(reply["result"]["isError"], false, "{reply}");
+
+    // Tool calls go in the audit log, under the caller's name.
+    let (_, log) = call(&server, "audit_log", json!({})).await;
+    let entry = log
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["action"] == "mcp.call")
+        .unwrap_or_else(|| panic!("{log}"));
+    assert_eq!(entry["actor"], "assistant");
+    assert_eq!(entry["detail"], "list_listeners");
+    server.shutdown().await;
+
+    // An admin can turn it off.
+    let mut off = config("mcp-off", "");
+    off.api.mcp = false;
+    let server = Server::start(off).await.unwrap();
+    let admin = admin(&server);
+    let url = format!("http://{}/v1/mcp", server.addr);
+    let status = http
+        .post(&url)
+        .bearer_auth(&admin)
+        .json(&list)
+        .send()
+        .await
+        .unwrap()
+        .status();
+    assert_eq!(status, 404);
+    server.shutdown().await;
+}
