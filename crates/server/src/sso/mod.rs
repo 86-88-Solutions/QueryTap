@@ -180,9 +180,7 @@ impl Sso {
         if challenge.len() != 43 || URL_SAFE_NO_PAD.decode(challenge).is_err() {
             return Err("challenge must be a PKCE S256 challenge.".into());
         }
-        let state = auth::random("")?;
-        let verifier = auth::random("")?;
-        let nonce = auth::random("")?;
+        let (state, verifier, nonce) = (secret()?, secret()?, secret()?);
         let url = match &self.provider {
             Provider::Oidc(oidc) => oidc.authorize_url(&state, &verifier, &nonce).await?,
             Provider::GitHub(github) => github.authorize_url(&state, &verifier),
@@ -405,6 +403,13 @@ fn is_loopback(url: &Url) -> bool {
             .is_ok_and(|ip| ip.is_loopback()),
         None => false,
     }
+}
+
+/// 256 random bits, base64url: a state, PKCE verifier or nonce for the provider.
+fn secret() -> Result<String, String> {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
+    Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 
 #[cfg(test)]
