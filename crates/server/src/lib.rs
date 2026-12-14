@@ -3,15 +3,15 @@
 
 mod api;
 pub mod config;
+mod events;
 
 use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use querytap_core::Core;
 use querytap_core::secrets::Files;
-use querytap_core::{Core, Notify};
-use querytap_store::QueryRecord;
 use tokio::net::TcpListener;
 use tracing::{info, warn};
 
@@ -30,14 +30,7 @@ pub(crate) struct App {
     pub data_dir: PathBuf,
     /// Names of the listeners that come from the config file.
     pub from_config: HashSet<String>,
-}
-
-/// Nothing to tell yet: remote clients read through the API.
-struct Quiet;
-
-impl Notify for Quiet {
-    fn queries(&self, _: Vec<QueryRecord>) {}
-    fn listeners_changed(&self) {}
+    pub hub: Arc<events::Hub>,
 }
 
 impl Server {
@@ -52,10 +45,11 @@ impl Server {
         let dir = &config.data_dir;
         std::fs::create_dir_all(dir)
             .map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
+        let hub = Arc::new(events::Hub::new());
         let core = Core::new(
             dir,
             Arc::new(Files::new(dir.join("secrets"))),
-            Arc::new(Quiet),
+            hub.clone(),
             tokio::runtime::Handle::current(),
         )
         .map_err(|e| format!("Could not open the store in {}: {e}", dir.display()))?;
@@ -74,6 +68,7 @@ impl Server {
             core,
             data_dir: dir.clone(),
             from_config,
+            hub,
         });
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
         let router = api::router(state.clone());
