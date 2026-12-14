@@ -186,17 +186,22 @@ pub async fn open_release(url: String) -> Result<(), String> {
     if !safe {
         return Err("Not a QueryTap release link".into());
     }
+    open_in_browser(&url)
+}
+
+/// Opens a URL in the default browser. Callers check the URL first.
+pub fn open_in_browser(url: &str) -> Result<(), String> {
     let mut command = if cfg!(target_os = "macos") {
         let mut c = Command::new("open");
-        c.arg(&url);
+        c.arg(url);
         c
     } else if cfg!(target_os = "windows") {
         let mut c = Command::new("rundll32");
-        c.args(["url.dll,FileProtocolHandler", &url]);
+        c.args(["url.dll,FileProtocolHandler", url]);
         c
     } else {
         let mut c = Command::new("xdg-open");
-        c.arg(&url);
+        c.arg(url);
         c
     };
     command.spawn().map(|_| ()).map_err(|e| e.to_string())

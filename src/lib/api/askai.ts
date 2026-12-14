@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { call } from './transport.svelte';
 import type { Plan } from './explain';
 
 export type AskAiKind = 'anthropic' | 'openai' | 'local';
@@ -30,15 +30,15 @@ export type AskAiRequest = {
 export type AskAiPrompt = { system: string; user: string };
 
 export const askAiApi = {
-  askAiSettings: () => invoke<AskAiSettingsView>('ask_ai_settings'),
+  askAiSettings: () => call<AskAiSettingsView>('ask_ai_settings'),
   setAskAiSettings: (settings: AskAiSettings, apiKey: string | null) =>
-    invoke<AskAiSettingsView>('set_ask_ai_settings', { settings, apiKey }),
+    call<AskAiSettingsView>('set_ask_ai_settings', { settings, apiKey }),
   askAiModels: (baseUrl: string, withKey: boolean) =>
-    invoke<string[]>('ask_ai_models', { baseUrl, withKey }),
+    call<string[]>('ask_ai_models', { baseUrl, withKey }),
   testAskAi: (settings: AskAiSettings, apiKey: string | null) =>
-    invoke<void>('test_ask_ai', { settings, apiKey }),
-  askAiPreview: (request: AskAiRequest) => invoke<AskAiPrompt>('ask_ai_preview', { request }),
-  askAi: (request: AskAiRequest) => invoke<string>('ask_ai', { request }),
+    call<void>('test_ask_ai', { settings, apiKey }),
+  askAiPreview: (request: AskAiRequest) => call<AskAiPrompt>('ask_ai_preview', { request }),
+  askAi: (request: AskAiRequest) => call<string>('ask_ai', { request }),
 };
 
 export type Preset = { id: string; label: string; kind: AskAiKind; baseUrl: string };

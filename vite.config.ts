@@ -20,6 +20,11 @@ export default defineConfig({
     environment: 'jsdom',
     include: ['src/**/*.test.ts'],
     setupFiles: ['src/test-setup.ts'],
+    // Every frontend test runs twice: against the app's own commands, and through a server.
+    projects: [
+      { extends: true, test: { name: 'local' } },
+      { extends: true, test: { name: 'remote', env: { QUERYTAP_TRANSPORT: 'remote' } } },
+    ],
   },
   resolve: process.env.VITEST ? { conditions: ['browser'] } : undefined,
 });

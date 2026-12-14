@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { call } from './transport.svelte';
 
 export type Retention = { maxAgeDays: number | null; maxBytes: number | null };
 
@@ -9,8 +9,8 @@ export type Storage = { path: string; retention: Retention; usage: Usage };
 export type Pruned = { queries: number };
 
 export const storageApi = {
-  storage: () => invoke<Storage>('storage'),
-  setRetention: (retention: Retention) => invoke<Pruned>('set_retention', { retention }),
-  pruneCaptures: () => invoke<Pruned>('prune_captures'),
-  clearCaptures: () => invoke<void>('clear_captures'),
+  storage: () => call<Storage>('storage'),
+  setRetention: (retention: Retention) => call<Pruned>('set_retention', { retention }),
+  pruneCaptures: () => call<Pruned>('prune_captures'),
+  clearCaptures: () => call<void>('clear_captures'),
 };

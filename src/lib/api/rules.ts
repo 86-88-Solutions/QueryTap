@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { call } from './transport.svelte';
 
 export type Rule =
   | 'slow_query'
@@ -96,8 +96,8 @@ export type Rules = {
 };
 
 export const rulesApi = {
-  rules: () => invoke<Rules>('rules'),
-  setRules: (rules: Rules) => invoke<void>('set_rules', { rules }),
-  recheck: (fromMs: number, toMs: number) => invoke<Rechecked>('recheck', { fromMs, toMs }),
-  issueGroups: () => invoke<IssueGroup[]>('issue_groups'),
+  rules: () => call<Rules>('rules'),
+  setRules: (rules: Rules) => call<void>('set_rules', { rules }),
+  recheck: (fromMs: number, toMs: number) => call<Rechecked>('recheck', { fromMs, toMs }),
+  issueGroups: () => call<IssueGroup[]>('issue_groups'),
 };

@@ -3976,24 +3976,30 @@ checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
 name = "querytap"
 version = "0.4.0"
 dependencies = [
+ "base64 0.22.1",
+ "futures-util",
  "getrandom 0.3.4",
  "keyring",
  "querytap-ca",
  "querytap-core",
  "querytap-explain",
  "querytap-proxy",
+ "querytap-server",
  "querytap-store",
  "rcgen",
  "reqwest",
+ "rustls",
  "rustls-native-certs",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "tauri",
  "tauri-build",
  "tauri-plugin-single-instance",
  "time",
  "tokio",
  "tokio-rustls",
+ "tokio-tungstenite",
  "tracing",
 ]
 
@@ -5910,7 +5916,11 @@ checksum = "8f72a05e828585856dacd553fba484c242c46e391fb0e58917c942ee9202915c"
 dependencies = [
  "futures-util",
  "log",
+ "rustls",
+ "rustls-native-certs",
+ "rustls-pki-types",
  "tokio",
+ "tokio-rustls",
  "tungstenite",
 ]
 
@@ -6132,6 +6142,8 @@ dependencies = [
  "httparse",
  "log",
  "rand 0.9.5",
+ "rustls",
+ "rustls-pki-types",
  "sha1 0.10.7",
  "thiserror 2.0.21",
 ]

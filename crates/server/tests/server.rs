@@ -324,6 +324,30 @@ async fn captures_postgres_queries() {
     assert!(!sql.contains("4111 1111 1111 1111"), "{sql}");
     let (_, probe) = call_as(&server, Some(viewer), "queries", search("4111 1111")).await;
     assert_eq!(probe, json!([]));
+    // Exports are masked for viewers too, and can't search stored text.
+    let export = |text: &str| json!({ "filter": { "text": text }, "format": "csv" });
+    let (status, csv) = call_as(&server, Some(viewer), "export_text", export("")).await;
+    assert_eq!(status, 200, "{csv}");
+    assert!(
+        !csv["text"]
+            .as_str()
+            .unwrap()
+            .contains("4111 1111 1111 1111")
+    );
+    assert_eq!(
+        call_as(&server, Some(viewer), "export_text", export("4111"))
+            .await
+            .0,
+        400
+    );
+    let (_, raw) = call(&server, "export_text", export("4111")).await;
+    assert!(
+        raw["text"]
+            .as_str()
+            .unwrap()
+            .contains("4111 1111 1111 1111")
+    );
+
     // Operators run EXPLAIN with a typed login. The audit log never keeps the password.
     let upstream: tokio_postgres::Config = url.parse().unwrap();
     let password = String::from_utf8(upstream.get_password().unwrap_or_default().to_vec()).unwrap();

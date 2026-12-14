@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { call } from './transport.svelte';
 import type { Rule, Rules } from './rules';
 
 export type RulesOverride = Partial<Record<keyof Rules, boolean | number>>;
@@ -12,8 +12,8 @@ export type Tuning = {
 };
 
 export const tuningApi = {
-  tuning: () => invoke<Tuning>('tuning'),
-  setTuning: (tuning: Tuning) => invoke<void>('set_tuning', { tuning }),
-  muteQuery: (fingerprint: string) => invoke<void>('mute_query', { fingerprint }),
-  unmuteQuery: (fingerprint: string) => invoke<void>('unmute_query', { fingerprint }),
+  tuning: () => call<Tuning>('tuning'),
+  setTuning: (tuning: Tuning) => call<void>('set_tuning', { tuning }),
+  muteQuery: (fingerprint: string) => call<void>('mute_query', { fingerprint }),
+  unmuteQuery: (fingerprint: string) => call<void>('unmute_query', { fingerprint }),
 };

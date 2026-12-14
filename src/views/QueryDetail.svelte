@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, type Plan, type QueryRecord } from '../lib/api';
+  import { api, type Plan, type QueryRecord, can } from '../lib/api';
   import { formatCount, formatDuration, formatTime } from '../lib/format';
   import { ruleTitle } from '../lib/rules';
   import { prettySql } from '../lib/sql';
@@ -178,7 +178,7 @@
         {copiedInlined ? 'Copied' : 'Copy with parameters'}
       </button>
     {/if}
-    <button class="small" onclick={onexplain}>Explain</button>
+    <button class="small" disabled={!can('operator')} onclick={onexplain}>Explain</button>
     <AskAiButton request={{ queryId: query.id }} />
     <button class="small" onclick={() => onconnection(query.connection)}>
       Only this connection

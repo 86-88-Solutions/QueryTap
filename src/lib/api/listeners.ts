@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { call } from './transport.svelte';
 
 export type CaptureLevel = 'statements' | 'parameters' | 'responses';
 
@@ -35,11 +35,11 @@ export type ListenerStatus = ListenerDef & {
 };
 
 export const listenersApi = {
-  listeners: () => invoke<ListenerStatus[]>('listeners'),
-  saveListener: (def: ListenerDef) => invoke<ListenerStatus>('save_listener', { def }),
-  deleteListener: (id: number) => invoke<void>('delete_listener', { id }),
-  startListener: (id: number) => invoke<void>('start_listener', { id }),
-  stopListener: (id: number) => invoke<void>('stop_listener', { id }),
-  startAll: () => invoke<void>('start_all'),
-  stopAll: () => invoke<void>('stop_all'),
+  listeners: () => call<ListenerStatus[]>('listeners'),
+  saveListener: (def: ListenerDef) => call<ListenerStatus>('save_listener', { def }),
+  deleteListener: (id: number) => call<void>('delete_listener', { id }),
+  startListener: (id: number) => call<void>('start_listener', { id }),
+  stopListener: (id: number) => call<void>('stop_listener', { id }),
+  startAll: () => call<void>('start_all'),
+  stopAll: () => call<void>('stop_all'),
 };

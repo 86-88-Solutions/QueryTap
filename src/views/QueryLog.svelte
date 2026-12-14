@@ -3,6 +3,7 @@
   import { onDestroy, onMount } from 'svelte';
   import {
     api,
+    can,
     type ListenerStatus,
     type QueryFilter,
     type QueryRecord,
@@ -298,7 +299,9 @@
     <button role="menuitem" onclick={() => copyWithParams(target)}>
       Copy query with parameters
     </button>
-    <button role="menuitem" onclick={() => (explaining = target)}>Explain this query</button>
+    <button role="menuitem" disabled={!can('operator')} onclick={() => (explaining = target)}>
+      Explain this query
+    </button>
     <button role="menuitem" onclick={() => (exporting = true)}>Export this query</button>
   </div>
 {/if}

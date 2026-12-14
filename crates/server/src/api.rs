@@ -328,6 +328,29 @@ async fn call(
             ok(querytap_explain::writes(engine, &sql))
         }
         "ca_status" => ok(core.ca.status()?),
+        "export_text" => {
+            // The desktop app writes the file. Viewers get masked rows, like everywhere else.
+            let filter: QueryFilter = arg(&args, "filter")?;
+            if mask.is_some() && filter.text.as_deref().is_some_and(|t| !t.is_empty()) {
+                // A search runs on stored text, so it could find values a viewer can't see.
+                return Err(Error::from(
+                    "Viewers can't export a text search. Clear the search, then export.".to_owned(),
+                ));
+            }
+            let ids: Vec<i64> = arg::<Option<Vec<i64>>>(&args, "ids")?.unwrap_or_default();
+            let format: querytap_store::Format = arg(&args, "format")?;
+            let names = core.defs().into_iter().map(|d| (d.id, d.name)).collect();
+            let mut out = Vec::new();
+            querytap_store::export_queries(&mut out, format, names, &filter, &ids, |f| {
+                let records = core.store().queries(f)?;
+                Ok(match &mask {
+                    Some(mask) => records.into_iter().map(|r| mask.record(r)).collect(),
+                    None => records,
+                })
+            })
+            .map_err(store_err)?;
+            ok(json!({ "text": String::from_utf8_lossy(&out) }))
+        }
         "inline_params" => {
             let sql: String = arg(&args, "sql")?;
             let params: Vec<Option<String>> = arg(&args, "params")?;

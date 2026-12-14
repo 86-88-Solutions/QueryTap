@@ -3,20 +3,31 @@
   import AutoExplain from './settings/AutoExplain.svelte';
   import Capture from './settings/Capture.svelte';
   import Rules from './settings/Rules.svelte';
+  import Server from './settings/Server.svelte';
   import TlsCa from './settings/TlsCa.svelte';
   import Storage from './settings/Storage.svelte';
   import Updates from './settings/Updates.svelte';
   import { nav } from '../lib/nav.svelte';
+  import { can, session, type Role } from '../lib/api';
 
-  const sections = [
-    { id: 'storage', label: 'Storage and retention' },
-    { id: 'capture', label: 'Capture and masking' },
-    { id: 'rules', label: 'Detection rules' },
-    { id: 'autoexplain', label: 'Auto-EXPLAIN' },
+  // `role`: what a server account needs to change the section. The app's own settings
+  // (server, Ask AI, updates) need none.
+  const all: { id: string; label: string; role?: Role; local?: boolean }[] = [
+    { id: 'server', label: 'Server' },
+    { id: 'storage', label: 'Storage and retention', role: 'admin' },
+    { id: 'capture', label: 'Capture and masking', role: 'admin' },
+    { id: 'rules', label: 'Detection rules', role: 'operator' },
+    { id: 'autoexplain', label: 'Auto-EXPLAIN', role: 'admin' },
     { id: 'askai', label: 'Ask AI' },
-    { id: 'tls', label: 'TLS and local CA' },
+    // The local CA and the OS trust store belong to this computer.
+    { id: 'tls', label: 'TLS and local CA', local: true },
     { id: 'updates', label: 'Updates' },
   ];
+  const sections = $derived(all.filter((s) => !(s.local && session.remote)));
+  const locked = $derived.by(() => {
+    const role = all.find((s) => s.id === current)?.role;
+    return role ? !can(role) : false;
+  });
   let current = $state(nav.settingsSection || 'storage');
   nav.settingsSection = '';
 </script>
@@ -38,21 +49,30 @@
     {/each}
   </nav>
   <div class="content">
-    {#if current === 'storage'}
-      <Storage />
-    {:else if current === 'capture'}
-      <Capture />
-    {:else if current === 'rules'}
-      <Rules />
-    {:else if current === 'autoexplain'}
-      <AutoExplain />
-    {:else if current === 'askai'}
-      <AskAi />
-    {:else if current === 'tls'}
-      <TlsCa />
-    {:else if current === 'updates'}
-      <Updates />
+    {#if locked}
+      <p class="pill" role="note">
+        Your {session.role} role on {session.server} can view these settings, not change them.
+      </p>
     {/if}
+    <fieldset disabled={locked}>
+      {#if current === 'server'}
+        <Server />
+      {:else if current === 'storage'}
+        <Storage />
+      {:else if current === 'capture'}
+        <Capture />
+      {:else if current === 'rules'}
+        <Rules />
+      {:else if current === 'autoexplain'}
+        <AutoExplain />
+      {:else if current === 'askai'}
+        <AskAi />
+      {:else if current === 'tls'}
+        <TlsCa />
+      {:else if current === 'updates'}
+        <Updates />
+      {/if}
+    </fieldset>
   </div>
 </div>
 
@@ -70,6 +90,13 @@
     grid-template-columns: 220px 1fr;
     flex: 1;
     min-height: 0;
+  }
+
+  fieldset {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
   }
 
   nav {
