@@ -310,6 +310,25 @@ async fn captures_postgres_queries() {
     let raw = wait_for(&server, "4111 1111").await;
     assert!(raw["sql"].as_str().unwrap().contains("4111 1111 1111 1111"));
 
+    // Metrics count what was stored, and never carry SQL.
+    let metrics = reqwest::Client::new()
+        .get(format!("http://{}/metrics", server.addr))
+        .bearer_auth(admin(&server))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    let total = metrics
+        .lines()
+        .find(|l| l.starts_with("querytap_queries_total{"))
+        .unwrap_or_else(|| panic!("{metrics}"));
+    let count: u64 = total.rsplit(' ').next().unwrap().parse().unwrap();
+    assert!(count >= 2, "{total}");
+    assert!(metrics.contains("querytap_query_duration_seconds_bucket{"));
+    assert!(!metrics.contains("4111"));
+
     // Captures keep raw values with masking off. A viewer still sees the card number masked, and can't find it by searching for it.
     let (_, made) = call(
         &server,
@@ -824,5 +843,56 @@ async fn serves_read_only_mcp_with_a_token() {
         .unwrap()
         .status();
     assert_eq!(status, 404);
+    server.shutdown().await;
+}
+
+#[tokio::test]
+async fn serves_metrics_with_a_token_or_in_public() {
+    let port = free_port();
+    let listener = format!(
+        "[[listener]]\nname = \"orders\"\nbind = \"127.0.0.1:{port}\"\nupstream = \"127.0.0.1:1\"\ntls_mode = \"off\""
+    );
+    let server = Server::start(config("metrics", &listener)).await.unwrap();
+    assert_eq!(get(&server, "/metrics").await.0, 401);
+    let (_, made) = call(
+        &server,
+        "create_token",
+        json!({ "name": "prometheus", "role": "viewer" }),
+    )
+    .await;
+    let res = reqwest::Client::new()
+        .get(format!("http://{}/metrics", server.addr))
+        .bearer_auth(made["token"].as_str().unwrap())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), 200);
+    assert!(
+        res.headers()["content-type"]
+            .to_str()
+            .unwrap()
+            .starts_with("text/plain; version=0.0.4")
+    );
+    let text = res.text().await.unwrap();
+    assert!(
+        text.contains(&format!(
+            "querytap_build_info{{version=\"{}\"}} 1",
+            env!("CARGO_PKG_VERSION")
+        )),
+        "{text}"
+    );
+    assert!(
+        text.contains("querytap_listener_up{listener=\"orders\",engine=\"postgres\"} 1"),
+        "{text}"
+    );
+    assert!(text.contains("querytap_dropped_events_total 0"), "{text}");
+    server.shutdown().await;
+
+    let mut public = config("metrics-public", "");
+    public.metrics.public = true;
+    let server = Server::start(public).await.unwrap();
+    let (status, text) = get(&server, "/metrics").await;
+    assert_eq!(status, 200);
+    assert!(text.contains("querytap_event_clients 0"), "{text}");
     server.shutdown().await;
 }
