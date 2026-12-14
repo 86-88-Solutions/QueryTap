@@ -4,8 +4,10 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use futures_util::{SinkExt, StreamExt};
 use querytap_server::{Config, Server};
 use serde_json::{Value, json};
+use tokio_tungstenite::tungstenite::Message;
 
 fn data_dir(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("querytapd-{name}-{}", std::process::id()));
@@ -90,6 +92,42 @@ async fn serves_listeners_from_the_config_file() {
     assert!(backup.exists());
 }
 
+type Socket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+async fn events(server: &Server, hello: Value) -> Socket {
+    let (mut socket, _) =
+        tokio_tungstenite::connect_async(format!("ws://{}/v1/events", server.addr))
+            .await
+            .unwrap();
+    socket
+        .send(Message::Text(hello.to_string().into()))
+        .await
+        .unwrap();
+    socket
+}
+
+async fn next(socket: &mut Socket) -> Value {
+    loop {
+        let message = tokio::time::timeout(Duration::from_secs(5), socket.next())
+            .await
+            .expect("an event within 5 s")
+            .unwrap()
+            .unwrap();
+        if let Message::Text(text) = message {
+            return serde_json::from_str(&text).unwrap();
+        }
+    }
+}
+
+#[tokio::test]
+async fn rejects_a_bad_first_event_message() {
+    let server = Server::start(config("bad-hello", "")).await.unwrap();
+    let mut socket = events(&server, json!("hello")).await;
+    assert_eq!(next(&mut socket).await["type"], "error");
+    server.shutdown().await;
+}
+
 #[tokio::test]
 async fn restarts_keep_config_listener_ids() {
     let port = free_port();
@@ -123,53 +161,12 @@ async fn refuses_an_api_beyond_loopback() {
 #[ignore = "needs PostgreSQL in QUERYTAP_TEST_PG"]
 async fn captures_postgres_queries() {
     let url = std::env::var("QUERYTAP_TEST_PG").expect("set QUERYTAP_TEST_PG");
-    let upstream: tokio_postgres::Config = url.parse().unwrap();
-    let host = match &upstream.get_hosts()[0] {
-        tokio_postgres::config::Host::Tcp(h) => h.clone(),
-        #[cfg(unix)]
-        tokio_postgres::config::Host::Unix(_) => panic!("use a TCP host"),
-    };
-    let up_port = upstream.get_ports().first().copied().unwrap_or(5432);
-    let port = free_port();
-    let server = Server::start(config(
-        "postgres",
-        &format!(
-            "[[listener]]\nname = \"pg\"\nbind = \"127.0.0.1:{port}\"\nupstream = \"{host}:{up_port}\"\ntls_mode = \"off\""
-        ),
-    ))
-    .await
-    .unwrap();
-
-    // Same login, through the listener.
-    let mut client = tokio_postgres::Config::new();
-    client
-        .host("127.0.0.1")
-        .port(port)
-        .user(upstream.get_user().unwrap_or("postgres"))
-        .dbname(upstream.get_dbname().unwrap_or("postgres"));
-    if let Some(password) = upstream.get_password() {
-        client.password(password);
-    }
-    let (pg, conn) = client.connect(tokio_postgres::NoTls).await.unwrap();
-    tokio::spawn(conn);
+    let (server, pg) = postgres_server("postgres", &url).await;
     pg.simple_query("select 'querytapd' as marker")
         .await
         .unwrap();
 
-    let mut found = Value::Null;
-    for _ in 0..50 {
-        let (_, queries) = call(
-            &server,
-            "queries",
-            json!({ "filter": { "text": "querytapd" } }),
-        )
-        .await;
-        if queries.as_array().is_some_and(|q| !q.is_empty()) {
-            found = queries[0].clone();
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
+    let found = wait_for(&server, "querytapd").await;
     assert_eq!(found["sql"], "select 'querytapd' as marker");
     server.shutdown().await;
 }
@@ -202,20 +199,80 @@ async fn captures_mysql_queries() {
         .unwrap();
     conn.disconnect().await.unwrap();
 
-    let mut found = Value::Null;
+    let found = wait_for(&server, "querytapd").await;
+    assert_eq!(found["sql"], "select 'querytapd' as marker");
+    server.shutdown().await;
+}
+
+/// The newest stored query whose text contains `text`, once it is stored.
+async fn wait_for(server: &Server, text: &str) -> Value {
     for _ in 0..50 {
-        let (_, queries) = call(
-            &server,
-            "queries",
-            json!({ "filter": { "text": "querytapd" } }),
-        )
-        .await;
+        let (_, queries) = call(server, "queries", json!({ "filter": { "text": text } })).await;
         if queries.as_array().is_some_and(|q| !q.is_empty()) {
-            found = queries[0].clone();
-            break;
+            return queries[0].clone();
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    assert_eq!(found["sql"], "select 'querytapd' as marker");
+    panic!("no query with {text} was stored");
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL in QUERYTAP_TEST_PG"]
+async fn streams_and_replays_events() {
+    let url = std::env::var("QUERYTAP_TEST_PG").expect("set QUERYTAP_TEST_PG");
+    let (server, pg) = postgres_server("events", &url).await;
+
+    let mut live = events(&server, json!({})).await;
+    pg.simple_query("select 'first event'").await.unwrap();
+    let first = next(&mut live).await;
+    assert_eq!(first["type"], "queries");
+    assert_eq!(first["records"][0]["sql"], "select 'first event'");
+    let first_id = first["last"].as_i64().unwrap();
+
+    pg.simple_query("select 'second event'").await.unwrap();
+    let second = wait_for(&server, "second event").await;
+
+    // A client that saw only the first query catches up on the second, then gets new ones live.
+    let mut late = events(&server, json!({ "after": first_id })).await;
+    let replay = next(&mut late).await;
+    assert_eq!(replay["records"].as_array().unwrap().len(), 1);
+    assert_eq!(replay["records"][0]["id"], second["id"]);
+    pg.simple_query("select 'third event'").await.unwrap();
+    let third = next(&mut late).await;
+    assert_eq!(third["records"][0]["sql"], "select 'third event'");
+    assert!(third["last"].as_i64() > second["id"].as_i64());
     server.shutdown().await;
+}
+
+/// A server with one listener in front of the PostgreSQL at `url`, and a client connected
+/// through it with the same login.
+async fn postgres_server(name: &str, url: &str) -> (Server, tokio_postgres::Client) {
+    let upstream: tokio_postgres::Config = url.parse().unwrap();
+    let host = match &upstream.get_hosts()[0] {
+        tokio_postgres::config::Host::Tcp(h) => h.clone(),
+        #[cfg(unix)]
+        tokio_postgres::config::Host::Unix(_) => panic!("use a TCP host"),
+    };
+    let up_port = upstream.get_ports().first().copied().unwrap_or(5432);
+    let port = free_port();
+    let server = Server::start(config(
+        name,
+        &format!(
+            "[[listener]]\nname = \"pg\"\nbind = \"127.0.0.1:{port}\"\nupstream = \"{host}:{up_port}\"\ntls_mode = \"off\""
+        ),
+    ))
+    .await
+    .unwrap();
+    let mut client = tokio_postgres::Config::new();
+    client
+        .host("127.0.0.1")
+        .port(port)
+        .user(upstream.get_user().unwrap_or("postgres"))
+        .dbname(upstream.get_dbname().unwrap_or("postgres"));
+    if let Some(password) = upstream.get_password() {
+        client.password(password);
+    }
+    let (pg, conn) = client.connect(tokio_postgres::NoTls).await.unwrap();
+    tokio::spawn(conn);
+    (server, pg)
 }
