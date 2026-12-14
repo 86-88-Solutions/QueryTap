@@ -1,0 +1,191 @@
+//! `querytapd.toml`. Every top-level key can also be set through a `QUERYTAP_*` environment
+//! variable, which wins over the file.
+
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+
+use querytap_proxy::{CaptureLevel, Engine};
+use querytap_store::ListenerDef;
+use serde::Deserialize;
+
+pub const DEFAULT_API: &str = "127.0.0.1:7420";
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Config {
+    /// Where the store, the local CA and the secrets live.
+    #[serde(default = "default_data_dir")]
+    pub data_dir: PathBuf,
+    #[serde(default)]
+    pub api: Api,
+    /// Listeners kept in this file. They start with the server and can't be edited through the API.
+    #[serde(default, rename = "listener")]
+    pub listeners: Vec<ConfigListener>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Api {
+    #[serde(default = "default_api")]
+    pub bind: SocketAddr,
+}
+
+impl Default for Api {
+    fn default() -> Self {
+        Self {
+            bind: default_api(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConfigListener {
+    pub name: String,
+    #[serde(default)]
+    pub engine: Engine,
+    /// Local address, such as `0.0.0.0:6432`.
+    pub bind: SocketAddr,
+    /// The database, such as `db.internal:5432`.
+    pub upstream: String,
+    #[serde(default = "verify")]
+    pub tls_mode: String,
+    #[serde(default)]
+    pub tls_ca_file: String,
+    #[serde(default)]
+    pub capture: CaptureLevel,
+}
+
+fn default_data_dir() -> PathBuf {
+    PathBuf::from("data")
+}
+
+fn default_api() -> SocketAddr {
+    DEFAULT_API.parse().expect("default API address")
+}
+
+fn verify() -> String {
+    "verify".into()
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            data_dir: default_data_dir(),
+            api: Api::default(),
+            listeners: Vec::new(),
+        }
+    }
+}
+
+impl Config {
+    /// Reads the file if there is one, then applies the environment.
+    pub fn load(path: Option<&Path>) -> Result<Self, String> {
+        let mut config = match path {
+            Some(path) => {
+                let text = std::fs::read_to_string(path)
+                    .map_err(|e| format!("Could not read {}: {e}", path.display()))?;
+                Self::parse(&text).map_err(|e| format!("{}: {e}", path.display()))?
+            }
+            None => Self::default(),
+        };
+        config.apply_env(|name| std::env::var(name).ok())?;
+        Ok(config)
+    }
+
+    pub fn parse(text: &str) -> Result<Self, String> {
+        toml::from_str(text).map_err(|e| e.to_string())
+    }
+
+    fn apply_env(&mut self, var: impl Fn(&str) -> Option<String>) -> Result<(), String> {
+        if let Some(dir) = var("QUERYTAP_DATA_DIR") {
+            self.data_dir = dir.into();
+        }
+        if let Some(bind) = var("QUERYTAP_API_BIND") {
+            self.api.bind = bind
+                .parse()
+                .map_err(|_| format!("QUERYTAP_API_BIND: {bind} is not an address and port."))?;
+        }
+        Ok(())
+    }
+}
+
+impl ConfigListener {
+    /// The listener as the store keeps it. `id` is 0 for a new one.
+    pub fn def(&self, id: u64) -> Result<ListenerDef, String> {
+        let (host, port) = self
+            .upstream
+            .rsplit_once(':')
+            .and_then(|(h, p)| Some((h.trim_matches(['[', ']']), p.parse().ok()?)))
+            .ok_or_else(|| format!("{}: upstream must be host:port.", self.name))?;
+        Ok(ListenerDef {
+            id,
+            name: self.name.clone(),
+            engine: self.engine,
+            bind_host: self.bind.ip().to_string(),
+            bind_port: self.bind.port(),
+            upstream_host: host.into(),
+            upstream_port: port,
+            auto_start: true,
+            tls_mode: self.tls_mode.clone(),
+            tls_ca_file: self.tls_ca_file.clone(),
+            tls_client_cert: String::new(),
+            tls_client_key: String::new(),
+            client_tls: "off".into(),
+            client_tls_source: "local".into(),
+            client_tls_cert: String::new(),
+            client_tls_key: String::new(),
+            capture: self.capture,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_a_file_with_listeners() {
+        let config = Config::parse(
+            r#"
+            data_dir = "/var/lib/querytapd"
+            [api]
+            bind = "127.0.0.1:7500"
+            [[listener]]
+            name = "orders"
+            engine = "mysql"
+            bind = "0.0.0.0:3307"
+            upstream = "[::1]:3306"
+            "#,
+        )
+        .unwrap();
+        assert_eq!(config.data_dir, PathBuf::from("/var/lib/querytapd"));
+        assert_eq!(config.api.bind.port(), 7500);
+        let def = config.listeners[0].def(0).unwrap();
+        assert_eq!(
+            (def.engine, def.bind_host.as_str(), def.bind_port),
+            (Engine::MySql, "0.0.0.0", 3307)
+        );
+        assert_eq!(
+            (def.upstream_host.as_str(), def.upstream_port),
+            ("::1", 3306)
+        );
+        assert_eq!(def.tls_mode, "verify");
+        assert!(Config::parse("bogus = 1").is_err());
+    }
+
+    #[test]
+    fn environment_wins_over_the_file() {
+        let mut config = Config::default();
+        config
+            .apply_env(|name| match name {
+                "QUERYTAP_DATA_DIR" => Some("/data".into()),
+                "QUERYTAP_API_BIND" => Some("127.0.0.1:9000".into()),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(config.data_dir, PathBuf::from("/data"));
+        assert_eq!(config.api.bind.port(), 9000);
+        assert!(config.apply_env(|_| Some("nope".into())).is_err());
+    }
+}

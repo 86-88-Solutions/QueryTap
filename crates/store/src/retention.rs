@@ -91,3 +91,17 @@ impl Store {
         Ok(pruned)
     }
 }
+
+impl Store {
+    /// Writes a consistent copy of the store to `path` while it stays in use.
+    pub fn backup(&self, path: &std::path::Path) -> Result<()> {
+        let path = path.to_str().ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "the backup path is not UTF-8",
+            )
+        })?;
+        self.conn.execute("vacuum into ?", [path])?;
+        Ok(())
+    }
+}
