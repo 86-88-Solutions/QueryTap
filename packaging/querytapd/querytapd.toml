@@ -1,5 +1,5 @@
-# querytapd configuration. Every key can also come from a QUERYTAP_* environment variable,
-# which wins over this file. Restart querytapd after a change.
+# querytapd configuration. Restart querytapd after a change. Some keys can also come from
+# QUERYTAP_* environment variables, which win over this file: see https://querytap.app/docs/server/
 
 # Where the capture store, the server CA, secrets and the first admin token live.
 data_dir = "/var/lib/querytap"
