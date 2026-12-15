@@ -326,4 +326,25 @@ async fn http_needs_a_token_and_a_local_origin() {
         .await
         .unwrap();
     assert_eq!(version.status(), 400);
+
+    let broken = http
+        .post(&url)
+        .bearer_auth(&token)
+        .header("content-type", "application/json")
+        .body("{not json")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(broken.status(), 400);
+    let reply: Value = broken.json().await.unwrap();
+    assert_eq!(reply["error"]["code"], -32700);
+
+    let untyped = http
+        .post(&url)
+        .bearer_auth(&token)
+        .body(body.to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(untyped.status(), 415);
 }

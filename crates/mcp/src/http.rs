@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use axum::body::Bytes;
 use axum::extract::State;
+use axum::extract::rejection::JsonRejection;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
@@ -65,7 +65,11 @@ fn origin_allowed(origin: &str) -> bool {
     matches!(host, "localhost" | "127.0.0.1" | "::1")
 }
 
-async fn call<H: Host>(State(host): State<Arc<H>>, headers: HeaderMap, body: Bytes) -> Response {
+async fn call<H: Host>(
+    State(host): State<Arc<H>>,
+    headers: HeaderMap,
+    body: Result<Json<Value>, JsonRejection>,
+) -> Response {
     if let Some(origin) = headers.get(header::ORIGIN)
         && !origin.to_str().is_ok_and(origin_allowed)
     {
@@ -100,15 +104,16 @@ async fn call<H: Host>(State(host): State<Arc<H>>, headers: HeaderMap, body: Byt
             ),
         );
     }
-    let message: Value = match serde_json::from_slice(&body) {
-        Ok(message) => message,
+    // Checked only after the token, so a caller without one learns nothing from the body.
+    let message = match body {
+        Ok(Json(message)) => message,
         Err(e) => {
             let error = json!({
                 "jsonrpc": "2.0",
                 "id": null,
-                "error": { "code": PARSE_ERROR, "message": format!("Parse error: {e}") },
+                "error": { "code": PARSE_ERROR, "message": format!("Parse error: {}", e.body_text()) },
             });
-            return (StatusCode::BAD_REQUEST, Json(error)).into_response();
+            return (e.status(), Json(error)).into_response();
         }
     };
     for tool in tool_calls(&message) {
