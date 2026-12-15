@@ -1,10 +1,12 @@
 name: Label pull requests
 
 # Adds area labels to pull requests based on the files they change (.github/labeler.yml).
-# Uses pull_request_target so it works on PRs from forks. It never checks out or runs PR code.
+# Uses pull_request, because GitHub blocks pull_request_target by default in public repositories.
+# Pull requests from forks and from Dependabot get a read-only token there, so they are skipped:
+# a maintainer adds area labels to those by hand. It never checks out or runs PR code.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions:
@@ -12,6 +14,7 @@ permissions:
 
 jobs:
   label:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     permissions:
       contents: read
