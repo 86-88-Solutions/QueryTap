@@ -43,9 +43,9 @@ The workflow stops early if `src-tauri/tauri.conf.json` is missing, the tag does
 
 ## Patch releases and backports
 
-New work always merges to `main`. To ship a fix (or a small feature) in a patch release of the current version, for example 0.1.1 after 0.1.0, add the `backport` label to its pull request. You can add it before or after the merge.
+New work always merges to `main`. To ship a fix (or a small feature) in a patch release of the current version, for example 0.1.1 after 0.1.0, add the `backport` label to its pull request before it merges. If you add it after the merge, open **Actions > Backport > Run workflow** and enter the pull request number.
 
-When a pull request with the label merges, the [Backport workflow](.github/workflows/backport.yml):
+When a pull request with the label merges (or you run it by hand), the [Backport workflow](.github/workflows/backport.yml):
 
 1. Finds the latest published release, for example `v0.1.0`.
 2. Creates the `release/0.1` branch from that tag if it doesn't exist yet.

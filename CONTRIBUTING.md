@@ -79,7 +79,7 @@ npm test
 
 ### Patch releases and backports
 
-Always open pull requests against `main`, including fixes for a released version. When a fix should also ship in a patch release (for example 0.1.1), a maintainer adds the `backport` label. A workflow then copies the change to the release branch of the latest release (for example `release/0.1`) and opens a pull request there. Don't open pull requests against `release/*` branches yourself unless a maintainer asks. See [RELEASING.md](RELEASING.md#patch-releases-and-backports).
+Always open pull requests against `main`, including fixes for a released version. When a fix should also ship in a patch release (for example 0.1.1), a maintainer adds the `backport` label before it merges. A workflow then copies the change to the release branch of the latest release (for example `release/0.1`) and opens a pull request there. Don't open pull requests against `release/*` branches yourself unless a maintainer asks. See [RELEASING.md](RELEASING.md#patch-releases-and-backports).
 
 ### Where new code goes
 

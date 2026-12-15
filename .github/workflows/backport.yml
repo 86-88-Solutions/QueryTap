@@ -3,35 +3,40 @@ name: Backport
 # Copies a merged pull request onto the release branch of the latest published release,
 # so the fix ships in the next patch release (for example 0.1.1).
 #
-# Add the "backport" label to a pull request on main, before or after it merges.
-# The workflow finds the latest published release (for example v0.1.0), creates
-# release/0.1 from that tag if it doesn't exist yet, cherry-picks the squash commit
-# onto a new branch and opens a pull request into release/0.1.
+# Add the "backport" label to a pull request on main before it merges. When the squash commit
+# lands on main, the workflow finds the latest published release (for example v0.1.0), creates
+# release/0.1 from that tag if it doesn't exist yet, cherry-picks the commit onto a new branch
+# and opens a pull request into release/0.1.
+#
+# Labelled after the merge? Run it by hand: Actions > Backport > Run workflow, with the
+# pull request number. Both triggers run from main, never from pull request code. The
+# pull_request_target trigger is not used because GitHub blocks it by default in public
+# repositories.
 #
 # If the cherry-pick conflicts, it comments on the pull request with the steps to do it by hand.
 # A conflict in CHANGELOG.md alone is not a blocker: the release branch keeps its own
 # changelog and the backport pull request lists the entry to add. See RELEASING.md.
 
 on:
-  pull_request_target:
-    types: [closed, labeled]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Number of the merged pull request to backport
+        required: true
+        type: number
 
 permissions:
   contents: read
 
 concurrency:
-  group: backport-${{ github.event.pull_request.number }}
+  group: backport-${{ github.event.inputs.pr || github.sha }}
   cancel-in-progress: false
 
 jobs:
   backport:
     name: Backport
-    # Merged into the default branch, and either merged with the label or labelled after merge.
-    if: >-
-      github.event.pull_request.merged == true &&
-      github.event.pull_request.base.ref == github.event.repository.default_branch &&
-      ((github.event.action == 'closed' && contains(github.event.pull_request.labels.*.name, 'backport')) ||
-       (github.event.action == 'labeled' && github.event.label.name == 'backport'))
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -39,12 +44,42 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_REPO: ${{ github.repository }}
-      PR_NUMBER: ${{ github.event.pull_request.number }}
-      PR_TITLE: ${{ github.event.pull_request.title }}
-      MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
     steps:
+      - name: Find the pull request
+        id: pr
+        shell: bash
+        env:
+          INPUT_PR: ${{ github.event.inputs.pr }}
+          PUSH_SHA: ${{ github.sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [ -n "$INPUT_PR" ]; then
+            pr="$(gh api "repos/$GH_REPO/pulls/$INPUT_PR")"
+            if [ "$(jq -r .merged <<< "$pr")" != "true" ] || [ "$(jq -r .base.ref <<< "$pr")" != "$DEFAULT_BRANCH" ]; then
+              echo "::error::Pull request #$INPUT_PR is not merged into $DEFAULT_BRANCH."
+              exit 1
+            fi
+          else
+            # The pull request whose squash commit this push added, if it has the label.
+            pr="$(gh api "repos/$GH_REPO/commits/$PUSH_SHA/pulls" \
+              --jq "[.[] | select(.merged_at != null and .base.ref == \"$DEFAULT_BRANCH\" and .merge_commit_sha == \"$PUSH_SHA\")] | first // empty")"
+            if [ -z "$pr" ] || ! jq -e '[.labels[].name] | index("backport")' <<< "$pr" > /dev/null; then
+              echo "No pull request with the backport label for $PUSH_SHA."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          {
+            echo "number=$(jq -r .number <<< "$pr")"
+            echo "sha=$(jq -r .merge_commit_sha <<< "$pr")"
+            echo "title<<EOF_TITLE"
+            jq -r .title <<< "$pr"
+            echo "EOF_TITLE"
+          } >> "$GITHUB_OUTPUT"
+
       # Checks out main, not the pull request branch. Nothing from the pull request is run.
       - uses: actions/checkout@v7
+        if: steps.pr.outputs.skip != 'true'
         with:
           ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
@@ -52,7 +87,10 @@ jobs:
 
       - name: Find the release branch
         id: target
+        if: steps.pr.outputs.skip != 'true'
         shell: bash
+        env:
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
         run: |
           if ! tag=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name 2>/dev/null) || [ -z "$tag" ]; then
             gh pr comment "$PR_NUMBER" --body "Backport skipped: there is no published release yet, so there is no release branch to copy this to."
@@ -78,9 +116,12 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Cherry-pick and open a pull request
-        if: steps.target.outputs.skip != 'true'
+        if: steps.pr.outputs.skip != 'true' && steps.target.outputs.skip != 'true'
         shell: bash
         env:
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          PR_TITLE: ${{ steps.pr.outputs.title }}
+          MERGE_SHA: ${{ steps.pr.outputs.sha }}
           TAG: ${{ steps.target.outputs.tag }}
           MINOR: ${{ steps.target.outputs.minor }}
           BRANCH: ${{ steps.target.outputs.branch }}
