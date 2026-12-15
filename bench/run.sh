@@ -14,6 +14,7 @@ GROUPS_=${GROUPS_:-"concurrency rate variants dbsize large"}
 API_PORT=${API_PORT:-7420}
 EVENT_CLIENTS=${EVENT_CLIENTS:-5}
 SLOW_MS=${SLOW_MS:-50}
+LAG_WAIT=${LAG_WAIT:-30}
 RATE_DUR=${RATE_DUR:-60}
 SOAK=${SOAK:-600}
 WARMUP=${WARMUP:-60}
@@ -126,6 +127,15 @@ run_case() {
       [ -s "$TMP/rss.warm" ] && growth=$(( $(rss_mb "$PROXY_PID") - $(cat "$TMP/rss.warm") ))
       sleep 1  # let the writer and the clients catch up with the last queries
       curl -fs -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$API_PORT/metrics" > "$TMP/metrics"
+      # querytapd notices a lag when it next reads for that client, which waits until the slow
+      # client has drained the backlog in its socket. Give it up to LAG_WAIT seconds.
+      if [ "$variant" = server-slow ]; then
+        for _ in $(seq 1 $((LAG_WAIT * 2))); do
+          awk '/^querytap_event_lagged_total/{exit !($2 > 0)}' "$TMP/metrics" && break
+          sleep 0.5
+          curl -fs -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$API_PORT/metrics" > "$TMP/metrics"
+        done
+      fi
       dropped=$(awk '/^querytap_dropped_events_total/{print $2}' "$TMP/metrics")
       kill -INT "$CLIENTS_PID"; wait "$CLIENTS_PID" 2>/dev/null || true; CLIENTS_PID=""
       # Lagged messages the fast clients read, and lags querytapd counted for every client. A

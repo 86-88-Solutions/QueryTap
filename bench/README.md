@@ -51,7 +51,7 @@ The groups `server`, `churn`, `slow` and `soak` run querytapd itself (`target/re
 - `server`: querytapd with the event clients.
 - `server-slow`: one more client that waits `SLOW_MS` (default 50) after each message.
 
-Dropped events come from querytapd's `/metrics`. The `lagged fast/server` column counts the lagged messages the fast clients read, then the lags querytapd counted for all clients (`querytap_event_lagged_total`). A slow client reads its own lagged message only after the backlog in its socket, so the server's count is the one to trust, and `rss growth MB` is the memory added after `WARMUP` seconds of the soak.
+Dropped events come from querytapd's `/metrics`. The `lagged fast/server` column counts the lagged messages the fast clients read, then the lags querytapd counted for all clients (`querytap_event_lagged_total`). querytapd notices that a client lagged when it next reads for it, which happens only after the slow client has drained the backlog in its socket. So for `server-slow` the script waits up to `LAG_WAIT` seconds (default 30) for that count after the run. `rss growth MB` is the memory added after `WARMUP` seconds of the soak.
 
 ```sh
 GROUPS_="server churn slow soak" bench/run.sh   # about 20 minutes
