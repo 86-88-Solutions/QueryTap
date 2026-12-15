@@ -21,6 +21,24 @@ mcp = true
 # Serve /metrics without a token.
 # public = false
 
+# Single sign-on for the desktop app. One provider, set up from a preset.
+# [sso]
+# preset = "entra"               # entra, google, okta, auth0, keycloak, authentik, gitlab, github or generic
+# public_url = "https://querytap.internal:7420"
+# client_id = "..."
+# client_secret = ""             # or QUERYTAP_SSO_CLIENT_SECRET
+# tenant_id = "..."              # entra only
+# default_role = "viewer"        # viewer, operator, admin or none
+# [sso.roles]
+# "QueryTap Admins" = "admin"
+
+# A shared Ask AI key for people without their own provider.
+# [ask_ai]
+# kind = "anthropic"             # anthropic, openai (any OpenAI-compatible host) or local
+# model = "..."
+# api_key = ""                   # or QUERYTAP_ASK_AI_KEY
+# daily_limit = 50
+
 # One block per listener. Apps connect to `bind` instead of the database at `upstream`.
 # [[listener]]
 # name = "orders"
