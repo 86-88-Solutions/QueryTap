@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { call } from './transport.svelte';
 import type { Plan } from './explain';
 
 export type PlanEntry = {
@@ -10,6 +10,6 @@ export type PlanEntry = {
 };
 
 export const planHistoryApi = {
-  planHistory: (query: number) => invoke<PlanEntry[]>('plan_history', { query }),
-  historyPlan: (id: number) => invoke<Plan | null>('history_plan', { id }),
+  planHistory: (query: number) => call<PlanEntry[]>('plan_history', { query }),
+  historyPlan: (id: number) => call<Plan | null>('history_plan', { id }),
 };

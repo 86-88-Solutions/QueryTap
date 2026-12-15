@@ -1,7 +1,7 @@
 <script lang="ts">
   import { listen } from '@tauri-apps/api/event';
   import { onDestroy, onMount } from 'svelte';
-  import { api, type ListenerStatus, type QueryRecord, type QueryStats } from '../lib/api';
+  import { api, type ListenerStatus, type QueryRecord, type QueryStats, can } from '../lib/api';
   import { formatCount, formatDuration, formatTime } from '../lib/format';
   import ExplainDialog from './ExplainDialog.svelte';
 
@@ -141,7 +141,13 @@
                 <button class="small" onclick={() => onshow(s.fingerprint, listener)}>
                   Show queries
                 </button>
-                <button class="small" onclick={() => explain(s.fingerprint)}>Explain</button>
+                <button
+                  class="small"
+                  disabled={!can('operator')}
+                  onclick={() => explain(s.fingerprint)}
+                >
+                  Explain
+                </button>
               </td>
             </tr>
           {/each}

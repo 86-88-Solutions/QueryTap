@@ -52,6 +52,10 @@ pub struct Tls {
     pub key: Option<PathBuf>,
     #[serde(default)]
     pub self_signed: bool,
+    /// Host names and addresses the self-signed certificate covers, such as
+    /// `["querytap.internal", "10.0.0.5"]`. Loopback is always covered.
+    #[serde(default)]
+    pub names: Vec<String>,
 }
 
 /// `[sso]`: one sign-in provider. A preset fills in the issuer, scopes and groups claim, so
@@ -189,6 +193,14 @@ impl Config {
                 }
             };
         }
+        if let (Some(tls), Some(names)) = (&mut self.api.tls, var("QUERYTAP_API_TLS_NAMES")) {
+            tls.names = names
+                .split(',')
+                .map(str::trim)
+                .filter(|n| !n.is_empty())
+                .map(str::to_owned)
+                .collect();
+        }
         Ok(())
     }
 }
@@ -274,12 +286,17 @@ mod tests {
                 "QUERYTAP_DATA_DIR" => Some("/data".into()),
                 "QUERYTAP_API_BIND" => Some("127.0.0.1:9000".into()),
                 "QUERYTAP_API_TLS" => Some("self-signed".into()),
+                "QUERYTAP_API_TLS_NAMES" => Some("qt.internal, 10.0.0.5".into()),
                 _ => None,
             })
             .unwrap();
         assert_eq!(config.data_dir, PathBuf::from("/data"));
         assert_eq!(config.api.bind.port(), 9000);
         assert!(config.api.tls.as_ref().unwrap().self_signed);
+        assert_eq!(
+            config.api.tls.as_ref().unwrap().names,
+            ["qt.internal", "10.0.0.5"]
+        );
         assert!(config.apply_env(|_| Some("nope".into())).is_err());
     }
 }

@@ -1,10 +1,10 @@
-import { invoke } from '@tauri-apps/api/core';
+import { call } from './transport.svelte';
 
 export type MaskMode = 'off' | 'rules' | 'all';
 
 export type MaskConfig = { mode: MaskMode; columns: string[]; patterns: string[] };
 
 export const maskingApi = {
-  masking: () => invoke<MaskConfig>('masking'),
-  setMasking: (masking: MaskConfig) => invoke<void>('set_masking', { masking }),
+  masking: () => call<MaskConfig>('masking'),
+  setMasking: (masking: MaskConfig) => call<void>('set_masking', { masking }),
 };

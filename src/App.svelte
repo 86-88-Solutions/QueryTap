@@ -3,6 +3,9 @@
   import UpdateNotice from './lib/UpdateNotice.svelte';
   import type { QueryFilter } from './lib/api';
   import { nav } from './lib/nav.svelte';
+  import { session } from './lib/api';
+  import { remote, startSession } from './lib/server.svelte';
+  import { onMount } from 'svelte';
   import Issues from './views/Issues.svelte';
   import Listeners from './views/Listeners.svelte';
   import QueryGroups from './views/QueryGroups.svelte';
@@ -20,6 +23,10 @@
   ];
   let current = $state('listeners');
   let logFilter = $state<QueryFilter>({});
+
+  onMount(() => {
+    startSession().catch(() => {});
+  });
 
   $effect(() => {
     if (nav.view) {
@@ -42,40 +49,59 @@
         {view.label}
       </button>
     {/each}
+    <button
+      class="mode"
+      class:remote={session.remote}
+      title={session.remote ? `Connected as ${remote.connected?.caller.name}` : 'Local mode'}
+      onclick={() => {
+        nav.settingsSection = 'server';
+        current = 'settings';
+      }}
+    >
+      {#if session.remote}
+        <span class="label">Server</span>
+        <span class="name">{session.server}</span>
+        <span class="muted">{session.role}</span>
+      {:else}
+        <span class="label">Local mode</span>
+      {/if}
+    </button>
   </nav>
   <main>
     <UpdateNotice />
-    {#if current === 'listeners'}
-      <Listeners />
-    {:else if current === 'log'}
-      {#key logFilter}
-        <QueryLog initial={logFilter} />
-      {/key}
-    {:else if current === 'groups'}
-      <QueryGroups
-        onshow={(fingerprint, listener) => {
-          logFilter = { fingerprint, listener };
-          current = 'log';
-        }}
-      />
-    {:else if current === 'issues'}
-      <Issues
-        onshow={(g) => {
-          logFilter = { rule: g.rule, fingerprint: g.fingerprint };
-          current = 'log';
-        }}
-        onburst={(g) => {
-          logFilter = {
-            fingerprint: g.fingerprint,
-            after: (g.firstQuery ?? 1) - 1,
-            before: (g.lastQuery ?? 0) + 1,
-          };
-          current = 'log';
-        }}
-      />
-    {:else if current === 'settings'}
-      <Settings />
-    {/if}
+    {#key `${session.remote}:${session.server}:${session.role}`}
+      {#if current === 'listeners'}
+        <Listeners />
+      {:else if current === 'log'}
+        {#key logFilter}
+          <QueryLog initial={logFilter} />
+        {/key}
+      {:else if current === 'groups'}
+        <QueryGroups
+          onshow={(fingerprint, listener) => {
+            logFilter = { fingerprint, listener };
+            current = 'log';
+          }}
+        />
+      {:else if current === 'issues'}
+        <Issues
+          onshow={(g) => {
+            logFilter = { rule: g.rule, fingerprint: g.fingerprint };
+            current = 'log';
+          }}
+          onburst={(g) => {
+            logFilter = {
+              fingerprint: g.fingerprint,
+              after: (g.firstQuery ?? 1) - 1,
+              before: (g.lastQuery ?? 0) + 1,
+            };
+            current = 'log';
+          }}
+        />
+      {:else if current === 'settings'}
+        <Settings />
+      {/if}
+    {/key}
   </main>
 </div>
 
@@ -122,6 +148,38 @@
     border-color: var(--rule);
     background: var(--row);
     color: var(--phosphor);
+  }
+
+  .mode {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    height: auto;
+    margin-top: auto;
+    padding: 8px;
+    border-color: var(--rule);
+    background: none;
+    color: var(--muted);
+    font-weight: 400;
+    text-align: left;
+  }
+
+  .mode.remote {
+    color: var(--phosphor);
+  }
+
+  .mode .label {
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .mode .name {
+    max-width: 160px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   main {

@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { call } from './transport.svelte';
 import type { Issue, Rule } from './rules';
 
 export type DbError = { severity: string; code: string; message: string };
@@ -46,5 +46,5 @@ export type QueryFilter = {
 };
 
 export const queriesApi = {
-  queries: (filter: QueryFilter) => invoke<QueryRecord[]>('queries', { filter }),
+  queries: (filter: QueryFilter) => call<QueryRecord[]>('queries', { filter }),
 };

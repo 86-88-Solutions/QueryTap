@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { call } from './transport.svelte';
 
 export type StatsFilter = { listener?: number; fromMs?: number; toMs?: number };
 
@@ -15,5 +15,5 @@ export type QueryStats = {
 };
 
 export const statsApi = {
-  queryStats: (filter: StatsFilter) => invoke<QueryStats[]>('query_stats', { filter }),
+  queryStats: (filter: StatsFilter) => call<QueryStats[]>('query_stats', { filter }),
 };
