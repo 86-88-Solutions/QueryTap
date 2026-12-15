@@ -22,6 +22,21 @@ At release time, rename "Unreleased" to the version and date, for example
 The release workflow uses that section as the GitHub release notes.
 -->
 
+## [0.5.0] - 2026-12-15
+
+This release adds a server for teams. Run `querytapd` next to a shared or staging database, and connect the desktop app to it in Remote mode with an API token or single sign-on. See [Run a server](https://querytap.app/docs/server/) to start.
+
+### Added
+
+- `querytapd`, QueryTap as a server: it runs listeners from `querytapd.toml`, keeps the captures, applies the detection rules and serves everything over an HTTP API with TLS, with live events over WebSocket. See [Run a server](https://querytap.app/docs/server/). (#143, #144)
+- API tokens with three roles, viewer, operator and admin, checked on every command. Viewers always see masked values. Changes, sign-ins and token changes go to an audit log. See [Tokens and roles](https://querytap.app/docs/server/#tokens-and-roles). (#145, #147)
+- Single sign-on with presets for Microsoft Entra ID, Google Workspace, Okta, Auth0, Keycloak, authentik, GitLab, GitHub and any OpenID Connect provider, with groups, teams, emails and domains mapped to roles. See [Single sign-on](https://querytap.app/docs/sso/). (#146)
+- Remote mode in the desktop app: add a server in Settings > Server, compare its CA fingerprint, sign in, and see its query log, issues, stats and plans live. Your own captures stay on your computer. See [Remote mode](https://querytap.app/docs/remote-mode/). (#148)
+- A shared Ask AI team key on the server, with a daily limit per person, for people who haven't set up their own provider. See [Ask AI](https://querytap.app/docs/ask-ai/#team-key-on-a-server). (#149)
+- A read-only MCP server, so AI assistants can read issues, query stats and plans, always masked. It runs on every server and, opt-in, in the desktop app. See [MCP server](https://querytap.app/docs/mcp/). (#150)
+- Prometheus metrics at `/metrics` on the server. See [Metrics](https://querytap.app/docs/server/#metrics). (#151)
+- `querytapd` archives for macOS, Linux and Windows, a Docker image at `ghcr.io/86-88-solutions/querytapd` and a systemd unit. See [Install](https://querytap.app/docs/server/#install). (#152)
+
 ## [0.4.0] - 2026-12-12
 
 This release adds MySQL and MariaDB. Pick the engine per listener, and the query log, detection rules, CI mode, Explain, blocked sessions and Ask AI work on MySQL 8 and MariaDB the same way as on PostgreSQL. See [MySQL and MariaDB](https://querytap.app/docs/mysql/) to start.
