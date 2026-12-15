@@ -314,6 +314,22 @@ mod tests {
 
         listeners.stop(1).await;
         assert_eq!(listeners.status(vec![def(port)])[0].state, State::Stopped);
-        assert!(std::net::TcpListener::bind(("127.0.0.1", port)).is_ok());
+        assert!(
+            port_frees_up(port).await,
+            "port {port} still in use after stop"
+        );
+    }
+
+    /// Whether the port can be bound again within two seconds. Other tests open sockets in
+    /// parallel, and on macOS one of them can briefly hold this port as its own ephemeral
+    /// port right after the listener lets go of it, so one bind attempt is not enough.
+    async fn port_frees_up(port: u16) -> bool {
+        for _ in 0..40 {
+            if std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
+                return true;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        false
     }
 }
