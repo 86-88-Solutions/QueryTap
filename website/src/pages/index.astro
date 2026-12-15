@@ -44,6 +44,10 @@ const features = [
     body: 'Choose what each listener keeps. Passwords, emails and card numbers are masked before anything is stored.',
   },
   {
+    title: 'Share with your team',
+    body: 'Run querytapd on a server and connect the desktop app to it. API tokens, three roles and single sign-on decide who sees what, and viewers only see masked values.',
+  },
+  {
     title: 'Stays on your computer',
     body: 'Captures live in a local database with a retention period and size cap you set. QueryTap never stores passwords or sign-in messages.',
   },
@@ -113,7 +117,7 @@ const steps = [
     <main id="main">
       <section class="hero wrap">
         <div class="hero-copy">
-          <p class="status"><span class="led" aria-hidden="true"></span>Version 0.4.0 is out</p>
+          <p class="status"><span class="led" aria-hidden="true"></span>Version 0.5.0 is out</p>
           <h1>See every query your app sends.</h1>
           <p class="lede">
             QueryTap is a free, open source desktop app that sits between your app and your
@@ -121,7 +125,7 @@ const steps = [
             long transactions while you work.
           </p>
           <div class="ctas">
-            <a class="btn primary" href={`${repo}/releases/latest`}>Download 0.4.0</a>
+            <a class="btn primary" href={`${repo}/releases/latest`}>Download 0.5.0</a>
             <a class="btn" href="/docs/">Read the docs</a>
           </div>
           <p class="meta">PostgreSQL · MySQL · MariaDB / Windows · macOS · Linux / MIT or Apache-2.0</p>
@@ -184,8 +188,9 @@ postgres://app@localhost:6543/orders</code></pre>
           <h2 id="local" class="rule-head">Your data stays on your computer</h2>
           <p>
             Captures live in a local database on your computer, with a retention period and size cap
-            you set. QueryTap never stores passwords or sign-in messages, and it sends nothing to
-            any server.
+            you set. QueryTap never stores passwords or sign-in messages, and the desktop app sends
+            nothing to any server. A team server, if you run one, keeps only what its own listeners
+            capture.
           </p>
         </div>
         <div>

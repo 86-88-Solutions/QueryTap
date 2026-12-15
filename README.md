@@ -5,7 +5,7 @@
 
 # QueryTap
 
-QueryTap is an open source desktop app that sits between your application and your PostgreSQL, MySQL or MariaDB database. It runs a transparent proxy, records every query your app sends, and points out slow queries, N+1 patterns, risky query shapes and long transactions while you develop.
+QueryTap is an open source desktop app, with an optional team server, that sits between your application and your PostgreSQL, MySQL or MariaDB database. It runs a transparent proxy, records every query your app sends, and points out slow queries, N+1 patterns, risky query shapes and long transactions while you develop.
 
 You point your app at a QueryTap listener instead of the database. QueryTap forwards the traffic unchanged and shows you what happened.
 
@@ -29,6 +29,8 @@ You point your app at a QueryTap listener instead of the database. QueryTap forw
 - **Update notice.** QueryTap tells you when a newer release exists. It never downloads or installs anything. See [Settings](https://querytap.app/docs/settings/#updates).
 - **CI mode.** Run QueryTap headless in CI with a `querytap.toml`, write the query log to a file, fail the build when a rule fires, and compare queries and time per test with a baseline. See [CI mode](https://querytap.app/docs/ci-mode/).
 - **System tray / menu bar app** that keeps listeners running when the window is closed.
+- **Team server.** Run `querytapd` on a server, from a release archive, the `ghcr.io/86-88-solutions/querytapd` Docker image or the systemd unit, and connect the desktop app to it in Remote mode. API tokens, three roles, single sign-on with presets for common providers, an audit log and Prometheus metrics. See [Run a server](https://querytap.app/docs/server/), [Remote mode](https://querytap.app/docs/remote-mode/) and [Single sign-on](https://querytap.app/docs/sso/).
+- **MCP server.** Let AI assistants read issues, query stats and plans, read-only and masked, from the desktop app or a server. See [MCP server](https://querytap.app/docs/mcp/).
 
 ## Platforms
 
@@ -42,7 +44,7 @@ QueryTap is built with [Rust](https://www.rust-lang.org/) and [Tauri](https://ta
 
 ## Install
 
-Download the installer for your platform from the [Releases page](https://github.com/86-88-Solutions/QueryTap/releases). Each release lists SHA256 checksums. The [Getting started](https://querytap.app/docs/getting-started/) guide walks you through setup, including the first-launch warning that macOS and Windows show for the unsigned builds.
+Download the installer for your platform from the [Releases page](https://github.com/86-88-Solutions/QueryTap/releases). Each release lists SHA256 checksums. The server, `querytapd`, comes as an archive per platform on the same page and as a Docker image, `ghcr.io/86-88-solutions/querytapd`. The [Getting started](https://querytap.app/docs/getting-started/) guide walks you through setup, including the first-launch warning that macOS and Windows show for the unsigned builds.
 
 ## What's new
 
@@ -57,6 +59,10 @@ Download the installer for your platform from the [Releases page](https://github
 | `crates/proxy`  | The PostgreSQL and MySQL proxy and wire protocol decoders |
 | `crates/store`  | Local storage for captures and settings (SQLite)        |
 | `crates/detect` | Query fingerprints and detection rules                  |
+| `crates/core`   | The capture engine shared by the app and the server     |
+| `crates/server` | `querytapd`, the team server and its HTTP API           |
+| `crates/mcp`    | The read-only MCP server                                |
+| `packaging/`    | Server Docker image, systemd unit and sample config     |
 | `website/`      | The querytap.app website and docs (Astro and Starlight) |
 | `.github/`      | Issue forms, labels and GitHub Actions workflows        |
 | `CHANGELOG.md`  | Release history                                         |

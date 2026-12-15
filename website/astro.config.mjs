@@ -55,6 +55,15 @@ export default defineConfig({
           ],
         },
         {
+          label: 'Teams',
+          items: [
+            { label: 'Run a server', slug: 'docs/server' },
+            { label: 'Remote mode', slug: 'docs/remote-mode' },
+            { label: 'Single sign-on', slug: 'docs/sso' },
+            { label: 'MCP server', slug: 'docs/mcp' },
+          ],
+        },
+        {
           label: 'Project',
           items: [
             { label: 'Changelog', slug: 'docs/changelog' },
