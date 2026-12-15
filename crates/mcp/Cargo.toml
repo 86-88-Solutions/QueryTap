@@ -1,0 +1,28 @@
+[package]
+name = "querytap-mcp"
+description = "A read-only MCP server over QueryTap's captures: issues, queries, query stats and plans, always masked"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+querytap-core = { path = "../core" }
+querytap-explain = { path = "../explain" }
+querytap-store = { path = "../store" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["net", "sync"] }
+tracing = "0.1"
+
+[dev-dependencies]
+querytap-proxy = { path = "../proxy" }
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+reqwest = { version = "0.13", default-features = false, features = ["json"] }
+
+[lints]
+workspace = true

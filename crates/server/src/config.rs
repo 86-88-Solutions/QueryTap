@@ -34,6 +34,13 @@ pub struct Api {
     pub bind: SocketAddr,
     /// HTTPS for the API. Needed for any address other than loopback.
     pub tls: Option<Tls>,
+    /// The read-only MCP server at `/v1/mcp`. On by default. It needs a token like the rest.
+    #[serde(default = "yes")]
+    pub mcp: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl Default for Api {
@@ -41,6 +48,7 @@ impl Default for Api {
         Self {
             bind: default_api(),
             tls: None,
+            mcp: true,
         }
     }
 }
@@ -199,6 +207,13 @@ impl Config {
             self.api.bind = bind
                 .parse()
                 .map_err(|_| format!("QUERYTAP_API_BIND: {bind} is not an address and port."))?;
+        }
+        if let Some(mcp) = var("QUERYTAP_API_MCP") {
+            self.api.mcp = match mcp.as_str() {
+                "on" | "true" => true,
+                "off" | "false" => false,
+                _ => return Err(format!("QUERYTAP_API_MCP: use on or off, not {mcp}.")),
+            };
         }
         if let (Some(ask), Some(key)) = (&mut self.ask_ai, var("QUERYTAP_ASK_AI_KEY")) {
             ask.api_key = key;

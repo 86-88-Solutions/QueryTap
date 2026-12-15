@@ -21,6 +21,7 @@ openidconnect = { version = "4.1", default-features = false }
 querytap-askai = { path = "../askai" }
 querytap-core = { path = "../core" }
 querytap-explain = { path = "../explain" }
+querytap-mcp = { path = "../mcp" }
 querytap-proxy = { path = "../proxy" }
 querytap-store = { path = "../store" }
 reqwest = { version = "0.13", default-features = false, features = ["form", "json", "query", "rustls"] }

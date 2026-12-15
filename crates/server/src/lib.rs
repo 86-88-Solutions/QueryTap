@@ -6,7 +6,7 @@ mod askai;
 pub mod auth;
 pub mod config;
 mod events;
-mod mask;
+mod mcp;
 pub mod sso;
 mod tls;
 mod write;
@@ -45,6 +45,7 @@ pub(crate) struct App {
     pub hub: Arc<events::Hub>,
     pub sso: Option<sso::Sso>,
     pub ask_ai: Option<askai::TeamKey>,
+    pub mcp: bool,
 }
 
 impl Server {
@@ -99,6 +100,7 @@ impl Server {
             hub,
             sso,
             ask_ai,
+            mcp: config.api.mcp,
         });
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
         let service = api::router(state.clone()).into_make_service_with_connect_info::<tls::Peer>();

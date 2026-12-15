@@ -22,7 +22,7 @@ use tokio::sync::broadcast;
 
 use crate::App;
 use crate::auth::Role;
-use crate::mask::ViewerMask;
+use querytap_core::mask::ViewerMask;
 
 /// Batches a client may fall behind before it is told it lagged.
 pub const QUEUE: usize = 256;
