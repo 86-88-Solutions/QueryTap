@@ -7,6 +7,7 @@ pub mod auth;
 pub mod config;
 mod events;
 mod mcp;
+mod metrics;
 pub mod sso;
 mod tls;
 mod write;
@@ -46,6 +47,8 @@ pub(crate) struct App {
     pub sso: Option<sso::Sso>,
     pub ask_ai: Option<askai::TeamKey>,
     pub mcp: bool,
+    /// `/metrics` without a token.
+    pub metrics_public: bool,
 }
 
 impl Server {
@@ -101,6 +104,7 @@ impl Server {
             sso,
             ask_ai,
             mcp: config.api.mcp,
+            metrics_public: config.metrics.public,
         });
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
         let service = api::router(state.clone()).into_make_service_with_connect_info::<tls::Peer>();
