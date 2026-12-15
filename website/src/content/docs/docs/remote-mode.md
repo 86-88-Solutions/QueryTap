@@ -7,6 +7,8 @@ _Added in 0.5.0._
 
 In Remote mode the desktop app shows a [QueryTap server](/docs/server/) instead of its own listeners: its query log, issues, stats and plans, live as the server captures them. Your own captures stay on your computer and are never sent to the server.
 
+![The query log in Remote mode, with the server name and role in the sidebar](../../../assets/screenshots/remote-mode/query-log.png)
+
 ## Add a server
 
 1. Open **Settings > Server**.
@@ -16,6 +18,8 @@ In Remote mode the desktop app shows a [QueryTap server](/docs/server/) instead 
    - **An API token** that your admin gave you. It starts with `qtp_`.
    - **Sign in with** your company account, when the server has [single sign-on](/docs/sso/). The app opens your browser to sign in.
 5. Press **Save and connect** or **Save and sign in**.
+
+![Adding a server: the version check, the CA fingerprint to compare and the choice of sign-in or API token](../../../assets/screenshots/remote-mode/add-server.png)
 
 Tokens and sessions go to your OS keychain, never to QueryTap's settings. Saved servers are listed under **Saved servers**, ready to connect again. The app connects to one server at a time.
 
@@ -35,4 +39,8 @@ Settings sections your role can't change show a note saying so. Exports come fro
 
 ## Go back to Local mode
 
-Press **Back to Local mode** in **Settings > Server**. The app shows your own listeners and captures again, and they kept running the whole time. **Sign out** ends your session on the server and removes it from the keychain.
+Press **Back to Local mode** in **Settings > Server**. The app shows your own listeners and captures again, and they kept running the whole time.
+
+![Settings > Server while connected, with the saved server and its pinned CA](../../../assets/screenshots/remote-mode/connected.png)
+
+When you signed in with single sign-on, **Sign out** ends your session on the server and removes it from the keychain. **Remove** deletes a saved server and its token or session.

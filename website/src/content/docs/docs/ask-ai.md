@@ -61,3 +61,5 @@ _Added in 0.5.0._
 In [Remote mode](/docs/remote-mode/), Ask AI works on the server's captures. The server builds the request from its own store, masked the same way for [viewers](/docs/server/#tokens-and-roles) as everything else they see.
 
 If you set up your own provider, the app sends the request with it, as in Local mode. If you haven't, and the server's admin set up a [team key](/docs/server/#ask-ai-team-key), the server sends it with that key instead. **Settings > Ask AI** then shows a **Team key** section with the model and how many of today's questions you've used. Each person gets the server's daily limit, 50 by default, and each question goes to the server's audit log.
+
+![The Team key section in Settings > Ask AI, showing the server's model and today's use](../../../assets/screenshots/ask-ai/team-key.png)

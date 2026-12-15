@@ -28,6 +28,8 @@ Try asking your assistant "What are the slowest queries in QueryTap, and how wou
 2. Press **Create token** and copy the token. QueryTap shows it only once and keeps only its hash. **Replace token** stops the old one.
 3. Add an HTTP MCP server in your assistant with the URL shown, `http://127.0.0.1:7421/mcp` by default, and the header `Authorization: Bearer <token>`.
 
+![Settings > MCP with the server on, a new token and the URL to add in an assistant](../../../assets/screenshots/mcp/settings.png)
+
 The server listens on 127.0.0.1 only, so nothing outside your computer can reach it, and it refuses requests from web pages. Change the port in the same section if 7421 is taken. **Settings > MCP** shows in Local mode only.
 
 ## On a server
