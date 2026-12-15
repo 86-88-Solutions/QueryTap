@@ -1,0 +1,138 @@
+name: Docker image
+
+# Publishes the querytapd image to ghcr.io when a release is published, from the Linux
+# binaries the Release workflow attached to it. "Run workflow" rebuilds the image of a
+# published tag. Pull requests that change the image build and start it, without pushing.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Published release tag to build the image from, for example v0.5.0"
+        required: true
+        type: string
+  pull_request:
+    paths:
+      - "packaging/querytapd/**"
+      - ".github/workflows/docker.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-${{ github.event.release.tag_name || inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/86-88-solutions/querytapd
+
+jobs:
+  check:
+    name: Build and start the image
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: docker-check
+
+      - name: Build querytapd
+        run: |
+          cargo build --locked -p querytap-server
+          mkdir -p packaging/querytapd/bin
+          cp target/debug/querytapd packaging/querytapd/bin/querytapd-amd64
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: packaging/querytapd
+          platforms: linux/amd64
+          load: true
+          tags: querytapd:check
+
+      - name: Start it and check health over HTTPS
+        run: |
+          docker run -d --name querytapd -p 7420:7420 querytapd:check
+          for i in $(seq 1 30); do
+            if curl -fsk https://127.0.0.1:7420/healthz; then
+              echo
+              docker logs querytapd
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs querytapd
+          exit 1
+
+  publish:
+    name: Publish to ghcr.io
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Work out the tag
+        shell: bash
+        env:
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          tag="v${TAG#v}"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "VERSION=${tag#v}" >> "$GITHUB_ENV"
+
+      - name: Download the Linux binaries from the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir -p packaging/querytapd/bin dl
+          for pair in amd64:x86_64-unknown-linux-gnu arm64:aarch64-unknown-linux-gnu; do
+            arch="${pair%%:*}"
+            target="${pair#*:}"
+            name="querytapd-$TAG-$target"
+            gh release download "$TAG" --pattern "$name.tar.gz" --dir dl
+            tar -xzf "dl/$name.tar.gz" -C dl
+            cp "dl/$name/querytapd" "packaging/querytapd/bin/querytapd-$arch"
+          done
+          ls -l packaging/querytapd/bin
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Prereleases get only their own version tag. Releases also move X.Y and latest.
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          flavor: latest=false
+          tags: |
+            type=semver,pattern={{version}},value=${{ env.VERSION }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ env.VERSION }}
+            type=raw,value=latest,enable=${{ !contains(env.VERSION, '-') }}
+          labels: |
+            org.opencontainers.image.title=querytapd
+            org.opencontainers.image.description=QueryTap server: captures and checks the SQL your apps send
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: packaging/querytapd
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}

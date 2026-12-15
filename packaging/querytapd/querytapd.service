@@ -1,0 +1,52 @@
+# systemd unit for querytapd. Install the binary to /usr/local/bin/querytapd and this file to
+# /etc/systemd/system/querytapd.service, put the config in /etc/querytap/querytapd.toml, then:
+#   sudo systemctl daemon-reload && sudo systemctl enable --now querytapd
+# The first admin token is written to /var/lib/querytap/initial-admin-token on first start.
+
+[Unit]
+Description=QueryTap server (querytapd)
+Documentation=https://querytap.app/docs/
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=exec
+ExecStart=/usr/local/bin/querytapd --config /etc/querytap/querytapd.toml
+Environment=QUERYTAP_DATA_DIR=/var/lib/querytap
+# Secrets such as QUERYTAP_SSO_CLIENT_SECRET or QUERYTAP_ASK_AI_KEY go in this file, mode 0600.
+EnvironmentFile=-/etc/querytap/querytapd.env
+DynamicUser=yes
+StateDirectory=querytap
+StateDirectoryMode=0700
+ConfigurationDirectory=querytap
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65536
+
+# Hardening. querytapd needs the network and its state directory, nothing else.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
