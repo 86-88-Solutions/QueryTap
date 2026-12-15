@@ -83,6 +83,7 @@ pub struct Snapshot<'a> {
     pub dropped_events: u64,
     pub store_bytes: Option<u64>,
     pub event_clients: usize,
+    pub event_lagged: u64,
 }
 
 impl Metrics {
@@ -234,6 +235,13 @@ impl Metrics {
             "Clients connected to the live event stream.",
         );
         let _ = writeln!(out, "querytap_event_clients {}", s.event_clients);
+        header(
+            &mut out,
+            "querytap_event_lagged_total",
+            "counter",
+            "Times an event stream client fell behind and was told it lagged.",
+        );
+        let _ = writeln!(out, "querytap_event_lagged_total {}", s.event_lagged);
         out
     }
 }

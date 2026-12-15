@@ -1,0 +1,97 @@
+name: Benchmark gate
+
+# Runs the querytapd benchmark (bench/run.sh) on its own runner and checks it against the
+# release targets with bench/gate.py. Start it from Actions > Benchmark gate > Run workflow
+# before a release with server changes. It takes about 25 minutes.
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "Runner label. A larger runner gives steadier numbers, if the organization has one."
+        required: true
+        default: ubuntu-24.04
+        type: string
+      repeat:
+        description: "Alternating runs per case in the server and slow groups"
+        required: true
+        default: "5"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    name: Benchmark querytapd
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 90
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: bench
+          POSTGRES_PASSWORD: bench
+          POSTGRES_DB: b10
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U bench" --health-interval 2s --health-timeout 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: bench
+
+      - name: Install pgbench
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+
+      - name: Build
+        run: |
+          cargo build --release --locked -p querytap-proxy --example bench_proxy
+          cargo build --release --locked -p querytap-server --bin querytapd --example bench_clients
+
+      - name: Create the pgbench database
+        env:
+          PGPASSWORD: bench
+        run: pgbench -h 127.0.0.1 -U bench -i -q -s 10 b10
+
+      - name: Run the benchmark
+        env:
+          GROUPS_: server churn slow soak
+          REPEAT: ${{ inputs.repeat }}
+          OUT: ${{ runner.temp }}/bench
+        run: bench/run.sh
+
+      - name: Check the targets
+        env:
+          RESULTS: ${{ runner.temp }}/bench/results.md
+        run: |
+          {
+            echo "## Benchmark gate"
+            echo
+            echo "Runner: ${{ inputs.runner }}, $(nproc) vCPU"
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+          set +e
+          python3 bench/gate.py "$RESULTS" | tee -a "$GITHUB_STEP_SUMMARY"
+          status=${PIPESTATUS[0]}
+          {
+            echo
+            echo "<details><summary>All rows</summary>"
+            echo
+            cat "$RESULTS"
+            echo
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: bench-results
+          path: ${{ runner.temp }}/bench/

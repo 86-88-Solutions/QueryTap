@@ -120,6 +120,7 @@ async fn metrics(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
         dropped_events: core.sink.dropped(),
         store_bytes: core.store().bytes().ok(),
         event_clients: app.hub.clients(),
+        event_lagged: app.hub.lagged(),
     };
     (
         [(
