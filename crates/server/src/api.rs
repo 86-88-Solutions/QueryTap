@@ -356,6 +356,53 @@ async fn call(
             let params: Vec<Option<String>> = arg(&args, "params")?;
             ok(querytap_store::inline_params(&sql, &params))
         }
+        "ask_ai_server" => ok(app
+            .ask_ai
+            .as_ref()
+            .map(|team| team.offer(&caller.name, querytap_core::now_ms()))),
+        "ask_ai_preview" | "ask_ai" => {
+            let request = crate::askai::request(&args)?;
+            let query = request.query_id;
+            let engines: std::collections::HashMap<u64, Engine> =
+                core.defs().into_iter().map(|d| (d.id, d.engine)).collect();
+            let context = querytap_askai::context(
+                &core.store(),
+                |l| engines.get(&l).copied().unwrap_or_default(),
+                request,
+                |q| match &mask {
+                    Some(mask) => mask.record(q),
+                    None => q,
+                },
+                |p| match &mask {
+                    Some(mask) => mask.json(p),
+                    None => p,
+                },
+            )?;
+            let prompt = querytap_askai::build_prompt(&context);
+            if command == "ask_ai_preview" {
+                return ok(prompt);
+            }
+            let team = app.ask_ai.as_ref().ok_or_else(|| {
+                Error(
+                    StatusCode::NOT_FOUND,
+                    "This server has no team key for Ask AI.".into(),
+                )
+            })?;
+            let detail = format!("query {}", query.unwrap_or_default());
+            app.audit(&caller.name, "ask_ai", &detail, Some(peer));
+            let answer = team
+                .ask(&caller.name, &prompt, querytap_core::now_ms())
+                .await
+                .map_err(|e| {
+                    let status = if e.starts_with("You used all") {
+                        StatusCode::TOO_MANY_REQUESTS
+                    } else {
+                        StatusCode::BAD_GATEWAY
+                    };
+                    Error(status, e)
+                })?;
+            ok(answer)
+        }
         "tokens" => ok(core.store().tokens().map_err(store_err)?),
         "users" => ok(core.store().users().map_err(store_err)?),
         "remove_user" => {

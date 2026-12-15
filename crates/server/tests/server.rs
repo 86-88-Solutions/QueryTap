@@ -472,6 +472,16 @@ async fn postgres_server(
     url: &str,
     masking_off: bool,
 ) -> (Server, tokio_postgres::Client) {
+    postgres_server_with(name, url, masking_off, "").await
+}
+
+/// [`postgres_server`] with more config text, such as an `[ask_ai]` table.
+async fn postgres_server_with(
+    name: &str,
+    url: &str,
+    masking_off: bool,
+    extra: &str,
+) -> (Server, tokio_postgres::Client) {
     let upstream: tokio_postgres::Config = url.parse().unwrap();
     let host = match &upstream.get_hosts()[0] {
         tokio_postgres::config::Host::Tcp(h) => h.clone(),
@@ -483,7 +493,7 @@ async fn postgres_server(
     let config = config(
         name,
         &format!(
-            "[[listener]]\nname = \"pg\"\nbind = \"127.0.0.1:{port}\"\nupstream = \"{host}:{up_port}\"\ntls_mode = \"off\""
+            "[[listener]]\nname = \"pg\"\nbind = \"127.0.0.1:{port}\"\nupstream = \"{host}:{up_port}\"\ntls_mode = \"off\"\n{extra}"
         ),
     );
     if masking_off {
@@ -650,5 +660,70 @@ async fn write_commands_follow_roles() {
     );
     assert!(has("operator", "mute_query") && has("initial admin", "set_masking"));
     assert!(!has("viewer", "mute_query"), "refused calls change nothing");
+    server.shutdown().await;
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL in QUERYTAP_TEST_PG"]
+async fn asks_ai_with_the_team_key() {
+    use axum::routing::post;
+    // A stand-in for a local model runner, answering in the OpenAI-compatible shape.
+    let prompts = std::sync::Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));
+    let seen = prompts.clone();
+    let runner = axum::Router::new().route(
+        "/v1/chat/completions",
+        post(move |axum::Json(body): axum::Json<Value>| {
+            let seen = seen.clone();
+            async move {
+                seen.lock().unwrap().push(body);
+                axum::Json(json!({ "choices": [{ "message": { "content": "Add an index." } }] }))
+            }
+        }),
+    );
+    let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let runner_url = format!("http://{}/v1", socket.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(socket, runner).await });
+
+    let url = std::env::var("QUERYTAP_TEST_PG").expect("set QUERYTAP_TEST_PG");
+    let extra = format!(
+        "[ask_ai]\nkind = \"local\"\nbase_url = \"{runner_url}\"\nmodel = \"m\"\ndaily_limit = 1"
+    );
+    let (server, pg) = postgres_server_with("askai", &url, true, &extra).await;
+    pg.simple_query("select '4111 1111 1111 1111' as card")
+        .await
+        .unwrap();
+    let found = wait_for(&server, "as card").await;
+    let (_, made) = call(
+        &server,
+        "create_token",
+        json!({ "name": "v", "role": "viewer" }),
+    )
+    .await;
+    let viewer = made["token"].as_str().unwrap();
+
+    let (_, offer) = call_as(&server, Some(viewer), "ask_ai_server", json!({})).await;
+    assert_eq!(
+        offer,
+        json!({ "model": "m", "dailyLimit": 1, "usedToday": 0 })
+    );
+    let request = json!({ "request": { "queryId": found["id"] } });
+    let (status, prompt) = call_as(&server, Some(viewer), "ask_ai_preview", request.clone()).await;
+    assert_eq!(status, 200, "{prompt}");
+    assert!(
+        !prompt["user"]
+            .as_str()
+            .unwrap()
+            .contains("4111 1111 1111 1111"),
+        "masked for viewers"
+    );
+    let (status, answer) = call_as(&server, Some(viewer), "ask_ai", request.clone()).await;
+    assert_eq!((status, answer), (200, json!("Add an index.")));
+    assert!(
+        !prompts.lock().unwrap()[0]
+            .to_string()
+            .contains("4111 1111 1111 1111")
+    );
+    let (status, limit) = call_as(&server, Some(viewer), "ask_ai", request).await;
+    assert_eq!(status, 429, "{limit}");
     server.shutdown().await;
 }

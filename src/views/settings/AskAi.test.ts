@@ -85,3 +85,17 @@ test('test connection reports the result', async () => {
   await fireEvent.click(await screen.findByRole('button', { name: 'Test connection' }));
   expect(await screen.findByText(/connection works/)).toBeTruthy();
 });
+
+test('shows the connected server’s team key and how much of it is left', async () => {
+  mockIPC((cmd) => {
+    if (cmd === 'ask_ai_settings')
+      return {
+        ...empty,
+        configured: true,
+        server: { model: 'claude-sonnet-5-5', dailyLimit: 50, usedToday: 3 },
+      };
+  });
+  render(AskAi);
+  expect(await screen.findByText('Team key')).toBeTruthy();
+  expect(screen.getByText(/3 of 50\s+questions used today/)).toBeTruthy();
+});

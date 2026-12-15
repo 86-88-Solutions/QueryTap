@@ -14,8 +14,10 @@ export type AskAiSettingsView = AskAiSettings & {
   hasKey: boolean;
   /** Set when the OS keychain is not reachable. */
   keychainError: string | null;
-  /** A provider is saved and ready. */
+  /** A provider is saved and ready, or the connected server offers its team key. */
   configured: boolean;
+  /** The connected server's team key, in Remote mode. */
+  server: { model: string; dailyLimit: number; usedToday: number } | null;
 };
 
 export type AskAiFinding = { rule: string; detail: string };
