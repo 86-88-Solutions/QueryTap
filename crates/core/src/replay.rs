@@ -2,6 +2,7 @@
 
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use querytap_explain::replay::{
     Pace, Progress, Report, Settings, SkipReason, Statement, replay, skip_reason,
@@ -13,6 +14,8 @@ use crate::Core;
 
 /// The most statements one replay takes. A larger selection replays its latest ones.
 pub const REPLAY_LIMIT: usize = 50_000;
+/// How often a running replay reports its progress.
+const PROGRESS_EVERY: Duration = Duration::from_millis(500);
 
 /// What to replay and where. The password comes apart from it, for this run only.
 #[derive(Debug, Clone, Deserialize)]
@@ -47,6 +50,12 @@ pub struct ReplayStatus {
     pub truncated: bool,
     pub report: Option<Report>,
     pub error: Option<String>,
+    /// Who started the run, on a server.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub started_by: Option<String>,
+    /// The target listener's name and upstream.
+    pub target: String,
+    pub started_at_ms: u64,
 }
 
 /// What a request selects, before it runs.
@@ -66,12 +75,48 @@ pub struct ReplayPreview {
 struct Run {
     progress: Arc<Progress>,
     truncated: bool,
-    outcome: Arc<Mutex<Option<Result<Report, String>>>>,
+    outcome: Mutex<Option<Result<Report, String>>>,
+    started_by: Option<String>,
+    target: String,
+    started_at_ms: u64,
+}
+
+impl Run {
+    fn finished(&self) -> bool {
+        self.outcome
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some()
+    }
+
+    fn status(&self) -> ReplayStatus {
+        let outcome = self
+            .outcome
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let (report, error) = match outcome {
+            None => (None, None),
+            Some(Ok(report)) => (Some(report), None),
+            Some(Err(e)) => (None, Some(e)),
+        };
+        ReplayStatus {
+            running: report.is_none() && error.is_none(),
+            done: self.progress.done.load(Ordering::Relaxed),
+            total: self.progress.total.load(Ordering::Relaxed),
+            truncated: self.truncated,
+            report,
+            error,
+            started_by: self.started_by.clone(),
+            target: self.target.clone(),
+            started_at_ms: self.started_at_ms,
+        }
+    }
 }
 
 #[derive(Default)]
 pub struct Replays {
-    run: Mutex<Option<Run>>,
+    run: Mutex<Option<Arc<Run>>>,
 }
 
 fn statement(q: QueryRecord) -> Statement {
@@ -139,13 +184,16 @@ impl Core {
     }
 
     /// Starts a replay in the background. Fails when one is already running or nothing matches.
-    /// `password` logs in to the target for this run only and is never stored.
-    pub fn replay_start(&self, request: ReplayRequest, password: String) -> Result<(), String> {
+    /// `password` logs in to the target for this run only and is never stored. `started_by`
+    /// names the person on a server. Progress and the result go to [`crate::Notify::replay`].
+    pub fn replay_start(
+        &self,
+        request: ReplayRequest,
+        password: String,
+        started_by: Option<String>,
+    ) -> Result<(), String> {
         let mut slot = self.replays.run.lock().unwrap_or_else(|e| e.into_inner());
-        if slot
-            .as_ref()
-            .is_some_and(|r| r.outcome.lock().is_ok_and(|o| o.is_none()))
-        {
+        if slot.as_ref().is_some_and(|r| !r.finished()) {
             return Err("A replay is already running. Stop it or wait for it to finish.".into());
         }
         let defs = self.defs();
@@ -168,6 +216,7 @@ impl Core {
             );
         }
         let engine = def.engine;
+        let name = format!("{} ({}:{})", def.name, def.upstream_host, def.upstream_port);
         let target = crate::explain::target(def, request.user, request.database, password)?;
         let settings = Settings {
             pace: request.pace,
@@ -175,45 +224,38 @@ impl Core {
         };
         let progress = Arc::new(Progress::default());
         progress.total.store(statements.len(), Ordering::Relaxed);
-        let outcome = Arc::new(Mutex::new(None));
-        let (p, o) = (progress.clone(), outcome.clone());
-        self.runtime().spawn(async move {
-            let result = replay(engine, target, statements, settings, p)
-                .await
-                .map_err(|e| e.to_string());
-            *o.lock().unwrap_or_else(|e| e.into_inner()) = Some(result);
-        });
-        *slot = Some(Run {
-            progress,
+        let run = Arc::new(Run {
+            progress: progress.clone(),
             truncated,
-            outcome,
+            outcome: Mutex::new(None),
+            started_by,
+            target: name,
+            started_at_ms: crate::now_ms(),
         });
+        let notify = self.notify.clone();
+        notify.replay(&run.status());
+        let r = run.clone();
+        self.runtime().spawn(async move {
+            let work = replay(engine, target, statements, settings, progress);
+            tokio::pin!(work);
+            let mut tick = tokio::time::interval(PROGRESS_EVERY);
+            tick.tick().await;
+            let result = loop {
+                tokio::select! {
+                    result = &mut work => break result.map_err(|e| e.to_string()),
+                    _ = tick.tick() => notify.replay(&r.status()),
+                }
+            };
+            *r.outcome.lock().unwrap_or_else(|e| e.into_inner()) = Some(result);
+            notify.replay(&r.status());
+        });
+        *slot = Some(run);
         Ok(())
     }
 
     pub fn replay_status(&self) -> ReplayStatus {
         let slot = self.replays.run.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(run) = slot.as_ref() else {
-            return ReplayStatus::default();
-        };
-        let outcome = run
-            .outcome
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
-        let (report, error) = match outcome {
-            None => (None, None),
-            Some(Ok(report)) => (Some(report), None),
-            Some(Err(e)) => (None, Some(e)),
-        };
-        ReplayStatus {
-            running: report.is_none() && error.is_none(),
-            done: run.progress.done.load(Ordering::Relaxed),
-            total: run.progress.total.load(Ordering::Relaxed),
-            truncated: run.truncated,
-            report,
-            error,
-        }
+        slot.as_ref().map(|r| r.status()).unwrap_or_default()
     }
 
     /// Stops the running replay after the statements in flight. Its report covers what ran.

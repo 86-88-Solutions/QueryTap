@@ -27,6 +27,8 @@ pub const OPERATOR: &[&str] = &[
     "stop_listener",
     "start_all",
     "stop_all",
+    "replay_start",
+    "replay_cancel",
 ];
 
 pub const ADMIN: &[&str] = &[
@@ -55,6 +57,29 @@ fn to_value(value: impl serde::Serialize) -> Result<Value, String> {
     serde_json::to_value(value).map_err(|e| e.to_string())
 }
 
+/// A call's arguments for the audit log. A replay also names its target's upstream, as the
+/// listener may change later.
+pub fn audit_args(core: &Core, command: &str, args: &Args) -> Args {
+    let mut args = args.clone();
+    if command == "replay_start"
+        && let Some(request) = args.get("request")
+    {
+        let id = request["target"]
+            .as_u64()
+            .or_else(|| request["listener"].as_u64());
+        if let Some(def) = core.defs().into_iter().find(|d| Some(d.id) == id) {
+            args.insert(
+                "target".into(),
+                json!(format!(
+                    "{} ({}:{})",
+                    def.name, def.upstream_host, def.upstream_port
+                )),
+            );
+        }
+    }
+    args
+}
+
 /// What the audit log keeps of a call: its arguments without passwords, cut short.
 pub fn audit_detail(args: &Args) -> String {
     let mut args = args.clone();
@@ -68,8 +93,8 @@ pub fn audit_detail(args: &Args) -> String {
     }
 }
 
-/// Runs a write command. The caller has already checked the role.
-pub async fn run(app: &App, command: &str, args: &Args) -> Result<Value, String> {
+/// Runs a write command for `who`. The caller has already checked the role.
+pub async fn run(app: &App, who: &str, command: &str, args: &Args) -> Result<Value, String> {
     let core = &app.core;
     match command {
         "explain_query" => {
@@ -230,6 +255,16 @@ pub async fn run(app: &App, command: &str, args: &Args) -> Result<Value, String>
                  certificate, then trust the new fingerprint in the desktop app."
             );
             to_value(core.ca.status()?.ok_or("The CA was not created.")?)
+        }
+        "replay_start" => {
+            let request: querytap_core::replay::ReplayRequest = arg(args, "request")?;
+            let password: String = arg(args, "password")?;
+            core.replay_start(request, password, Some(who.to_owned()))?;
+            Ok(json!(null))
+        }
+        "replay_cancel" => {
+            core.replay_cancel();
+            Ok(json!(null))
         }
         _ => Err(format!("{command} is not a write command.")),
     }

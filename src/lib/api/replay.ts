@@ -64,6 +64,11 @@ export type ReplayStatus = {
   truncated: boolean;
   report: ReplayReport | null;
   error: string | null;
+  /** Who started the run, on a server. */
+  startedBy?: string;
+  /** The target listener's name and upstream. */
+  target: string;
+  startedAtMs: number;
 };
 
 export const replayApi = {

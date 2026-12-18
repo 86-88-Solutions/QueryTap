@@ -9,7 +9,6 @@
     type QueryRecord,
     type ReplayFrom,
     type Rule,
-    session,
   } from '../lib/api';
   import { matches } from '../lib/filter';
   import { formatCount, formatDuration, formatTime } from '../lib/format';
@@ -218,7 +217,7 @@
     <button onclick={togglePause}>{paused ? 'Resume' : 'Pause'}</button>
     <button onclick={clear}>Clear</button>
     <button onclick={() => (exporting = true)}>Export</button>
-    {#if onreplay && !session.remote}
+    {#if onreplay && can('operator')}
       <button
         title="Send these statements to a database again and compare the timings"
         onclick={() =>
