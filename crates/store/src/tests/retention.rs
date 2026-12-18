@@ -7,6 +7,7 @@ fn settings_round_trip_with_defaults() {
     let custom = Retention {
         max_age_days: None,
         max_bytes: Some(1 << 20),
+        stats_days: Some(90),
     };
     store.set_retention(&custom).unwrap();
     assert_eq!(store.retention().unwrap(), custom);
@@ -35,6 +36,7 @@ fn prunes_by_age() {
         .set_retention(&Retention {
             max_age_days: None,
             max_bytes: None,
+            stats_days: Some(90),
         })
         .unwrap();
     assert_eq!(store.prune(now * 10).unwrap().queries, 0);
@@ -54,6 +56,7 @@ fn prunes_oldest_first_to_fit_the_size_cap() {
         .set_retention(&Retention {
             max_age_days: None,
             max_bytes: Some(cap),
+            stats_days: Some(90),
         })
         .unwrap();
     let pruned = store.prune(0).unwrap();
@@ -70,10 +73,25 @@ fn clear_deletes_captures_and_keeps_settings() {
     let custom = Retention {
         max_age_days: Some(1),
         max_bytes: None,
+        stats_days: Some(90),
     };
     store.set_retention(&custom).unwrap();
     store.insert(&[opened(1), query(1, 1, "select 1")]).unwrap();
     store.clear().unwrap();
     assert_eq!(store.usage().unwrap().queries, 0);
     assert_eq!(store.retention().unwrap(), custom);
+}
+
+#[test]
+fn reads_old_settings_with_the_default_stats_window() {
+    let store = Store::open_in_memory().unwrap();
+    store
+        .set_setting(
+            "retention",
+            &serde_json::json!({ "maxAgeDays": 3, "maxBytes": null }),
+        )
+        .unwrap();
+    let retention = store.retention().unwrap();
+    assert_eq!(retention.max_age_days, Some(3));
+    assert_eq!(retention.stats_days, Some(90));
 }

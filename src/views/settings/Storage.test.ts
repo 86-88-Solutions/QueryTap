@@ -7,7 +7,7 @@ const GB = 1024 ** 3;
 
 function backend() {
   const calls: { cmd: string; args: unknown }[] = [];
-  let retention = { maxAgeDays: 7, maxBytes: 10 * GB };
+  let retention = { maxAgeDays: 7, maxBytes: 10 * GB, statsDays: 90 as number | null };
   mockIPC((cmd, args) => {
     calls.push({ cmd, args });
     if (cmd === 'storage') {
@@ -36,7 +36,19 @@ test('saves a new retention period', async () => {
   await screen.findByText('Removed 5 old queries.');
   expect(calls).toContainEqual({
     cmd: 'set_retention',
-    args: { retention: { maxAgeDays: 30, maxBytes: 10 * GB } },
+    args: { retention: { maxAgeDays: 30, maxBytes: 10 * GB, statsDays: 90 } },
+  });
+});
+
+test('saves a new window for hourly stats', async () => {
+  const calls = backend();
+  render(Storage);
+  const select = await screen.findByLabelText('Keep hourly stats for');
+  await fireEvent.change(select, { target: { selectedIndex: 3 } });
+  await screen.findByText('Removed 5 old queries.');
+  expect(calls).toContainEqual({
+    cmd: 'set_retention',
+    args: { retention: { maxAgeDays: 7, maxBytes: 10 * GB, statsDays: null } },
   });
 });
 

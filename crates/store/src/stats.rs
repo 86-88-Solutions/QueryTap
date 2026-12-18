@@ -1,6 +1,9 @@
+use std::collections::HashMap;
+
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
+use crate::hourly::{HOUR_MS, Histogram, Totals, hour_of};
 use crate::{Result, Store};
 
 /// Which stored queries to count. Empty fields match everything.
@@ -28,41 +31,129 @@ pub struct QueryStats {
 }
 
 impl Store {
-    /// Per-shape totals, busiest first, at most 1,000 shapes. The 95th percentile is the
-    /// nearest-rank value of the shape's durations.
+    /// Per-shape totals, busiest first, at most 1,000 shapes. Whole hours come from the hourly
+    /// totals, and the part hours at either end of the range from the stored queries. The 95th
+    /// percentile is read from a histogram, within about 3% of the exact value.
     pub fn query_stats(&self, filter: &StatsFilter) -> Result<Vec<QueryStats>> {
+        let mut shapes: HashMap<String, Totals> = HashMap::new();
+        let (from, to) = (
+            filter.from_ms.unwrap_or(0),
+            filter.to_ms.unwrap_or(u64::MAX),
+        );
+        if from > to {
+            return Ok(Vec::new());
+        }
+        // Raw queries before this are gone, so their hours can only come from the totals.
+        let oldest: Option<u64> =
+            self.conn
+                .query_row("select min(started_at) from queries", [], |r| r.get(0))?;
+        let covered = |start: u64| oldest.is_some_and(|o| o <= start);
+        let mut first_hour = hour_of(from);
+        let mut last_hour = hour_of(to);
+        let mut raw = Vec::new();
+        if from > first_hour && covered(from) {
+            raw.push((from, to.min(first_hour + HOUR_MS - 1)));
+            first_hour += HOUR_MS;
+        }
+        if to < last_hour.saturating_add(HOUR_MS - 1)
+            && last_hour >= first_hour
+            && covered(from.max(last_hour))
+        {
+            raw.push((from.max(last_hour), to));
+            last_hour = last_hour.saturating_sub(HOUR_MS);
+        }
+        if first_hour <= last_hour {
+            self.hourly_totals(filter.listener, first_hour, last_hour, &mut shapes)?;
+        }
+        for (start, end) in raw {
+            self.raw_totals(filter.listener, start, end, &mut shapes)?;
+        }
+        let mut stats: Vec<QueryStats> = shapes
+            .into_iter()
+            .map(|(fingerprint, t)| QueryStats {
+                fingerprint,
+                calls: t.calls,
+                total_us: t.total_us,
+                mean_us: t.total_us / t.calls.max(1),
+                p95_us: t.hist.percentile(95, t.max_us),
+                max_us: t.max_us,
+                rows: t.rows,
+                errors: t.errors,
+                last_seen_ms: t.last_at,
+            })
+            .collect();
+        stats.sort_by(|a, b| {
+            b.total_us
+                .cmp(&a.total_us)
+                .then_with(|| a.fingerprint.cmp(&b.fingerprint))
+        });
+        stats.truncate(1000);
+        Ok(stats)
+    }
+
+    /// Adds the hourly totals of the hours from `first` to `last` to `shapes`.
+    fn hourly_totals(
+        &self,
+        listener: Option<u64>,
+        first: u64,
+        last: u64,
+        shapes: &mut HashMap<String, Totals>,
+    ) -> Result<()> {
         let mut stmt = self.conn.prepare_cached(
-            "with q as (
-               select fingerprint, duration_us d, rows, error, started_at,
-                 row_number() over (partition by fingerprint order by duration_us) rn,
-                 count(*) over (partition by fingerprint) n
-               from queries
-               where fingerprint != ''
-                 and (?1 is null or listener = ?1)
-                 and (?2 is null or started_at >= ?2)
-                 and (?3 is null or started_at <= ?3))
-             select fingerprint, max(n), sum(d), sum(coalesce(rows, 0)),
-               sum(error is not null), max(started_at), max(d),
-               max(case when rn = (n * 95 + 99) / 100 then d end)
-             from q group by fingerprint order by 3 desc limit 1000",
+            "select fingerprint, calls, total_us, max_us, rows, errors, last_at, hist
+             from query_stats_hourly
+             where hour between ?1 and ?2 and (?3 is null or listener = ?3)",
         )?;
-        let rows = stmt.query_map(
-            params![filter.listener, filter.from_ms, filter.to_ms],
-            |r| {
-                let (calls, total_us): (u64, u64) = (r.get(1)?, r.get(2)?);
-                Ok(QueryStats {
-                    fingerprint: r.get(0)?,
-                    calls,
-                    total_us,
-                    mean_us: total_us / calls.max(1),
-                    rows: r.get(3)?,
-                    errors: r.get(4)?,
-                    last_seen_ms: r.get(5)?,
-                    max_us: r.get(6)?,
-                    p95_us: r.get(7)?,
-                })
-            },
+        let last = last.min(i64::MAX as u64);
+        let mut rows = stmt.query(params![first, last, listener])?;
+        while let Some(r) = rows.next()? {
+            let hour = Totals {
+                calls: r.get(1)?,
+                total_us: r.get(2)?,
+                max_us: r.get(3)?,
+                rows: r.get(4)?,
+                errors: r.get(5)?,
+                last_at: r.get(6)?,
+                hist: Histogram::decode(r.get_ref(7)?.as_blob()?),
+            };
+            let fingerprint = r.get_ref(0)?.as_str()?;
+            match shapes.get_mut(fingerprint) {
+                Some(shape) => shape.merge(&hour),
+                None => {
+                    shapes.insert(fingerprint.to_owned(), hour);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Adds the stored queries from `start` to `end` to `shapes`.
+    fn raw_totals(
+        &self,
+        listener: Option<u64>,
+        start: u64,
+        end: u64,
+        shapes: &mut HashMap<String, Totals>,
+    ) -> Result<()> {
+        let mut stmt = self.conn.prepare_cached(
+            "select fingerprint, started_at, duration_us, coalesce(rows, 0), error is not null
+             from queries
+             where started_at between ?1 and ?2 and fingerprint != ''
+               and (?3 is null or listener = ?3)",
         )?;
-        Ok(rows.collect::<std::result::Result<_, _>>()?)
+        let mut rows = stmt.query(params![start, end.min(i64::MAX as u64), listener])?;
+        while let Some(r) = rows.next()? {
+            let fingerprint = r.get_ref(0)?.as_str()?;
+            if !shapes.contains_key(fingerprint) {
+                shapes.insert(fingerprint.to_owned(), Totals::default());
+            }
+            shapes.get_mut(fingerprint).expect("inserted above").add(
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+            );
+        }
+        Ok(())
     }
 }

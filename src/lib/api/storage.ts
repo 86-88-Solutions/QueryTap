@@ -1,6 +1,10 @@
 import { call } from './transport.svelte';
 
-export type Retention = { maxAgeDays: number | null; maxBytes: number | null };
+export type Retention = {
+  maxAgeDays: number | null;
+  maxBytes: number | null;
+  statsDays: number | null;
+};
 
 export type Usage = { bytes: number; queries: number };
 
