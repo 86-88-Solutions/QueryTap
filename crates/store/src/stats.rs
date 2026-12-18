@@ -43,21 +43,26 @@ impl Store {
         if from > to {
             return Ok(Vec::new());
         }
-        // Raw queries before this are gone, so their hours can only come from the totals.
+        // Raw queries before this may be gone, so their hours may only be in the totals.
         let oldest: Option<u64> =
             self.conn
                 .query_row("select min(started_at) from queries", [], |r| r.get(0))?;
-        let covered = |start: u64| oldest.is_some_and(|o| o <= start);
+        // The stored queries cover a part hour when none before it were pruned, or when they
+        // still hold every call of that hour, for example in the hour capture started.
+        let covered = |start: u64| -> Result<bool> {
+            Ok(oldest.is_some_and(|o| o <= start)
+                || self.hour_complete(filter.listener, hour_of(start))?)
+        };
         let mut first_hour = hour_of(from);
         let mut last_hour = hour_of(to);
         let mut raw = Vec::new();
-        if from > first_hour && covered(from) {
+        if from > first_hour && covered(from)? {
             raw.push((from, to.min(first_hour + HOUR_MS - 1)));
             first_hour += HOUR_MS;
         }
         if to < last_hour.saturating_add(HOUR_MS - 1)
             && last_hour >= first_hour
-            && covered(from.max(last_hour))
+            && covered(from.max(last_hour))?
         {
             raw.push((from.max(last_hour), to));
             last_hour = last_hour.saturating_sub(HOUR_MS);
@@ -89,6 +94,22 @@ impl Store {
         });
         stats.truncate(1000);
         Ok(stats)
+    }
+
+    /// True when the stored queries still hold every call the hourly totals count for `hour`.
+    fn hour_complete(&self, listener: Option<u64>, hour: u64) -> Result<bool> {
+        let end = hour.saturating_add(HOUR_MS - 1).min(i64::MAX as u64);
+        let (raw, totals): (u64, u64) = self.conn.query_row(
+            "select
+                (select count(*) from queries
+                 where started_at between ?1 and ?2 and fingerprint != ''
+                   and (?3 is null or listener = ?3)),
+                (select coalesce(sum(calls), 0) from query_stats_hourly
+                 where hour = ?1 and (?3 is null or listener = ?3))",
+            params![hour, end, listener],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        Ok(raw == totals)
     }
 
     /// Adds the hourly totals of the hours from `first` to `last` to `shapes`.
