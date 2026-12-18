@@ -4027,6 +4027,7 @@ version = "0.5.0"
 dependencies = [
  "clap",
  "querytap-detect",
+ "querytap-explain",
  "querytap-proxy",
  "querytap-store",
  "serde",
