@@ -3,7 +3,7 @@
   import UpdateNotice from './lib/UpdateNotice.svelte';
   import type { QueryFilter, ReplayFrom } from './lib/api';
   import { nav } from './lib/nav.svelte';
-  import { session } from './lib/api';
+  import { can, session } from './lib/api';
   import { remote, startSession } from './lib/server.svelte';
   import { onMount } from 'svelte';
   import Issues from './views/Issues.svelte';
@@ -28,8 +28,8 @@
   let current = $state('listeners');
   let logFilter = $state<QueryFilter>({});
   let replayFrom = $state<ReplayFrom>({});
-  // Replay runs on this computer's captures, so Remote mode leaves it out for now.
-  const shown = $derived(views.filter((v) => v.id !== 'replay' || !session.remote));
+  // On a server, replay needs the operator role.
+  const shown = $derived(views.filter((v) => v.id !== 'replay' || can('operator')));
 
   onMount(() => {
     startSession().catch(() => {});
@@ -103,7 +103,7 @@
             current = 'log';
           }}
         />
-      {:else if current === 'replay' && !session.remote}
+      {:else if current === 'replay' && can('operator')}
         {#key replayFrom}
           <Replay initial={replayFrom} />
         {/key}

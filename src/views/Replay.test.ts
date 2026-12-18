@@ -1,6 +1,8 @@
+import { emit } from '@tauri-apps/api/event';
 import { mockIPC } from '@tauri-apps/api/mocks';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { expect, test } from 'vitest';
+import { session } from '../lib/api/transport.svelte';
 import Replay from './Replay.svelte';
 
 const listeners = [
@@ -106,4 +108,35 @@ test('a disposable target warns that writes run for real', async () => {
   render(Replay, { initial: { listener: 1 } });
   await fireEvent.click(await screen.findByLabelText(/This target is disposable/));
   expect(screen.getByText(/Writes run for real/)).toBeTruthy();
+});
+
+test('shows progress from events, from the server in Remote mode only', async () => {
+  mockIPC(
+    (cmd) => {
+      if (cmd === 'listeners') return listeners;
+      if (cmd === 'replay_status')
+        return { running: false, done: 0, total: 0, truncated: false, report: null, error: null };
+    },
+    { shouldMockEvents: true },
+  );
+  render(Replay, { initial: { listener: 1 } });
+  await screen.findByRole('option', { name: 'Primary' });
+  const progress = (startedBy?: string) => ({
+    running: true,
+    done: 3,
+    total: 10,
+    truncated: false,
+    report: null,
+    error: null,
+    startedBy,
+    target: 'orders (db:5432)',
+    startedAtMs: 0,
+  });
+  // A status from the other mode is ignored.
+  await emit('replay', progress(session.remote ? undefined : 'ana'));
+  await new Promise((r) => setTimeout(r, 20));
+  expect(screen.queryByLabelText('Replay progress')).toBeNull();
+  await emit('replay', progress(session.remote ? 'ana' : undefined));
+  expect(await screen.findByLabelText('Replay progress')).toBeTruthy();
+  if (session.remote) expect(screen.getByText(/Last run: ana/)).toBeTruthy();
 });

@@ -46,6 +46,10 @@ const SERVER_COMMANDS = new Set([
   'stop_listener',
   'start_all',
   'stop_all',
+  'replay_preview',
+  'replay_status',
+  'replay_start',
+  'replay_cancel',
   // Admin
   'save_listener',
   'delete_listener',

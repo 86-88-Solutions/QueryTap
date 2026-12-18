@@ -16,6 +16,8 @@ pub trait Notify: Send + Sync + 'static {
     /// Queries that were just stored, with their issues.
     fn queries(&self, records: Vec<QueryRecord>);
     fn listeners_changed(&self);
+    /// A replay started, made progress or finished.
+    fn replay(&self, _status: &crate::replay::ReplayStatus) {}
 }
 
 /// Everything QueryTap runs: the store, the listeners, the local CA and the background lookups.
@@ -27,7 +29,7 @@ pub struct Core {
     pub secrets: Arc<dyn Secrets>,
     /// The replay that runs or ran last. One at a time.
     pub replays: crate::replay::Replays,
-    notify: Arc<dyn Notify>,
+    pub(crate) notify: Arc<dyn Notify>,
     rt: Handle,
 }
 

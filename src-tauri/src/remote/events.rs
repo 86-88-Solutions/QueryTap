@@ -11,7 +11,7 @@ use tokio_tungstenite::Connector;
 use tokio_tungstenite::tungstenite::Message;
 
 use super::Credential;
-use crate::state::{LISTENERS_EVENT, QUERIES_EVENT};
+use crate::state::{LISTENERS_EVENT, QUERIES_EVENT, REPLAY_EVENT};
 
 /// `wss://host/v1/events` for `https://host`.
 pub fn url(base: &str) -> Result<String, String> {
@@ -80,6 +80,9 @@ async fn stream(
             }
             Some("listeners-changed") => {
                 let _ = app.emit(LISTENERS_EVENT, ());
+            }
+            Some("replay") => {
+                let _ = app.emit(REPLAY_EVENT, &event["status"]);
             }
             Some("lagged") => {
                 let _ = app.emit(QUERIES_EVENT, Vec::<Value>::new());

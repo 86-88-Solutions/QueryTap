@@ -19,7 +19,7 @@ pub fn replay_start(
     request: ReplayRequest,
     password: String,
 ) -> CmdResult<()> {
-    state.replay_start(request, password)
+    state.replay_start(request, password, None)
 }
 
 #[tauri::command]
