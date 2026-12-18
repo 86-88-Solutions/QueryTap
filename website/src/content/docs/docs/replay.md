@@ -7,7 +7,7 @@ _Added in 0.6.0._
 
 **Replay** sends statements from the [query log](/docs/query-log/) to a database again and compares each query shape's time with the captured time. Use it to check an index or a migration against real traffic before it reaches production.
 
-![The Replay view with the statements to replay, the target, and a result where one shape got faster](../../../assets/screenshots/replay/replay.png)
+![The Replay view with a request tag filter, the target login, and a result where three query shapes run about 25 times faster after two new indexes](../../../assets/screenshots/replay/replay.png)
 
 ## Pick what to replay
 

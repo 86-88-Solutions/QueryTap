@@ -36,18 +36,18 @@ The **Trend** column shows each shape over the chosen range in 24 buckets: calls
 
 ## Compare two ranges
 
-Use **Compare** to see which shapes changed, for example after a deploy. The time range you picked becomes the later range. **Compare with** picks the earlier one:
+Use **Compare** to see which shapes changed, for example after a deploy. The time range you picked becomes the later range, and **All time** switches to the last 24 hours. **Compare with** picks the earlier one:
 
 | Compare with | Earlier range |
 | --- | --- |
 | Previous period | The same length of time just before the later range. |
 | Same time a day before | The later range moved back 24 hours. |
 | Same time a week before | The later range moved back 7 days. |
-| Before and after a time | Pick a time with **Split at**, such as a deploy. The earlier range ends there and the later range starts there. |
+| Before and after a time | Pick a time with **Split at**, such as a deploy. The earlier range ends there and the later range starts there, each as long as the time range you picked. |
 
 Each shape shows its calls, mean, p95 and total in both ranges, with the change in percent. The list starts with the shapes that cost the most **Extra time**: the later mean minus the earlier mean, times the later calls. A shape that only ran in the later range is marked **New** and counts all its time. A shape that only ran in the earlier range is marked **Gone** and counts its old time as negative.
 
-![Compare with the previous period, with the shapes that took the most extra time first](../../../assets/screenshots/query-groups/compare.png)
+![Compare before and after a deploy time, with new shapes, a slower report query and gone shapes](../../../assets/screenshots/query-groups/compare.png)
 
 ## Group by tag
 
