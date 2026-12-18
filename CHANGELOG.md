@@ -45,6 +45,7 @@ This release helps you find out why a query got slow and check a fix before it s
 
 - Long query shapes in Query groups wrap again instead of pushing columns off screen, and the Replay and Indexes views have proper spacing. (#185)
 - Query groups and Compare no longer count calls from after the end of the range when it ends in the hour capture started. (#189)
+- The Timeline draws lock wait arrows. (#190)
 - The replay Markdown report shows query shapes without extra quotes. (#186)
 
 ## [0.5.0] - 2026-12-15
