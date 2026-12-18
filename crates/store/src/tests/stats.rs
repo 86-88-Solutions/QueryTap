@@ -216,11 +216,15 @@ fn fills_hourly_totals_when_upgrading() {
     );
 }
 
-/// `cargo test -p querytap-store --release -- --ignored five_million` prints how long query
-/// groups take on a store with 5 million queries over a week.
+/// `QUERYTAP_PERF=1 cargo test -p querytap-store --release -- --ignored five_million --nocapture`
+/// prints how long query groups take on a store with 5 million queries over a week. Without
+/// `QUERYTAP_PERF` it does nothing, so database test runs with `--include-ignored` skip it.
 #[test]
 #[ignore = "slow: builds a 5 million query store"]
 fn five_million_queries() {
+    if std::env::var_os("QUERYTAP_PERF").is_none() {
+        return;
+    }
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("store.querytap");
     let now = 1_000 * DAY + 30 * 60_000;
