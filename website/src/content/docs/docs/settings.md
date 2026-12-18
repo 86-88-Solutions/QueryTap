@@ -1,9 +1,9 @@
 ---
 title: Settings
-description: Storage, retention, capture and masking, detection rule and TLS settings.
+description: Storage, retention, hourly stats, capture and masking, detection rule and TLS settings.
 ---
 
-_Added in 0.1.0. Capture and masking, TLS and local CA, and Updates were added in 0.2.0._
+_Added in 0.1.0. Capture and masking, TLS and local CA, and Updates were added in 0.2.0. Keep hourly stats for was added in 0.6.0._
 
 Settings save as you change them.
 
@@ -16,9 +16,12 @@ QueryTap stores captured queries in a local SQLite database in its app data fold
 | Setting | Options | Default |
 | --- | --- | --- |
 | Keep queries for | 1 day, 7 days, 30 days, until deleted | 7 days |
+| Keep hourly stats for | 30 days, 90 days, 1 year, until deleted | 90 days |
 | Size cap | 1 GB, 10 GB, 25 GB, no cap | 10 GB |
 
-QueryTap removes expired queries every minute. At the size cap it removes the oldest queries first. **Clean up now** applies both limits straight away. **Delete all captures** removes every stored query and issue after you confirm.
+QueryTap removes expired queries every minute. At the size cap it removes the oldest queries first. **Clean up now** applies the limits straight away. **Delete all captures** removes every stored query, issue and hourly total after you confirm.
+
+With **Keep hourly stats for**, QueryTap keeps calls, time, rows and errors per query shape and hour, which take far less space than the queries. [Query groups](/docs/query-groups/#where-the-numbers-come-from) reads them, so its totals and trends reach back further than **Keep queries for**.
 
 ## Capture and masking
 

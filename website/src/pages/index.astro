@@ -36,6 +36,14 @@ const features = [
     body: 'Flagged queries are grouped by rule and query shape, with a count and the latest example, so a loop of 500 queries is one line.',
   },
   {
+    title: 'Find what got slower',
+    body: 'Compare query shapes before and after a deploy, follow each connection on a timeline, and see where a plan spends its time.',
+  },
+  {
+    title: 'Replay before you ship',
+    body: 'Send captured statements to a database again after a migration or a new index and compare the timings. Reads only unless you mark the target as disposable.',
+  },
+  {
     title: 'TLS both ways',
     body: 'Connect to servers that require TLS, such as RDS, Supabase and Neon, and accept TLS from your app with a local certificate authority.',
   },
@@ -117,7 +125,7 @@ const steps = [
     <main id="main">
       <section class="hero wrap">
         <div class="hero-copy">
-          <p class="status"><span class="led" aria-hidden="true"></span>Version 0.5.0 is out</p>
+          <p class="status"><span class="led" aria-hidden="true"></span>Version 0.6.0 is out</p>
           <h1>See every query your app sends.</h1>
           <p class="lede">
             QueryTap is a free, open source desktop app that sits between your app and your
@@ -125,7 +133,7 @@ const steps = [
             long transactions while you work.
           </p>
           <div class="ctas">
-            <a class="btn primary" href={`${repo}/releases/latest`}>Download 0.5.0</a>
+            <a class="btn primary" href={`${repo}/releases/latest`}>Download 0.6.0</a>
             <a class="btn" href="/docs/">Read the docs</a>
           </div>
           <p class="meta">PostgreSQL · MySQL · MariaDB / Windows · macOS · Linux / MIT or Apache-2.0</p>

@@ -3,7 +3,7 @@ title: Explain a query
 description: Edit a query from the log and see how the database runs it with EXPLAIN and EXPLAIN ANALYZE.
 ---
 
-_Added in 0.3.0._
+_Added in 0.3.0. Self time, buffers, plan compare and more plan findings were added in 0.6.0._
 
 Open any query in the [query log](/docs/query-log/), change it, and ask the database for its plan. QueryTap runs `EXPLAIN` or `EXPLAIN ANALYZE` on the listener's upstream database and shows the plan as a tree.
 
@@ -24,7 +24,51 @@ QueryTap does not keep database passwords, so the editor asks for a user, a data
 - **Explain** shows the plan the database would use. The statement does not run.
 - **Explain analyze** runs the statement and adds the real row counts and timings to each step, plus the planning and execution time. It stops after 30 seconds.
 
-Each step shows its estimated cost and rows. With **Explain analyze** it also shows the actual rows, loops and time, with a bar for its share of the total time. QueryTap marks a sequential scan that reads a big table, and a step that returned ten times more rows than the database estimated. A scan counts as big at a planner cost of 500, which is roughly 25,000 rows, or when it returns 10,000 rows or more.
+Each step shows its estimated cost and rows. With **Explain analyze** it also shows the actual rows, loops and time. QueryTap marks a sequential scan that reads a big table, and a step that returned ten times more rows than the database estimated. A scan counts as big at a planner cost of 500, which is roughly 25,000 rows, or when it returns 10,000 rows or more.
+
+## Where the time goes
+
+_Added in 0.6.0._
+
+With **Explain analyze**, each step shows its self time: its own time without the time of the steps under it. A bar and a percent show its share of the execution time. The step with the most self time gets a **Slowest node** pill, and the path from the top of the plan down to it is drawn in amber, so you can follow it through a deep plan.
+
+![An analyzed plan with self time per step, the slowest node and the path to it in amber](../../../assets/screenshots/explain/self-time.png)
+
+Next to the actual rows, each step shows how far off the estimate was, such as `120× under` or `4.0× over`. A big miss often means stale statistics.
+
+Self time works for PostgreSQL, MySQL and MariaDB plans, and for plans stored before 0.6.0.
+
+### Buffers and I/O timing
+
+On PostgreSQL listeners, tick **Buffers and I/O timing** before **Explain analyze** to add `BUFFERS` to the run. Each step then shows the blocks it found in the cache (hit), read from disk (read), dirtied and wrote, its temp blocks, and the time spent reading and writing. I/O times only show when the server has `track_io_timing` on.
+
+### Plan findings
+
+Above the tree, QueryTap lists what looks wasteful in the plan. Select a finding to jump to its step, which carries a pill with the same name. Hover the pill to read the details.
+
+| Finding | Engine | Flags |
+| --- | --- | --- |
+| Full scan of a big table | All | A sequential scan over a big table. |
+| Rows underestimated | All | A step that returned ten times more rows than estimated. |
+| Sort spilled to disk | PostgreSQL | A sort that did not fit in `work_mem` and wrote to disk. |
+| Hash split into batches | PostgreSQL | A hash that did not fit in `work_mem` and wrote batches to temp files. |
+| Inner side ran many times | PostgreSQL | A nested loop whose inner side ran 10,000 times or more. |
+| Filter drops most rows | PostgreSQL | An index scan that reads 1,000 rows or more and whose filter drops 90% or more of them. Adding the filter columns to the index helps. |
+| Workers not launched | PostgreSQL | Parallel workers that were planned but not started because the server ran out of worker slots. |
+| Subquery runs per row | PostgreSQL | A subquery that ran 1,000 times or more, once per outer row. |
+| Filesort | MySQL, MariaDB | A sort of 1,000 rows or more that an index in the right order would avoid. |
+| Temporary table | MySQL, MariaDB | An internal temporary table for 1,000 rows or more, often from `GROUP BY` or `DISTINCT`. |
+| Join without an index | MySQL, MariaDB | A join that reads a table in full for its matches. |
+
+When auto-EXPLAIN is on with a login, a full scan finding can say instead which existing index already covers the filter columns. See [Indexes](/docs/indexes/).
+
+### Copy and compare
+
+**Copy as text** copies the plan as an indented tree with cost, rows, times, self time, buffers and findings, ready to paste into a ticket. **Copy as JSON** copies the plan as QueryTap stores it.
+
+When the query shape has [plan history](#plan-history), **Compare with a past plan…** lists its past plans. Pick one to see it next to the plan you ran, each with its execution time and cost.
+
+![The plan you ran next to a past plan of the same query shape](../../../assets/screenshots/explain/compare.png)
 
 ## Statements that write
 
@@ -48,19 +92,22 @@ When a slow query is captured, QueryTap:
 
 ![A slow query with its plan and two findings](../../../assets/screenshots/explain/auto-explain-plan.png)
 
-Auto-EXPLAIN never changes your data. Statements that write get the estimated plan only, and never run. **Also run EXPLAIN ANALYZE on SELECT statements** is off by default. It adds real timings and row counts, runs the query a second time in a read-only transaction, and stops after 30 seconds. Muting a query or excluding a table in [tuning](/docs/detection-rules/#tuning) hides its findings like any other issue.
+Auto-EXPLAIN never changes your data. Statements that write get the estimated plan only, and never run. **Also run EXPLAIN ANALYZE on SELECT statements** is off by default. It adds real timings and row counts, runs the query a second time in a read-only transaction, and stops after 30 seconds. On PostgreSQL, **Record buffers and I/O timing** under it adds [buffers](#buffers-and-io-timing) to each recorded plan.
+
+The [plan findings](#plan-findings) other than full scans and row estimates are filed under the **Wasteful plan step** rule. Muting a query or excluding a table in [tuning](/docs/detection-rules/#tuning) hides its findings like any other issue.
 
 ### Index suggestions
 
-When the big sequential scan has a filter on plain columns of the scanned table, the **Full scan of a big table** issue ends with a suggested statement such as `CREATE INDEX ON orders (status, customer_id);`. Copy it from the issue and run it yourself once you have checked it.
+When the big sequential scan has a filter on plain columns of the scanned table, the **Full scan of a big table** issue ends with a suggested statement such as `CREATE INDEX ON orders (status, customer_id);`. Copy it from the issue and run it yourself once you have checked it. The [Indexes](/docs/indexes/) view collects the suggestions from all plans, per table.
 
 ![A full scan issue with a suggested index](../../../assets/screenshots/explain/index-suggestion.png)
 
 - Columns compared for equality (`=`, `IN`, `IS NULL`) come first, then one range column (`<`, `>`, `<=`, `>=`, `BETWEEN`). A suggestion has three columns at most.
 - Filters that are only `OR` conditions, functions or expressions on a column (`lower(email) = ...`), and `LIKE` patterns are skipped, because a plain index would not serve them.
 - Columns that an index scan elsewhere in the same plan already reaches are left out.
+- Join columns, `ORDER BY` columns under a `LIMIT`, and `GROUP BY` columns count too, so a full scan without a filter can still get a suggestion.
 
-The suggestion is a hint from one plan. It does not know your other queries, how often the table is written to, or which indexes exist but were not used. QueryTap never creates an index.
+The suggestion is a hint from one plan. It does not know how often the table is written to. With an auto-EXPLAIN login, QueryTap checks the table's existing indexes and drops a suggestion that one of them already covers. QueryTap never creates an index.
 
 ### Plan history
 
