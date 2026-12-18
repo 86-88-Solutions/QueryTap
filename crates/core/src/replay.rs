@@ -15,8 +15,8 @@ use crate::Core;
 pub const REPLAY_LIMIT: usize = 50_000;
 
 /// What to replay and where. The password is used for this run only and never stored.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ReplayRequest {
     pub listener: u64,
     pub connection: Option<u64>,
@@ -31,8 +31,10 @@ pub struct ReplayRequest {
     pub user: String,
     pub database: String,
     pub password: String,
+    #[serde(default)]
     pub pace: Pace,
     /// The person marked the target as disposable for this run: writes run too.
+    #[serde(default)]
     pub disposable: bool,
 }
 
