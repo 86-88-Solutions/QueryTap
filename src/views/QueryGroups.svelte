@@ -503,8 +503,10 @@
   }
 
   .shape-toggle {
+    display: block;
     height: auto;
     padding: 0;
+    white-space: normal;
     border: 0;
     background: none;
     color: inherit;
