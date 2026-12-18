@@ -17,6 +17,7 @@ const SERVER_COMMANDS = new Set([
   'listeners',
   'queries',
   'query_stats',
+  'timeline',
   'rules',
   'issue_groups',
   'tuning',

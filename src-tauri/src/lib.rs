@@ -47,6 +47,7 @@ pub fn run() {
             commands::rules::recheck,
             commands::rules::issue_groups,
             commands::stats::query_stats,
+            commands::timeline::timeline,
             commands::ca::ca_status,
             commands::ca::regenerate_ca,
             commands::ca::export_ca,

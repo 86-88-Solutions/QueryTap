@@ -310,6 +310,18 @@ async fn call(
             .store()
             .query_stats(&arg(&args, "filter")?)
             .map_err(store_err)?),
+        "timeline" => {
+            let mut timeline = core
+                .store()
+                .timeline(&arg(&args, "filter")?)
+                .map_err(store_err)?;
+            if let Some(mask) = &mask {
+                for marker in &mut timeline.markers {
+                    marker.detail = mask.text(&marker.detail);
+                }
+            }
+            ok(timeline)
+        }
         "rules" => ok(core.store().rules().map_err(store_err)?),
         "issue_groups" => {
             let mut groups = core.store().issue_groups().map_err(store_err)?;

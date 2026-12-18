@@ -9,6 +9,7 @@ import { maskingApi } from './api/masking';
 import { queriesApi } from './api/queries';
 import { rulesApi } from './api/rules';
 import { statsApi } from './api/stats';
+import { timelineApi } from './api/timeline';
 import { storageApi } from './api/storage';
 import { serversApi } from './api/servers';
 import { tuningApi } from './api/tuning';
@@ -23,6 +24,7 @@ export * from './api/planhistory';
 export * from './api/queries';
 export * from './api/rules';
 export * from './api/stats';
+export * from './api/timeline';
 export * from './api/storage';
 export * from './api/servers';
 export * from './api/transport.svelte';
@@ -43,6 +45,7 @@ export const api = {
   ...exportApi,
   ...explainApi,
   ...statsApi,
+  ...timelineApi,
   ...autoExplainApi,
   ...planHistoryApi,
 };
