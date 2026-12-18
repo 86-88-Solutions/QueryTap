@@ -112,6 +112,7 @@ mod tests {
             actual_ms: None,
             actual_rows: actual,
             loops: None,
+            buffers: None,
             children: vec![],
         }
     }

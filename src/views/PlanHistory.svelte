@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api, type Plan, type PlanEntry } from '../lib/api';
   import { formatTime } from '../lib/format';
+  import { nodeTimes } from '../lib/plan';
   import PlanNodeRow from './PlanNodeRow.svelte';
 
   let { query }: { query: number } = $props();
@@ -57,7 +58,7 @@
           <h3>{title}</h3>
           {#if plan}
             <ul class="tree">
-              <PlanNodeRow node={plan.root} total={plan.executionMs} />
+              <PlanNodeRow node={plan.root} times={nodeTimes(plan)} />
             </ul>
           {/if}
         </section>

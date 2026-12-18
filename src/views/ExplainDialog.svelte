@@ -5,8 +5,9 @@
 
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api, type Plan, type QueryRecord } from '../lib/api';
-  import { formatDuration } from '../lib/format';
+  import { api, type Plan, type PlanEntry, type QueryRecord } from '../lib/api';
+  import { formatDuration, formatTime } from '../lib/format';
+  import { nodeTimes, planText } from '../lib/plan';
   import AskAiButton from './AskAiButton.svelte';
   import PlanNodeRow from './PlanNodeRow.svelte';
 
@@ -26,8 +27,24 @@
   let busy = $state(false);
   let failure = $state('');
   let plan = $state<Plan>();
+  let postgres = $state(false);
+  let buffers = $state(false);
+  let copied = $state('');
+  let history = $state<PlanEntry[]>([]);
+  let against = $state<number>();
+  let past = $state<Plan | null>();
+  const times = $derived(plan ? nodeTimes(plan) : new Map());
+  const pastTimes = $derived(past ? nodeTimes(past) : new Map());
 
   onMount(async () => {
+    void api
+      .listeners()
+      .then((ls) => (postgres = ls?.find((l) => l.id === query.listener)?.engine === 'postgres'))
+      .catch(() => undefined);
+    void api
+      .planHistory(query.id)
+      .then((list) => (history = list ?? []))
+      .catch(() => undefined);
     sql = await api.inlineParams(query.sql, query.params);
     const login = await api.explainLogin(query.connection).catch(() => undefined);
     user = login?.user ?? '';
@@ -54,6 +71,7 @@
         password,
         sql,
         analyze,
+        buffers: analyze && postgres && buffers,
         confirmWrites: confirmed,
       });
     } catch (e) {
@@ -62,6 +80,30 @@
     }
     busy = false;
   }
+
+  async function copy(kind: 'text' | 'json') {
+    if (!plan) return;
+    const text = kind === 'text' ? planText(plan) : JSON.stringify(plan, null, 2);
+    await navigator.clipboard.writeText(text);
+    copied = kind === 'text' ? 'Copied the plan as text.' : 'Copied the plan as JSON.';
+  }
+
+  $effect(() => {
+    const id = against;
+    past = undefined;
+    if (id === undefined) return;
+    void api.historyPlan(id).then((p) => {
+      if (against === id) past = p;
+    });
+  });
+
+  const summary = (p: Plan) =>
+    [
+      p.executionMs !== null ? `execution ${formatDuration(p.executionMs * 1000)}` : '',
+      p.root.totalCost !== null ? `cost ${Math.round(p.root.totalCost)}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
 </script>
 
 <div class="backdrop">
@@ -112,6 +154,11 @@
       >
         Explain analyze
       </button>
+      {#if postgres}
+        <label class="inline">
+          <input type="checkbox" bind:checked={buffers} /> Buffers and I/O timing
+        </label>
+      {/if}
       <span class="spacer"></span>
       <button class="small" onclick={onclose}>Close</button>
     </div>
@@ -125,10 +172,41 @@
           {#if plan.planningMs !== null}· planning {formatDuration(plan.planningMs * 1000)}{/if}
           {#if plan.executionMs !== null}· execution {formatDuration(plan.executionMs * 1000)}{/if}
         </p>
-        <p><AskAiButton request={{ queryId: query.id, plan }} label="Ask AI about this plan" /></p>
-        <ul class="tree">
-          <PlanNodeRow node={plan.root} total={plan.executionMs} />
-        </ul>
+        <div class="actions">
+          <AskAiButton request={{ queryId: query.id, plan }} label="Ask AI about this plan" />
+          <button class="small" onclick={() => copy('text')}>Copy as text</button>
+          <button class="small" onclick={() => copy('json')}>Copy as JSON</button>
+          {#if history.length}
+            <select class="small" aria-label="Compare with" bind:value={against}>
+              <option value={undefined}>Compare with a past plan…</option>
+              {#each history as e (e.id)}
+                <option value={e.id}>
+                  {formatTime(e.atMs)} · cost {e.cost === null ? '–' : Math.round(e.cost)}
+                  {e.worse ? ' · worse' : ''}
+                </option>
+              {/each}
+            </select>
+          {/if}
+          {#if copied}<span class="muted" role="status">{copied}</span>{/if}
+        </div>
+        {#if against !== undefined && past}
+          <div class="compare">
+            <section aria-label="This plan">
+              <h3>This plan</h3>
+              <p class="muted mono">{summary(plan)}</p>
+              <ul class="tree"><PlanNodeRow node={plan.root} {times} /></ul>
+            </section>
+            <section aria-label="Past plan">
+              <h3>Past plan</h3>
+              <p class="muted mono">{summary(past)}</p>
+              <ul class="tree"><PlanNodeRow node={past.root} times={pastTimes} /></ul>
+            </section>
+          </div>
+        {:else}
+          <ul class="tree">
+            <PlanNodeRow node={plan.root} {times} />
+          </ul>
+        {/if}
       </section>
     {/if}
   </div>
@@ -202,5 +280,26 @@
   .tree {
     margin: 0;
     padding: 0;
+  }
+
+  .inline {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+  }
+
+  .compare {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+
+  .compare h3 {
+    margin: 0;
+  }
+
+  .compare p {
+    margin: 2px 0 6px;
   }
 </style>

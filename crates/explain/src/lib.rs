@@ -19,7 +19,7 @@ pub use classify::{explainable, writes};
 pub use compare::{COST_FACTOR, COST_FLOOR, worse};
 pub use findings::{Finding, Kind, findings};
 pub use locks::{BlockerView, blocked_detail};
-pub use plan::{Detail, Plan, PlanNode, TableRef};
+pub use plan::{Buffers, Detail, Plan, PlanNode, TableRef};
 
 /// The listener's engine decides how to connect and which `EXPLAIN` to run.
 pub use querytap_proxy::Engine;
@@ -87,15 +87,29 @@ pub async fn blocking(
     }
 }
 
-/// `analyze` runs the statement inside a transaction that is always rolled back. A statement
-/// that writes needs `confirm_writes` as well.
+/// How to run `EXPLAIN`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Options {
+    /// Run the statement inside a transaction that is always rolled back.
+    pub analyze: bool,
+    /// With `analyze`, also report buffer use and I/O timing. Postgres only; MySQL ignores it.
+    pub buffers: bool,
+    /// Needed for `analyze` on a statement that writes.
+    pub confirm_writes: bool,
+}
+
+/// Explains `sql` against the target. See [`Options`].
 pub async fn explain(
     engine: Engine,
     target: &Target,
     sql: &str,
-    analyze: bool,
-    confirm_writes: bool,
+    options: Options,
 ) -> Result<Plan, Error> {
+    let Options {
+        analyze,
+        buffers,
+        confirm_writes,
+    } = options;
     let sql = sql.trim().trim_end_matches(';').trim_end();
     if sql.is_empty() {
         return Err(Error::new("Enter a statement to explain."));
@@ -107,7 +121,7 @@ pub async fn explain(
         ));
     }
     match engine {
-        Engine::Postgres => postgres::explain(target, sql, analyze, writes).await,
+        Engine::Postgres => postgres::explain(target, sql, analyze, buffers, writes).await,
         Engine::MySql => mysql::explain(target, sql, analyze, writes).await,
     }
 }

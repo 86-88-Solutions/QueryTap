@@ -88,8 +88,7 @@ async fn full_scans_get_an_index_suggestion() {
             Engine::MySql,
             &t,
             "select * from orders o where o.status = 'open';",
-            false,
-            false,
+            run_as(false, false),
         )
         .await
         .unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -124,8 +123,7 @@ async fn analyze_reports_timings_for_index_lookups() {
             Engine::MySql,
             &t,
             "select * from orders where customer_id = 3",
-            true,
-            false,
+            run_as(true, false),
         )
         .await
         .unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -147,12 +145,12 @@ async fn analyze_on_a_write_needs_confirmation_and_rolls_back() {
         let mut conn = setup(&opts, "qt_explain_write", 100).await;
         let t = target(&opts, "qt_explain_write");
         let sql = "update orders set total = 0 where customer_id = 1";
-        let refused = explain(Engine::MySql, &t, sql, true, false).await;
+        let refused = explain(Engine::MySql, &t, sql, run_as(true, false)).await;
         assert!(
             refused.unwrap_err().to_string().contains("writes data"),
             "{name}"
         );
-        explain(Engine::MySql, &t, sql, true, true)
+        explain(Engine::MySql, &t, sql, run_as(true, true))
             .await
             .unwrap_or_else(|e| panic!("{name}: {e}"));
         let zeroed: Option<i64> = conn
@@ -169,14 +167,19 @@ async fn server_errors_are_readable() {
     for (name, opts) in servers() {
         setup(&opts, "qt_explain_errors", 0).await;
         let t = target(&opts, "qt_explain_errors");
-        let e = explain(Engine::MySql, &t, "select * from missing", false, false)
-            .await
-            .unwrap_err()
-            .to_string();
+        let e = explain(
+            Engine::MySql,
+            &t,
+            "select * from missing",
+            run_as(false, false),
+        )
+        .await
+        .unwrap_err()
+        .to_string();
         assert!(e.contains("missing"), "{name}: {e}");
         let mut bad = target(&opts, "qt_explain_errors");
         bad.password = format!("{}-not-it", t.password);
-        let e = explain(Engine::MySql, &bad, "select 1", false, false)
+        let e = explain(Engine::MySql, &bad, "select 1", run_as(false, false))
             .await
             .unwrap_err()
             .to_string();
@@ -197,9 +200,14 @@ async fn logs_in_with_and_without_tls() {
         let mut t = target(&opts, "qt_explain_login");
         // The first login after FLUSH PRIVILEGES needs the full exchange: RSA without TLS.
         for _ in 0..2 {
-            explain(Engine::MySql, &t, "select * from orders", false, false)
-                .await
-                .unwrap_or_else(|e| panic!("{name} plain: {e}"));
+            explain(
+                Engine::MySql,
+                &t,
+                "select * from orders",
+                run_as(false, false),
+            )
+            .await
+            .unwrap_or_else(|e| panic!("{name} plain: {e}"));
         }
         conn.query_drop("FLUSH PRIVILEGES").await.unwrap();
         let config = TlsConfig {
@@ -208,9 +216,14 @@ async fn logs_in_with_and_without_tls() {
         };
         t.tls = Upstream::new(&t.host, &config).unwrap();
         for _ in 0..2 {
-            explain(Engine::MySql, &t, "select * from orders", false, false)
-                .await
-                .unwrap_or_else(|e| panic!("{name} TLS: {e}"));
+            explain(
+                Engine::MySql,
+                &t,
+                "select * from orders",
+                run_as(false, false),
+            )
+            .await
+            .unwrap_or_else(|e| panic!("{name} TLS: {e}"));
         }
     }
 }
@@ -281,5 +294,13 @@ async fn finds_the_session_that_holds_a_row_lock() {
             .await
             .unwrap();
         assert!(none.is_none(), "{name}");
+    }
+}
+
+fn run_as(analyze: bool, confirm_writes: bool) -> querytap_explain::Options {
+    querytap_explain::Options {
+        analyze,
+        confirm_writes,
+        ..Default::default()
     }
 }

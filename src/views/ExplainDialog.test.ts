@@ -1,6 +1,6 @@
 import { mockIPC } from '@tauri-apps/api/mocks';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import type { Plan, QueryRecord } from '../lib/api';
 import ExplainDialog from './ExplainDialog.svelte';
 
@@ -35,9 +35,11 @@ const node = (kind: string, extra = {}) => ({
   ...extra,
 });
 
-function backend(writes: boolean, plan?: Plan) {
+function backend(writes: boolean, plan?: Plan, extra?: (cmd: string, args: unknown) => unknown) {
   const calls: Record<string, unknown>[] = [];
   mockIPC((cmd, args) => {
+    const handled = extra?.(cmd, args);
+    if (handled !== undefined) return handled;
     if (cmd === 'inline_params') return 'select * from orders where id = 42';
     if (cmd === 'explain_login') return { user: 'app', database: 'shop' };
     if (cmd === 'explain_writes') return writes;
@@ -117,4 +119,34 @@ test('shows the database error', async () => {
   render(ExplainDialog, { query, listenerName: 'orders-db', onclose: () => {} });
   await fireEvent.click(await screen.findByRole('button', { name: 'Explain' }));
   expect((await screen.findByRole('alert')).textContent).toContain('does not exist');
+});
+
+test('marks the slowest node, sends buffers on PostgreSQL, copies and compares', async () => {
+  const past: Plan = { ...analyzed, executionMs: 2, root: node('Index Scan', { actualMs: 2 }) };
+  const calls = backend(false, analyzed, (cmd) => {
+    if (cmd === 'listeners') return [{ id: 1, name: 'orders-db', engine: 'postgres' }];
+    if (cmd === 'plan_history') return [{ id: 9, atMs: 0, cost: 3, worse: false, reason: null }];
+    if (cmd === 'history_plan') return past;
+  });
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.assign(navigator, { clipboard: { writeText } });
+  render(ExplainDialog, { query, listenerName: 'orders-db', onclose: () => {} });
+  await fireEvent.click(await screen.findByRole('checkbox', { name: /Buffers and I\/O timing/ }));
+  await waitFor(() =>
+    expect((screen.getByLabelText('User') as HTMLInputElement).value).toBe('app'),
+  );
+  await fireEvent.click(screen.getByRole('button', { name: 'Explain analyze' }));
+  expect(await screen.findByText('Slowest node')).toBeTruthy();
+  // The scan took 8 of the 10 ms on its own.
+  expect(screen.getByText(/self 8\.0 ms · 80%/)).toBeTruthy();
+  expect(calls[0]).toMatchObject({ analyze: true, buffers: true });
+
+  await fireEvent.click(screen.getByRole('button', { name: 'Copy as text' }));
+  expect(writeText.mock.calls[0][0]).toContain('-> Seq Scan on orders');
+  await fireEvent.click(screen.getByRole('button', { name: 'Copy as JSON' }));
+  expect(JSON.parse(writeText.mock.calls[1][0])).toEqual(analyzed);
+
+  await fireEvent.change(screen.getByLabelText('Compare with'), { target: { value: '9' } });
+  expect(await screen.findByRole('region', { name: 'Past plan' })).toBeTruthy();
+  expect(screen.getByText('Index Scan')).toBeTruthy();
 });

@@ -62,6 +62,7 @@ fn empty(kind: impl Into<String>) -> PlanNode {
         actual_ms: None,
         actual_rows: None,
         loops: None,
+        buffers: None,
         children: Vec::new(),
     }
 }

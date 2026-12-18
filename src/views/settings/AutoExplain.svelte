@@ -4,7 +4,13 @@
 
   let listeners = $state<ListenerStatus[]>([]);
   let listener = $state<number>();
-  let config = $state<AutoExplain>({ enabled: false, user: '', database: '', analyze: false });
+  let config = $state<AutoExplain>({
+    enabled: false,
+    user: '',
+    database: '',
+    analyze: false,
+    buffers: false,
+  });
   let hasPassword = $state(false);
   let password = $state('');
   let error = $state('');
@@ -93,6 +99,18 @@
           </span>
         </span>
       </label>
+      {#if config.analyze}
+        <label class="check">
+          <input type="checkbox" bind:checked={config.buffers} />
+          <span>
+            <strong>Record buffers and I/O timing (PostgreSQL)</strong>
+            <span class="muted">
+              Adds blocks read from cache and disk to each plan node. I/O timing shows when the
+              server has track_io_timing on.
+            </span>
+          </span>
+        </label>
+      {/if}
       <div><button onclick={save}>Save</button></div>
     {/if}
   </section>
