@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use querytap_core::indexes::WhatIfState;
 use querytap_core::{Core, Notify, Secrets, now_ms, secrets::Memory};
 use querytap_explain::{Engine, Options, Target, explain};
 use querytap_proxy::{ConnectionInfo, Event, Protocol, QueryEvent};
@@ -148,6 +149,24 @@ async fn shapes_share_one_suggestion_and_an_existing_index_hides_it() {
     let advice = &report.suggestions[0];
     assert_eq!(advice.sql, "CREATE INDEX ON qt_advice (a, b);");
     assert_eq!(advice.shapes.len(), 2);
+    // HypoPG, when the server has it: CI sets QUERYTAP_TEST_HYPOPG.
+    let hypopg = db
+        .batch_execute("create extension if not exists hypopg")
+        .await;
+    if std::env::var_os("QUERYTAP_TEST_HYPOPG").is_some() {
+        hypopg.as_ref().expect("HypoPG is installed");
+    }
+    if hypopg.is_ok() {
+        let report = core.index_suggestions(1).await.unwrap();
+        assert_eq!(report.what_if, WhatIfState::Checked, "{report:?}");
+        let what_if = report.suggestions[0].what_if.as_ref().unwrap();
+        assert!(what_if.after < what_if.before, "{what_if:?}");
+        assert!(what_if.shapes.iter().all(|s| s.uses_index), "{what_if:?}");
+        db.batch_execute("drop extension hypopg").await.unwrap();
+    }
+    let report = core.index_suggestions(1).await.unwrap();
+    assert_eq!(report.what_if, WhatIfState::Unavailable, "{report:?}");
+    assert_eq!(report.suggestions[0].what_if, None);
 
     db.batch_execute("create index qt_advice_a_b on qt_advice (a, b)")
         .await

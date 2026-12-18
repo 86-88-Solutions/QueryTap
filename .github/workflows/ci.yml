@@ -159,6 +159,7 @@ jobs:
       QUERYTAP_TEST_MARIADB: mysql://root:root@127.0.0.1:3307/
       QUERYTAP_TEST_PG_TLS: postgres://postgres:postgres@localhost:5433/postgres
       QUERYTAP_PGJDBC_JAR: ${{ github.workspace }}/target/postgresql.jar
+      QUERYTAP_TEST_HYPOPG: "1"
       PGJDBC_VERSION: 42.7.8
       QUERYTAP_CONNECTORJ_JAR: ${{ github.workspace }}/target/mysql-connector-j.jar
       CONNECTORJ_VERSION: 26.10.0
@@ -193,6 +194,12 @@ jobs:
           curl -fsSL --retry 3 -o "$QUERYTAP_PGJDBC_JAR" "https://repo1.maven.org/maven2/org/postgresql/postgresql/$PGJDBC_VERSION/postgresql-$PGJDBC_VERSION.jar"
           curl -fsSL --retry 3 -o "$QUERYTAP_CONNECTORJ_JAR" "https://repo1.maven.org/maven2/com/mysql/mysql-connector-j/$CONNECTORJ_VERSION/mysql-connector-j-$CONNECTORJ_VERSION.jar"
           mysql --version
+
+      - name: Install HypoPG in the PostgreSQL service
+        # The postgres image has the PostgreSQL apt repository set up.
+        run: |
+          docker exec ${{ job.services.postgres.id }} sh -c \
+            'apt-get update -qq && apt-get install -y -qq "postgresql-$PG_MAJOR-hypopg"'
 
       - name: Start a PostgreSQL that only accepts TLS
         run: |

@@ -161,4 +161,6 @@ fn latest_plan_and_totals_per_shape() {
     assert!(store.latest_plans(2).unwrap().is_empty());
     let totals = store.shape_totals(1).unwrap();
     assert_eq!(totals[&plans[0].0].0, 3);
+    let sql = store.latest_plan_sql(1).unwrap();
+    assert_eq!(sql[&plans[0].0], "select a from t where id = 1");
 }

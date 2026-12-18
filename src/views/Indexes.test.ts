@@ -47,3 +47,53 @@ test('says when existing indexes were not checked', async () => {
   expect(await screen.findByText('No suggestions')).toBeTruthy();
   expect(screen.getByRole('status').textContent).toContain('Existing indexes were not checked');
 });
+
+test('shows the planner cost from HypoPG, or how to install it', async () => {
+  const checked = {
+    ...advice,
+    whatIf: {
+      before: 4000,
+      after: 120,
+      shapes: [
+        {
+          fingerprint: advice.shapes[0].fingerprint,
+          before: 3000,
+          after: 100,
+          usesIndex: true,
+          error: null,
+        },
+        {
+          fingerprint: advice.shapes[1].fingerprint,
+          before: null,
+          after: null,
+          usesIndex: false,
+          error: 'syntax error',
+        },
+      ],
+    },
+  };
+  let state = 'checked';
+  mockIPC((cmd) => {
+    if (cmd === 'listeners') return [{ id: 1, name: 'Primary' }];
+    if (cmd === 'index_suggestions')
+      return {
+        suggestions: [state === 'checked' ? checked : advice],
+        covered: [],
+        checked: true,
+        checkError: null,
+        whatIf: state,
+      };
+  });
+  render(Indexes, { onshow: vi.fn() });
+  expect(
+    await screen.findByText(/Planner cost with this index: 4,000 → 120 \(-97%\)/),
+  ).toBeTruthy();
+  expect(screen.getByText(/cost 3,000 → 100/)).toBeTruthy();
+  expect(screen.getByText('could not plan')).toBeTruthy();
+  expect(screen.queryByRole('note')).toBeNull();
+
+  state = 'unavailable';
+  await fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+  expect((await screen.findByRole('note')).textContent).toContain('CREATE EXTENSION hypopg');
+  expect(screen.queryByText(/Planner cost/)).toBeNull();
+});

@@ -608,3 +608,79 @@ mod replay {
         assert_eq!(a, 101, "a disposable target takes the writes");
     }
 }
+
+mod what_if {
+    use querytap_explain::whatif::{WhatIf, what_if};
+    use querytap_explain::{Engine, IndexSuggestion};
+
+    use super::{client, target};
+
+    /// Installs HypoPG, or returns false when the server doesn't have it. CI sets
+    /// QUERYTAP_TEST_HYPOPG so a missing extension fails there.
+    async fn hypopg(client: &tokio_postgres::Client) -> bool {
+        match client
+            .batch_execute("create extension if not exists hypopg")
+            .await
+        {
+            Ok(()) => true,
+            Err(e) if std::env::var_os("QUERYTAP_TEST_HYPOPG").is_none() => {
+                eprintln!("skipping the HypoPG test: {e}");
+                false
+            }
+            Err(e) => panic!("HypoPG is needed: {e}"),
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "needs a database with HypoPG"]
+    async fn a_hypothetical_index_lowers_the_cost_and_no_real_index_is_made() {
+        let client = client().await;
+        if !hypopg(&client).await {
+            return;
+        }
+        client
+            .batch_execute(
+                "drop table if exists qt_whatif;
+                 create table qt_whatif (id int, a int, pad text);
+                 insert into qt_whatif select g, g % 5000, repeat('x', 50) from generate_series(1, 200000) g;
+                 analyze qt_whatif;",
+            )
+            .await
+            .unwrap();
+        let index = IndexSuggestion {
+            schema: None,
+            table: "qt_whatif".into(),
+            columns: vec!["a".into()],
+        };
+        let queries = vec![
+            "select * from qt_whatif where a = 42".to_string(),
+            "select * from qt_whatif where nope = 1".to_string(),
+        ];
+        let WhatIf::Checked(costs) = what_if(Engine::Postgres, &target(), &index, &queries)
+            .await
+            .unwrap()
+        else {
+            panic!("HypoPG is installed");
+        };
+        let cost = costs[0].as_ref().unwrap();
+        assert!(cost.uses_index, "{cost:?}");
+        assert!(cost.after < cost.before / 10.0, "{cost:?}");
+        assert!(costs[1].as_ref().unwrap_err().contains("nope"), "{costs:?}");
+        let real: i64 = client
+            .query_one(
+                "select count(*) from pg_indexes where tablename = 'qt_whatif'",
+                &[],
+            )
+            .await
+            .unwrap()
+            .get(0);
+        assert_eq!(real, 0, "no real index is created");
+
+        client.batch_execute("drop extension hypopg").await.unwrap();
+        let missing = what_if(Engine::Postgres, &target(), &index, &queries)
+            .await
+            .unwrap();
+        assert_eq!(missing, WhatIf::Unavailable);
+        client.batch_execute("drop table qt_whatif").await.unwrap();
+    }
+}

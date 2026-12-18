@@ -12,6 +12,7 @@ mod postgres;
 pub mod replay;
 mod suggest;
 mod tls;
+pub mod whatif;
 
 use std::fmt;
 

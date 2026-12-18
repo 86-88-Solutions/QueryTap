@@ -136,6 +136,31 @@ impl Store {
         .collect()
     }
 
+    /// For each query shape with a kept plan, the statement behind its newest plan with the
+    /// bound values written in, ready to plan again.
+    pub fn latest_plan_sql(&self, listener: u64) -> Result<HashMap<String, String>> {
+        let mut stmt = self.conn.prepare(
+            "select h.fingerprint, q.sql, q.params from plan_history h
+             join queries q on q.id = h.query_id
+             where h.listener = ?1 and h.id = (
+                 select max(id) from plan_history
+                 where listener = ?1 and fingerprint = h.fingerprint)",
+        )?;
+        let rows = stmt.query_map([listener], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?;
+        rows.map(|row| {
+            let (fingerprint, sql, params) = row?;
+            let params: Vec<Option<String>> = serde_json::from_str(&params)?;
+            Ok((fingerprint, crate::inline_params(&sql, &params)))
+        })
+        .collect()
+    }
+
     /// Calls and total time per query shape on a listener, over the kept hourly stats.
     pub fn shape_totals(&self, listener: u64) -> Result<HashMap<String, (u64, u64)>> {
         let mut stmt = self.conn.prepare(

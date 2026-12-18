@@ -48,6 +48,11 @@
   });
 
   const calls = (a: IndexAdvice) => a.shapes.reduce((n, s) => n + s.calls, 0);
+  const cost = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 0 });
+  const change = (before: number, after: number) =>
+    before ? `${Math.round(((after - before) / before) * 100)}%` : '–';
+  const shapeCost = (a: IndexAdvice, fingerprint: string) =>
+    a.whatIf?.shapes.find((s) => s.fingerprint === fingerprint);
 </script>
 
 <header>
@@ -90,6 +95,12 @@
         </button>
       </p>
     {/if}
+    {#if report.whatIf === 'unavailable'}
+      <p class="muted" role="note">
+        Install the HypoPG extension in this database to see the planner's cost with each index
+        before you create it: <code>CREATE EXTENSION hypopg;</code>
+      </p>
+    {/if}
     {#if tables.length === 0}
       <section class="panel empty">
         <h2>No suggestions</h2>
@@ -115,6 +126,13 @@
               {a.shapes.length === 1 ? 'query shape' : 'query shapes'} that took
               {formatDuration(a.totalUs)} over {formatCount(calls(a))} calls.
             </p>
+            {#if a.whatIf}
+              <p class="whatif">
+                Planner cost with this index: {cost(a.whatIf.before)} → {cost(a.whatIf.after)}
+                ({change(a.whatIf.before, a.whatIf.after)}), checked with a HypoPG hypothetical
+                index.
+              </p>
+            {/if}
             {#if a.overlapping}
               <p class="muted">
                 The existing index <span class="mono">{a.overlapping.name}</span>
@@ -124,6 +142,7 @@
             {/if}
             <ul class="shapes">
               {#each a.shapes as s (s.fingerprint)}
+                {@const c = shapeCost(a, s.fingerprint)}
                 <li>
                   <button
                     class="link mono"
@@ -135,6 +154,15 @@
                   <span class="muted">
                     {formatCount(s.calls)} calls, {formatDuration(s.totalUs)}
                   </span>
+                  {#if c?.error}
+                    <span class="muted" title={c.error}>could not plan</span>
+                  {:else if c && c.before !== null && c.after !== null}
+                    <span class="muted">
+                      cost {cost(c.before)} → {cost(c.after)}{c.usesIndex
+                        ? ''
+                        : ', plan does not use the index'}
+                    </span>
+                  {/if}
                 </li>
               {/each}
             </ul>
@@ -182,6 +210,10 @@
     display: flex;
     align-items: center;
     gap: 12px;
+  }
+
+  .whatif {
+    margin: 4px 0;
   }
 
   .shapes {
