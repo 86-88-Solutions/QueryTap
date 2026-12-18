@@ -303,9 +303,8 @@ async fn role(client: &tokio_postgres::Client, name: &str, settings: &[(&str, &s
         .batch_execute(&format!(
             "do $$ begin if not exists (select from pg_roles where rolname = '{name}') then \
              create role {name} login; end if; end $$;
-             alter role {name} password '{}';
-             grant select on qt_findings to {name};",
-            target.password.replace('\'', "''")
+             alter role {name} password '{name}';
+             grant select on qt_findings to {name};"
         ))
         .await
         .unwrap();
@@ -315,7 +314,9 @@ async fn role(client: &tokio_postgres::Client, name: &str, settings: &[(&str, &s
             .await
             .unwrap();
     }
+    // A throwaway role: its name is its password, so no real login reaches the SQL.
     target.user = name.into();
+    target.password = name.into();
     target
 }
 
