@@ -73,12 +73,14 @@ fn query(sql: &str, duration_ms: u64) -> Event {
     })
 }
 
-fn rpc(core: &Core, method: &str, params: Value) -> Value {
+async fn rpc(core: &Core, method: &str, params: Value) -> Value {
     match handle(
         core,
         INFO,
         json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }),
-    ) {
+    )
+    .await
+    {
         Reply::Json(v) => v,
         Reply::Accepted => panic!("{method} got no reply"),
     }
@@ -89,12 +91,13 @@ fn meta() -> Value {
 }
 
 /// Calls a tool on the newest protocol and returns its structured result.
-fn tool(core: &Core, name: &str, arguments: Value) -> Value {
+async fn tool(core: &Core, name: &str, arguments: Value) -> Value {
     let reply = rpc(
         core,
         "tools/call",
         json!({ "name": name, "arguments": arguments, "_meta": meta() }),
-    );
+    )
+    .await;
     let result = &reply["result"];
     assert_eq!(result["resultType"], "complete", "{reply}");
     assert_eq!(result["isError"], false, "{reply}");
@@ -106,7 +109,7 @@ async fn speaks_both_protocol_eras() {
     let dir = tempfile::tempdir().unwrap();
     let core = core(&dir);
 
-    let discover = rpc(&core, "server/discover", json!({ "_meta": meta() }));
+    let discover = rpc(&core, "server/discover", json!({ "_meta": meta() })).await;
     let result = &discover["result"];
     assert_eq!(result["resultType"], "complete");
     assert_eq!(result["supportedVersions"][0], LATEST);
@@ -120,25 +123,27 @@ async fn speaks_both_protocol_eras() {
         &core,
         "initialize",
         json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "t", "version": "1" } }),
-    );
+    ).await;
     assert_eq!(old["result"]["protocolVersion"], "2025-06-18");
     assert!(old["result"].get("resultType").is_none());
     let newest_old = rpc(
         &core,
         "initialize",
         json!({ "protocolVersion": "2099-01-01" }),
-    );
+    )
+    .await;
     assert_eq!(newest_old["result"]["protocolVersion"], "2025-11-25");
 
     let unknown = rpc(
         &core,
         "tools/list",
         json!({ "_meta": { "io.modelcontextprotocol/protocolVersion": "2030-01-01" } }),
-    );
+    )
+    .await;
     assert_eq!(unknown["error"]["code"], -32022);
     assert_eq!(unknown["error"]["data"]["supported"][0], LATEST);
 
-    let tools = rpc(&core, "tools/list", json!({ "_meta": meta() }));
+    let tools = rpc(&core, "tools/list", json!({ "_meta": meta() })).await;
     let names: Vec<&str> = tools["result"]["tools"]
         .as_array()
         .unwrap()
@@ -153,7 +158,11 @@ async fn speaks_both_protocol_eras() {
             "query_stats",
             "search_queries",
             "get_query",
-            "get_plan"
+            "get_plan",
+            "query_trends",
+            "compare_ranges",
+            "index_suggestions",
+            "replay_results"
         ]
     );
     for t in tools["result"]["tools"].as_array().unwrap() {
@@ -166,10 +175,11 @@ async fn speaks_both_protocol_eras() {
         &core,
         "tools/call",
         json!({ "name": "clear_captures", "_meta": meta() }),
-    );
+    )
+    .await;
     assert_eq!(write["error"]["code"], -32602);
     assert_eq!(
-        rpc(&core, "resources/list", json!({}))["error"]["code"],
+        rpc(&core, "resources/list", json!({})).await["error"]["code"],
         -32601
     );
 
@@ -178,7 +188,8 @@ async fn speaks_both_protocol_eras() {
         &core,
         INFO,
         json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
-    );
+    )
+    .await;
     assert_eq!(note, Reply::Accepted);
 }
 
@@ -197,33 +208,33 @@ async fn tools_return_masked_values() {
         ])
         .unwrap();
 
-    let listeners = tool(&core, "list_listeners", json!({}));
+    let listeners = tool(&core, "list_listeners", json!({})).await;
     assert_eq!(listeners["listeners"][0]["name"], "orders");
     assert_eq!(listeners["listeners"][0]["upstream"], "db:5432");
 
-    let found = tool(&core, "search_queries", json!({}));
+    let found = tool(&core, "search_queries", json!({})).await;
     let text = found.to_string();
     assert_eq!(found["queries"].as_array().unwrap().len(), 2, "{text}");
     assert!(!text.contains("jane@example.com"), "{text}");
     assert!(!text.contains("4111"), "{text}");
 
     // A search can't find a masked value.
-    let probe = tool(&core, "search_queries", json!({ "text": "jane" }));
+    let probe = tool(&core, "search_queries", json!({ "text": "jane" })).await;
     assert_eq!(probe["queries"], json!([]));
 
-    let slow = tool(&core, "list_issues", json!({ "rule": "slow_query" }));
+    let slow = tool(&core, "list_issues", json!({ "rule": "slow_query" })).await;
     let issue = &slow["issues"][0];
     assert_eq!(issue["rule"], "slow_query", "{slow}");
     assert!(!issue.to_string().contains("jane@example.com"));
 
     let id = issue["latestQueryId"].as_i64().unwrap();
-    let one = tool(&core, "get_query", json!({ "id": id }));
+    let one = tool(&core, "get_query", json!({ "id": id })).await;
     assert_eq!(one["id"], id);
     assert_eq!(one["listener"], "orders");
     assert_eq!(one["hasPlan"], false);
     assert!(!one.to_string().contains("jane@example.com"));
 
-    let stats = tool(&core, "query_stats", json!({ "sinceMinutes": 5 }));
+    let stats = tool(&core, "query_stats", json!({ "sinceMinutes": 5 })).await;
     assert_eq!(stats["shapes"].as_array().unwrap().len(), 2, "{stats}");
 
     // Tool failures come back as results the model reads.
@@ -231,7 +242,8 @@ async fn tools_return_masked_values() {
         &core,
         "tools/call",
         json!({ "name": "get_plan", "arguments": { "queryId": id } }),
-    );
+    )
+    .await;
     assert_eq!(reply["result"]["isError"], true);
     assert!(
         reply["result"]["content"][0]["text"]
@@ -243,8 +255,125 @@ async fn tools_return_masked_values() {
         &core,
         "tools/call",
         json!({ "name": "get_query", "arguments": { "id": "x" } }),
-    );
+    )
+    .await;
     assert_eq!(bad["result"]["isError"], true);
+}
+
+fn query_at(sql: &str, at_ms: u64, duration_ms: u64) -> Event {
+    let Event::Query(mut q) = query(sql, duration_ms) else {
+        unreachable!()
+    };
+    q.started_at_ms = at_ms;
+    Event::Query(q)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn trends_compare_index_and_replay_tools() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = core(&dir);
+    let now = now_ms();
+    let hour = 3_600_000;
+    let slow = "select id from orders where email = 'jane@example.com'";
+    let steady = "select id from cards where number = $1";
+    let mut events = Vec::new();
+    for i in 0..10 {
+        // Two hours ago the lookup took 2 ms, in the last hour 40 ms.
+        events.push(query_at(slow, now - 2 * hour + i * 60_000, 2));
+        events.push(query_at(slow, now - hour + 60_000 + i * 60_000, 40));
+        events.push(query_at(steady, now - 2 * hour + i * 60_000, 3));
+        events.push(query_at(steady, now - hour + 60_000 + i * 60_000, 3));
+    }
+    core.store().insert(&events).unwrap();
+
+    let list = rpc(&core, "tools/list", json!({})).await;
+    let names: Vec<&str> = list["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    for name in [
+        "query_trends",
+        "compare_ranges",
+        "index_suggestions",
+        "replay_results",
+    ] {
+        assert!(names.contains(&name), "{names:?}");
+    }
+
+    // Which shapes got slower in the last hour than in the hour before?
+    let compared = tool(
+        &core,
+        "compare_ranges",
+        json!({ "minutes": 60, "slowerOnly": true }),
+    )
+    .await;
+    let text = compared.to_string();
+    assert!(!text.contains("jane@example.com"), "{text}");
+    let shapes = compared["shapes"].as_array().unwrap();
+    assert_eq!(shapes.len(), 1, "{text}");
+    assert!(
+        shapes[0]["fingerprint"]
+            .as_str()
+            .unwrap()
+            .contains("orders")
+    );
+    assert_eq!(shapes[0]["before"]["meanMs"], 2.0);
+    assert_eq!(shapes[0]["after"]["meanMs"], 40.0);
+    assert_eq!(shapes[0]["meanChangePercent"], 1900.0);
+
+    let from = querytap_store::iso_time(now - 2 * hour);
+    let mid = querytap_store::iso_time(now - hour);
+    let to = querytap_store::iso_time(now);
+    let explicit = tool(
+        &core,
+        "compare_ranges",
+        json!({ "beforeFrom": from, "beforeTo": mid, "afterFrom": mid, "afterTo": to }),
+    )
+    .await;
+    assert_eq!(
+        explicit["shapes"].as_array().unwrap().len(),
+        2,
+        "{explicit}"
+    );
+    let half = rpc(
+        &core,
+        "tools/call",
+        json!({ "name": "compare_ranges", "arguments": { "beforeFrom": from } }),
+    )
+    .await;
+    assert_eq!(half["result"]["isError"], true, "{half}");
+
+    let trends = tool(
+        &core,
+        "query_trends",
+        json!({ "sinceMinutes": 180, "points": 6, "limit": 1 }),
+    )
+    .await;
+    let shapes = trends["shapes"].as_array().unwrap();
+    assert_eq!(shapes.len(), 1, "{trends}");
+    assert!(
+        shapes[0]["fingerprint"]
+            .as_str()
+            .unwrap()
+            .contains("orders")
+    );
+    let calls: u64 = shapes[0]["points"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["calls"].as_u64().unwrap())
+        .sum();
+    assert_eq!(calls, 20, "{trends}");
+    assert!(!trends.to_string().contains("jane@example.com"));
+
+    let advice = tool(&core, "index_suggestions", json!({ "listener": 1 })).await;
+    assert_eq!(advice["suggestions"], json!([]));
+    assert_eq!(advice["whatIf"], "not checked: auto-EXPLAIN has no login");
+
+    let replay = tool(&core, "replay_results", json!({})).await;
+    assert_eq!(replay["replay"], Value::Null, "{replay}");
 }
 
 struct Test {
@@ -292,7 +421,7 @@ async fn http_needs_a_token_and_a_local_origin() {
         .unwrap();
     assert_eq!(ok.status(), 200);
     let reply: Value = ok.json().await.unwrap();
-    assert_eq!(reply["result"]["tools"].as_array().unwrap().len(), 6);
+    assert_eq!(reply["result"]["tools"].as_array().unwrap().len(), 10);
 
     let foreign = http
         .post(&url)

@@ -32,7 +32,9 @@ const INSTRUCTIONS: &str = "QueryTap captures the SQL that apps send to PostgreS
 MariaDB, and flags problems such as N+1 queries, slow queries and full scans. Start with \
 list_issues for what is wrong, or query_stats for what costs the most time. Use search_queries \
 and get_query for single statements and get_plan for a query's plan, findings and index \
-suggestions. Values in SQL, parameters and plans are masked. Every tool is read-only.";
+suggestions. query_trends and compare_ranges show which shapes got slower over time or between \
+two ranges, index_suggestions lists indexes per table, and replay_results shows the latest \
+replay. Values in SQL, parameters and plans are masked. Every tool is read-only.";
 
 /// Who answers, for `serverInfo`.
 #[derive(Debug, Clone, Copy)]
@@ -63,7 +65,7 @@ fn result(id: Value, result: Value) -> Value {
 }
 
 /// Answers one JSON-RPC message, or a batch of them (protocol 2025-03-26).
-pub fn handle(core: &Core, info: Info, message: Value) -> Reply {
+pub async fn handle(core: &Core, info: Info, message: Value) -> Reply {
     match message {
         Value::Array(batch) if batch.is_empty() => Reply::Json(error(
             Value::Null,
@@ -72,24 +74,23 @@ pub fn handle(core: &Core, info: Info, message: Value) -> Reply {
             None,
         )),
         Value::Array(batch) => {
-            let replies: Vec<Value> = batch
-                .into_iter()
-                .filter_map(|m| match one(core, info, m) {
-                    Reply::Json(v) => Some(v),
-                    Reply::Accepted => None,
-                })
-                .collect();
+            let mut replies: Vec<Value> = Vec::new();
+            for m in batch {
+                if let Reply::Json(v) = one(core, info, m).await {
+                    replies.push(v);
+                }
+            }
             if replies.is_empty() {
                 Reply::Accepted
             } else {
                 Reply::Json(Value::Array(replies))
             }
         }
-        message => one(core, info, message),
+        message => one(core, info, message).await,
     }
 }
 
-fn one(core: &Core, info: Info, message: Value) -> Reply {
+async fn one(core: &Core, info: Info, message: Value) -> Reply {
     let Value::Object(message) = message else {
         return Reply::Json(error(
             Value::Null,
@@ -116,14 +117,14 @@ fn one(core: &Core, info: Info, message: Value) -> Reply {
         .and_then(|m| m.get(META_VERSION))
         .and_then(Value::as_str);
     Reply::Json(match version {
-        Some(LATEST) => latest(core, info, id, method, &params),
+        Some(LATEST) => latest(core, info, id, method, &params).await,
         Some(other) => error(
             id,
             UNSUPPORTED_VERSION,
             "Unsupported protocol version",
             Some(json!({ "supported": supported(), "requested": other })),
         ),
-        None => legacy(core, info, id, method, &params),
+        None => legacy(core, info, id, method, &params).await,
     })
 }
 
@@ -142,7 +143,13 @@ fn capabilities() -> Value {
 
 /// A request on protocol 2026-07-28. Results say they are complete, and lists say how long
 /// a client may keep them.
-fn latest(core: &Core, info: Info, id: Value, method: &str, params: &Map<String, Value>) -> Value {
+async fn latest(
+    core: &Core,
+    info: Info,
+    id: Value,
+    method: &str,
+    params: &Map<String, Value>,
+) -> Value {
     let mut out = match method {
         "server/discover" => json!({
             "supportedVersions": supported(),
@@ -158,7 +165,7 @@ fn latest(core: &Core, info: Info, id: Value, method: &str, params: &Map<String,
             list["cacheScope"] = "public".into();
             list
         }
-        "tools/call" => match tools::call(core, params) {
+        "tools/call" => match tools::call(core, params).await {
             Ok(v) => v,
             Err(e) => return error(id, INVALID_PARAMS, &e, None),
         },
@@ -170,7 +177,13 @@ fn latest(core: &Core, info: Info, id: Value, method: &str, params: &Map<String,
 }
 
 /// A request from a client that starts with `initialize`.
-fn legacy(core: &Core, info: Info, id: Value, method: &str, params: &Map<String, Value>) -> Value {
+async fn legacy(
+    core: &Core,
+    info: Info,
+    id: Value,
+    method: &str,
+    params: &Map<String, Value>,
+) -> Value {
     match method {
         "initialize" => {
             let asked = params.get("protocolVersion").and_then(Value::as_str);
@@ -192,7 +205,7 @@ fn legacy(core: &Core, info: Info, id: Value, method: &str, params: &Map<String,
         }
         "ping" => result(id, json!({})),
         "tools/list" => result(id, tools::list()),
-        "tools/call" => match tools::call(core, params) {
+        "tools/call" => match tools::call(core, params).await {
             Ok(v) => result(id, v),
             Err(e) => error(id, INVALID_PARAMS, &e, None),
         },

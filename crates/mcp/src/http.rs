@@ -119,7 +119,7 @@ async fn call<H: Host>(
     for tool in tool_calls(&message) {
         host.called(&caller, &tool);
     }
-    match handle(host.core(), host.info(), message) {
+    match handle(host.core(), host.info(), message).await {
         Reply::Json(reply) => Json(reply).into_response(),
         Reply::Accepted => StatusCode::ACCEPTED.into_response(),
     }
