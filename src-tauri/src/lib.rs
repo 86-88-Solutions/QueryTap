@@ -47,6 +47,7 @@ pub fn run() {
             commands::rules::recheck,
             commands::rules::issue_groups,
             commands::stats::query_stats,
+            commands::timeline::timeline,
             commands::stats::query_trends,
             commands::stats::compare_stats,
             commands::stats::tag_keys,

@@ -13,6 +13,7 @@ pub mod queries;
 pub mod rules;
 pub mod stats;
 pub mod storage;
+pub mod timeline;
 pub mod tuning;
 
 pub(crate) type CmdResult<T> = Result<T, String>;

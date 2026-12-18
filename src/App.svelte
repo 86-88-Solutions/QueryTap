@@ -11,6 +11,7 @@
   import QueryGroups from './views/QueryGroups.svelte';
   import QueryLog from './views/QueryLog.svelte';
   import Settings from './views/Settings.svelte';
+  import Timeline from './views/Timeline.svelte';
 
   type View = { id: string; label: string };
 
@@ -18,6 +19,7 @@
     { id: 'listeners', label: 'Listeners' },
     { id: 'log', label: 'Query log' },
     { id: 'groups', label: 'Query groups' },
+    { id: 'timeline', label: 'Timeline' },
     { id: 'issues', label: 'Issues' },
     { id: 'settings', label: 'Settings' },
   ];
@@ -80,6 +82,13 @@
         <QueryGroups
           onshow={(fingerprint, listener) => {
             logFilter = { fingerprint, listener };
+            current = 'log';
+          }}
+        />
+      {:else if current === 'timeline'}
+        <Timeline
+          onconnection={(connection) => {
+            logFilter = { connection };
             current = 'log';
           }}
         />
