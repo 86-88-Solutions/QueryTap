@@ -3,6 +3,7 @@ import { autoExplainApi } from './api/autoexplain';
 import { planHistoryApi } from './api/planhistory';
 import { caApi } from './api/ca';
 import { explainApi } from './api/explain';
+import { indexesApi } from './api/indexes';
 import { exportApi } from './api/export';
 import { listenersApi } from './api/listeners';
 import { maskingApi } from './api/masking';
@@ -17,6 +18,7 @@ export * from './api/askai';
 export * from './api/autoexplain';
 export * from './api/ca';
 export * from './api/explain';
+export * from './api/indexes';
 export * from './api/export';
 export * from './api/listeners';
 export * from './api/masking';
@@ -48,4 +50,5 @@ export const api = {
   ...timelineApi,
   ...autoExplainApi,
   ...planHistoryApi,
+  ...indexesApi,
 };

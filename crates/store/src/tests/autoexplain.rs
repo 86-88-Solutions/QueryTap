@@ -143,3 +143,22 @@ fn history_follows_retention() {
     store.prune(u64::MAX / 2).unwrap();
     assert!(store.plan_history(ids[0]).unwrap().is_empty());
 }
+
+#[test]
+fn latest_plan_and_totals_per_shape() {
+    let mut store = Store::open_in_memory().unwrap();
+    store.insert(&[opened(1)]).unwrap();
+    let ids = insert_shape(&mut store, 3);
+    store
+        .save_plan(ids[0], &json!({"n": 1}), None, &[])
+        .unwrap();
+    store
+        .save_plan(ids[2], &json!({"n": 3}), None, &[])
+        .unwrap();
+    let plans = store.latest_plans(1).unwrap();
+    assert_eq!(plans.len(), 1);
+    assert_eq!(plans[0].1["n"], 3);
+    assert!(store.latest_plans(2).unwrap().is_empty());
+    let totals = store.shape_totals(1).unwrap();
+    assert_eq!(totals[&plans[0].0].0, 3);
+}

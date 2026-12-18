@@ -6,6 +6,7 @@ pub mod autoexplain;
 pub mod ca;
 pub mod explain;
 pub mod export;
+pub mod indexes;
 pub mod listeners;
 pub mod masking;
 pub mod planhistory;

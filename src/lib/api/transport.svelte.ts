@@ -18,6 +18,7 @@ const SERVER_COMMANDS = new Set([
   'queries',
   'query_stats',
   'timeline',
+  'index_suggestions',
   'query_trends',
   'compare_stats',
   'tag_keys',

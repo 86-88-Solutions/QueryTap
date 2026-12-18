@@ -16,12 +16,17 @@ fn fail(context: &str, e: impl std::fmt::Display) -> Error {
 }
 
 async fn connect(target: &Target) -> Result<Client, Error> {
+    connect_as(target, "QueryTap EXPLAIN").await
+}
+
+/// Logs in with `application_name` set, so the session is easy to spot on the server.
+pub(crate) async fn connect_as(target: &Target, application: &str) -> Result<Client, Error> {
     let mut config = Config::new();
     config
         .user(&target.user)
         .password(&target.password)
         .dbname(&target.database)
-        .application_name("QueryTap EXPLAIN");
+        .application_name(application);
     let tcp = TcpStream::connect((target.host.as_str(), target.port))
         .await
         .map_err(|e| fail("Could not reach the database", e))?;

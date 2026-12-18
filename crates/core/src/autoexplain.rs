@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use querytap_explain::{Kind, Options, Plan, explain, explainable, findings, worse, writes};
+use querytap_explain::{Kind, Options, Plan, explain, explainable, worse, writes};
 use querytap_store::{Issue, QueryRecord, Rule, Store, inline_params};
 use tokio::runtime::Handle;
 use tokio::sync::Mutex as AsyncMutex;
@@ -119,8 +119,11 @@ async fn run(
             .map_err(|e| e.to_string())?
     }
     .and_then(|v| serde_json::from_value::<Plan>(v).ok());
-    let mut issues: Vec<Issue> = findings(&plan)
-        .into_iter()
+    // `explain` checked the suggestions against the table's indexes with this login.
+    let mut issues: Vec<Issue> = plan
+        .findings
+        .iter()
+        .cloned()
         .map(|f| Issue {
             rule: match f.kind {
                 Kind::FullScan => Rule::FullScan,
