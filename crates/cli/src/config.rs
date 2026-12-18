@@ -25,6 +25,8 @@ pub struct Config {
     pub tls_ca: Option<PathBuf>,
     /// The test command, when it is not given after `--`.
     pub command: Option<Vec<String>>,
+    /// How many query groups the report lists.
+    pub top_groups: Option<usize>,
     pub rules: Rules,
     pub tuning: Tuning,
     pub baseline: BaselineLimits,
@@ -37,6 +39,7 @@ pub struct BaselineLimits {
     pub max_query_growth: Option<f64>,
     pub max_time_growth: Option<f64>,
     pub min_time_ms: Option<f64>,
+    pub min_shape_calls: Option<u64>,
 }
 
 /// An explicit path must exist. Without one, `querytap.toml` is used when it is there.
@@ -64,12 +67,14 @@ mod tests {
             failOn = ["select_star"]
             queryLog = "q.csv"
             command = ["npm", "test"]
+            topGroups = 5
             [rules]
             slowQueryMs = 500
             selectStar = false
             [baseline]
             maxQueryGrowth = 10
             minTimeMs = 25.5
+            minShapeCalls = 3
             [tuning]
             muted = ["select 1"]
             [[tuning.exclusions]]
@@ -87,6 +92,8 @@ mod tests {
         assert_eq!(c.baseline.max_query_growth, Some(10.0));
         assert_eq!(c.baseline.min_time_ms, Some(25.5));
         assert_eq!(c.baseline.max_time_growth, None);
+        assert_eq!(c.baseline.min_shape_calls, Some(3));
+        assert_eq!(c.top_groups, Some(5));
         assert_eq!(c.tuning.muted, ["select 1"]);
         assert_eq!(c.tuning.exclusions.len(), 1);
     }

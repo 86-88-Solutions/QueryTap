@@ -7,9 +7,24 @@ use querytap_proxy::Event;
 use querytap_store::{Exporter, QueryRecord};
 use serde::Serialize;
 
-use crate::baseline::{self, Comparison, TestStats};
+use crate::baseline::{self, Comparison, TestStats, md_cell};
+
+/// How many query groups the report lists when `topGroups` is not set.
+pub const DEFAULT_TOP_GROUPS: usize = 10;
 
 pub const SCHEMA_VERSION: u32 = 1;
+
+/// One query shape (fingerprint) and the time the run spent in it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Group {
+    pub fingerprint: String,
+    pub calls: u64,
+    pub total_ms: f64,
+    pub mean_ms: f64,
+    pub p95_ms: f64,
+    pub example: String,
+}
 
 /// One kind of problem found in the run, grouped by rule and query fingerprint.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -35,12 +50,21 @@ pub struct Report {
     /// Exit code of the test command. Null when it was stopped by a signal.
     pub test_exit_code: Option<i32>,
     pub findings: Vec<Finding>,
+    /// The query groups with the most total time, slowest first.
+    pub groups: Vec<Group>,
     /// Present when the run was compared with `--baseline`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub baseline: Option<Comparison>,
     /// Queries and time per test. Used to write the baseline file.
     #[serde(skip)]
     pub test_stats: BTreeMap<String, TestStats>,
+    /// Calls and time per query shape. Used to write the baseline file.
+    #[serde(skip)]
+    pub shape_stats: BTreeMap<String, TestStats>,
+}
+
+fn ms(us: f64) -> f64 {
+    (us / 100.0).round() / 10.0
 }
 
 impl Report {
@@ -63,9 +87,71 @@ impl Report {
         } else {
             out += &self.findings_text();
         }
+        out += &self.groups_text();
         if let Some(b) = &self.baseline {
             out += "\n";
             out += &b.text();
+        }
+        out
+    }
+
+    fn groups_text(&self) -> String {
+        if self.groups.is_empty() {
+            return String::new();
+        }
+        let mut out = format!("\nTop {} query groups by total time:\n", self.groups.len());
+        for g in &self.groups {
+            out += &format!(
+                "\n{:.1} ms total, {} calls, mean {:.2} ms, p95 {:.2} ms\n  {}\n",
+                g.total_ms, g.calls, g.mean_ms, g.p95_ms, g.fingerprint
+            );
+        }
+        out
+    }
+
+    /// GitHub flavored Markdown, for a job summary or a pull request comment.
+    pub fn markdown(&self) -> String {
+        let mut out = format!(
+            "# QueryTap\n\n{} queries captured, test command exit code {}.\n",
+            self.queries,
+            self.test_exit_code
+                .map_or("unknown".to_owned(), |c| c.to_string())
+        );
+        if self.dropped_events > 0 {
+            out += &format!("\n> Warning: {} events dropped.\n", self.dropped_events);
+        }
+        out += "\n## Issues\n\n";
+        if self.findings.is_empty() {
+            out += "No issues found.\n";
+        } else {
+            out += "| | Rule | Count | Detail | Query |\n|---|---|---|---|---|\n";
+            for f in &self.findings {
+                out += &format!(
+                    "| {} | {} | {} | {} | {} |\n",
+                    if f.fails { "❌" } else { "ℹ️" },
+                    f.rule.as_str(),
+                    f.count,
+                    f.detail.replace('|', "\\|").replace('\n', " "),
+                    md_cell(&f.example)
+                );
+            }
+        }
+        if !self.groups.is_empty() {
+            out += "\n## Top query groups\n\n| Query | Calls | Total | Mean | p95 |\n|---|---|---|---|---|\n";
+            for g in &self.groups {
+                out += &format!(
+                    "| {} | {} | {:.1} ms | {:.2} ms | {:.2} ms |\n",
+                    md_cell(&g.fingerprint),
+                    g.calls,
+                    g.total_ms,
+                    g.mean_ms,
+                    g.p95_ms
+                );
+            }
+        }
+        if let Some(b) = &self.baseline {
+            out += "\n";
+            out += &b.markdown();
         }
         out
     }
@@ -142,7 +228,16 @@ pub struct Collector {
     findings: Vec<Finding>,
     log: Option<QueryLog>,
     tests: BTreeMap<String, TestStats>,
+    shapes: HashMap<String, Shape>,
+    top_groups: usize,
     dialect: Dialect,
+}
+
+#[derive(Default)]
+struct Shape {
+    total_us: u64,
+    durations: Vec<u64>,
+    example: String,
 }
 
 /// Writes every captured query to the query log file as it arrives.
@@ -176,8 +271,16 @@ impl Collector {
             findings: Vec::new(),
             log: None,
             tests: BTreeMap::new(),
+            shapes: HashMap::new(),
+            top_groups: DEFAULT_TOP_GROUPS,
             dialect: Dialect::Postgres,
         }
+    }
+
+    /// How many query groups the report lists. 0 leaves the section out.
+    pub fn with_top_groups(mut self, n: usize) -> Self {
+        self.top_groups = n;
+        self
     }
 
     /// Parses queries as MySQL when the upstream is MySQL or MariaDB.
@@ -249,6 +352,12 @@ impl Collector {
                         log.error = Some(e.to_string());
                     }
                 }
+                let shape = self.shapes.entry(analysis.fingerprint.clone()).or_default();
+                if shape.durations.is_empty() {
+                    shape.example = q.sql.to_string();
+                }
+                shape.total_us += q.duration_us;
+                shape.durations.push(q.duration_us);
                 for issue in analysis.issues {
                     self.add(issue.rule, &analysis.fingerprint, &q.sql, issue.detail);
                 }
@@ -309,6 +418,28 @@ impl Collector {
         self.findings[i].count += 1;
     }
 
+    fn groups(&self) -> Vec<Group> {
+        let mut top: Vec<_> = self.shapes.iter().collect();
+        top.sort_by(|a, b| b.1.total_us.cmp(&a.1.total_us).then(a.0.cmp(b.0)));
+        top.into_iter()
+            .take(self.top_groups)
+            .map(|(fingerprint, s)| {
+                let mut d = s.durations.clone();
+                d.sort_unstable();
+                let calls = d.len() as u64;
+                let rank = (d.len() * 95).div_ceil(100).max(1) - 1;
+                Group {
+                    fingerprint: fingerprint.clone(),
+                    calls,
+                    total_ms: ms(s.total_us as f64),
+                    mean_ms: ms(s.total_us as f64 / calls as f64 * 10.0) / 10.0,
+                    p95_ms: ms(d[rank] as f64 * 10.0) / 10.0,
+                    example: s.example.clone(),
+                }
+            })
+            .collect()
+    }
+
     pub fn report(&self, dropped_events: u64, test_exit_code: Option<i32>) -> Report {
         Report {
             schema_version: SCHEMA_VERSION,
@@ -316,8 +447,20 @@ impl Collector {
             dropped_events,
             test_exit_code,
             findings: self.findings.clone(),
+            groups: self.groups(),
             baseline: None,
             test_stats: self.tests.clone(),
+            shape_stats: self
+                .shapes
+                .iter()
+                .map(|(f, s)| {
+                    let stats = TestStats {
+                        queries: s.durations.len() as u64,
+                        total_us: s.total_us,
+                    };
+                    (f.clone(), stats)
+                })
+                .collect(),
         }
     }
 }
@@ -373,6 +516,32 @@ mod tests {
         assert_eq!(f[0].count, 2);
         assert_eq!(f[0].example, "select * from users where id = 1");
         assert!(report.failed());
+    }
+
+    #[test]
+    fn top_groups_are_sorted_by_total_time() {
+        let mut c = collector(vec![], vec![]).with_top_groups(1);
+        c.handle(query("select 1"));
+        c.handle(query("select 2"));
+        c.handle(query("select now()"));
+        let report = c.report(0, Some(0));
+        assert_eq!(report.groups.len(), 1);
+        let g = &report.groups[0];
+        assert_eq!(g.calls, 2);
+        assert_eq!(g.example, "select 1");
+        assert_eq!(report.shape_stats.len(), 2);
+        assert!(report.text().contains("Top 1 query groups"));
+        assert!(report.markdown().contains("## Top query groups"));
+    }
+
+    #[test]
+    fn no_groups_when_top_groups_is_zero() {
+        let mut c = collector(vec![], vec![]).with_top_groups(0);
+        c.handle(query("select 1"));
+        let report = c.report(0, Some(0));
+        assert!(report.groups.is_empty());
+        assert!(!report.text().contains("query groups"));
+        assert_eq!(report.shape_stats.len(), 1);
     }
 
     #[test]

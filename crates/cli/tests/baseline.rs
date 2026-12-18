@@ -103,3 +103,48 @@ fn growth_past_the_baseline_exits_one() {
     assert_eq!(change["oldQueries"], 1);
     assert_eq!(change["fails"], true);
 }
+
+#[test]
+#[ignore = "needs QUERYTAP_TEST_PG and psql"]
+fn a_shape_with_double_the_calls_fails_and_is_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("baseline.json");
+    let before = [
+        "select 1 from pg_class where oid = 1",
+        "select 1 from pg_class where oid = 2",
+    ];
+    let out = cli_pg(&["--write-baseline", path(&file)], &before);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let written: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert!(written["shapes"].is_object(), "{written}");
+
+    let after = [
+        "select 1 from pg_class where oid = 1",
+        "select 1 from pg_class where oid = 2",
+        "select 1 from pg_class where oid = 3",
+        "select 1 from pg_class where oid = 4",
+    ];
+    let out = cli_pg(&["--baseline", path(&file), "--format", "json"], &after);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let shape = &report["baseline"]["shapes"][0];
+    assert!(
+        shape["fingerprint"].as_str().unwrap().contains("pg_class"),
+        "{shape}"
+    );
+    assert_eq!(shape["oldQueries"], 2);
+    assert_eq!(shape["newQueries"], 4);
+    assert_eq!(shape["fails"], true);
+    let top = &report["groups"][0];
+    assert!(
+        top["fingerprint"].as_str().unwrap().contains("pg_class"),
+        "{top}"
+    );
+    assert_eq!(top["calls"], 4);
+
+    let out = cli_pg(&["--baseline", path(&file), "--format", "markdown"], &after);
+    let md = String::from_utf8_lossy(&out.stdout);
+    assert!(md.contains("## Top query groups"), "{md}");
+    assert!(md.contains("pg_class"), "{md}");
+}
