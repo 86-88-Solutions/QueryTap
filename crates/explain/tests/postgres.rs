@@ -485,3 +485,126 @@ async fn a_full_scan_with_a_covering_index_says_why_instead_of_suggesting() {
         scan.detail
     );
 }
+
+mod replay {
+    use std::sync::Arc;
+
+    use querytap_explain::Engine;
+    use querytap_explain::replay::{Pace, Progress, Settings, SkipReason, Statement, replay};
+
+    use super::{client, target};
+
+    fn statement(connection: u64, at: u64, sql: &str, params: &[&str], us: u64) -> Statement {
+        Statement {
+            connection,
+            started_at_ms: at,
+            duration_us: us,
+            sql: sql.into(),
+            params: params.iter().map(|p| Some((*p).to_owned())).collect(),
+            rows: Some(1),
+            failed: false,
+            fingerprint: sql.into(),
+        }
+    }
+
+    async fn run(statements: Vec<Statement>, disposable: bool) -> querytap_explain::replay::Report {
+        let settings = Settings {
+            pace: Pace::Fast,
+            disposable,
+        };
+        replay(
+            Engine::Postgres,
+            target(),
+            statements,
+            settings,
+            Arc::new(Progress::default()),
+        )
+        .await
+        .unwrap()
+    }
+
+    const LOOKUP: &str = "select count(*) from qt_replay where a = $1";
+
+    #[tokio::test]
+    #[ignore = "needs a database"]
+    async fn an_added_index_shows_as_a_faster_shape() {
+        let db = client().await;
+        db.batch_execute(
+            "drop table if exists qt_replay;
+             create table qt_replay (id int, a int);
+             insert into qt_replay select g, g % 1000 from generate_series(1, 300000) g;
+             analyze qt_replay;",
+        )
+        .await
+        .unwrap();
+        let session = |us| -> Vec<Statement> {
+            (0..20)
+                .map(|i| statement(1 + i % 2, i, LOOKUP, &[&(i * 7).to_string()], us))
+                .collect()
+        };
+        let before = run(session(0), false).await;
+        assert_eq!(before.replayed, 20);
+        let shape = &before.shapes[0];
+        assert_eq!(
+            (shape.calls, shape.errors_after, shape.row_differences),
+            (20, 0, 0)
+        );
+        let per_call = shape.after_us / 20;
+
+        db.batch_execute("create index on qt_replay (a)")
+            .await
+            .unwrap();
+        let after = run(session(per_call), false).await;
+        let shape = &after.shapes[0];
+        assert!(
+            shape.after_us * 3 < shape.before_us,
+            "expected the index to make it faster: {shape:?}"
+        );
+    }
+
+    #[tokio::test]
+    #[ignore = "needs a database"]
+    async fn writes_reach_only_a_disposable_target() {
+        let db = client().await;
+        db.batch_execute(
+            "drop table if exists qt_replay_w;
+             create table qt_replay_w (a int);
+             insert into qt_replay_w values (1);
+             create or replace function qt_replay_bump() returns int language sql as
+               'update qt_replay_w set a = a + 1 returning a';",
+        )
+        .await
+        .unwrap();
+        let statements = vec![
+            statement(1, 0, "update qt_replay_w set a = 100", &[], 5),
+            // Parses as a read, but writes: the read-only session refuses it.
+            statement(1, 1, "select qt_replay_bump()", &[], 5),
+            statement(2, 2, "select a from qt_replay_w where a > $1", &["***"], 5),
+        ];
+        let report = run(statements.clone(), false).await;
+        let reasons: Vec<_> = report.skips.iter().map(|s| (s.reason, s.count)).collect();
+        assert!(reasons.contains(&(SkipReason::Writes, 1)), "{reasons:?}");
+        assert!(reasons.contains(&(SkipReason::Masked, 1)), "{reasons:?}");
+        let bump = &report.shapes[0];
+        assert_eq!(bump.errors_after, 1, "{bump:?}");
+        assert!(
+            bump.first_error.as_deref().unwrap().contains("read-only"),
+            "{bump:?}"
+        );
+        let a: i32 = db
+            .query_one("select a from qt_replay_w", &[])
+            .await
+            .unwrap()
+            .get(0);
+        assert_eq!(a, 1, "nothing was written");
+
+        let report = run(statements, true).await;
+        assert_eq!(report.replayed, 2);
+        let a: i32 = db
+            .query_one("select a from qt_replay_w", &[])
+            .await
+            .unwrap()
+            .get(0);
+        assert_eq!(a, 101, "a disposable target takes the writes");
+    }
+}

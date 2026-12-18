@@ -9,6 +9,7 @@ mod locks;
 mod mysql;
 mod plan;
 mod postgres;
+pub mod replay;
 mod suggest;
 mod tls;
 

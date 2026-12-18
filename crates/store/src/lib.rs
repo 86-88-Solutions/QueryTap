@@ -240,6 +240,10 @@ pub struct QueryFilter {
     pub before: Option<i64>,
     /// Only queries with a larger id, for a cleared log.
     pub after: Option<i64>,
+    /// Only queries that started at or after this time.
+    pub since_ms: Option<u64>,
+    /// Only queries that started before this time.
+    pub until_ms: Option<u64>,
     /// At most this many; 0 means 1,000.
     pub limit: usize,
 }
@@ -544,6 +548,14 @@ impl Store {
         if let Some(min) = filter.min_duration_us {
             sql.push_str(" and duration_us >= ?");
             args.push((min as i64).into());
+        }
+        if let Some(since) = filter.since_ms {
+            sql.push_str(" and started_at >= ?");
+            args.push((since as i64).into());
+        }
+        if let Some(until) = filter.until_ms {
+            sql.push_str(" and started_at < ?");
+            args.push((until as i64).into());
         }
         sql.push_str(" order by id desc limit ?");
         args.push(

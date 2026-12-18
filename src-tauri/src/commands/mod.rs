@@ -11,6 +11,7 @@ pub mod listeners;
 pub mod masking;
 pub mod planhistory;
 pub mod queries;
+pub mod replay;
 pub mod rules;
 pub mod stats;
 pub mod storage;

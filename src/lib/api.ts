@@ -8,6 +8,7 @@ import { exportApi } from './api/export';
 import { listenersApi } from './api/listeners';
 import { maskingApi } from './api/masking';
 import { queriesApi } from './api/queries';
+import { replayApi } from './api/replay';
 import { rulesApi } from './api/rules';
 import { statsApi } from './api/stats';
 import { timelineApi } from './api/timeline';
@@ -24,6 +25,7 @@ export * from './api/listeners';
 export * from './api/masking';
 export * from './api/planhistory';
 export * from './api/queries';
+export * from './api/replay';
 export * from './api/rules';
 export * from './api/stats';
 export * from './api/timeline';
@@ -51,4 +53,5 @@ export const api = {
   ...autoExplainApi,
   ...planHistoryApi,
   ...indexesApi,
+  ...replayApi,
 };
