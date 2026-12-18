@@ -777,7 +777,7 @@ async fn serves_read_only_mcp_with_a_token() {
         .unwrap();
     assert_eq!(
         reply["result"]["tools"].as_array().unwrap().len(),
-        6,
+        10,
         "{reply}"
     );
 
