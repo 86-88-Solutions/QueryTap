@@ -325,6 +325,14 @@ async fn call(
                     for s in &mut a.shapes {
                         s.fingerprint = mask.text(&s.fingerprint);
                     }
+                    // Planner errors can quote values from the statement.
+                    for s in a.what_if.iter_mut().flat_map(|w| w.shapes.iter_mut()) {
+                        s.fingerprint = mask.text(&s.fingerprint);
+                        s.error = s
+                            .error
+                            .as_ref()
+                            .map(|_| "The planner returned an error.".into());
+                    }
                 }
             }
             ok(report)
