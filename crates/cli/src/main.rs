@@ -3,6 +3,7 @@
 
 mod baseline;
 mod config;
+mod replay;
 mod report;
 mod run;
 
@@ -31,7 +32,63 @@ enum Cmd {
     ///
     /// Exit code 0: no failing findings. 1: rules fired, a test grew past the baseline limits or the test command failed.
     /// 2: QueryTap could not run.
-    Ci(CiArgs),
+    Ci(Box<CiArgs>),
+    /// Send the queries of a JSON query log export to a database again and compare the time per
+    /// query shape with the capture, or with an earlier replay report.
+    ///
+    /// Reads only, unless --disposable is set. Statements with masked values are skipped and
+    /// counted. Exit code 0: no shape past the limits. 1: a shape got slower than --max-slowdown
+    /// or, with --fail-on-errors, returned new errors. 2: QueryTap could not run.
+    Replay(ReplayArgs),
+}
+
+#[derive(Parser)]
+struct ReplayArgs {
+    /// JSON export from the query log, or from `querytap-cli ci --query-log`.
+    export: PathBuf,
+    /// Database to replay against: postgres://user@host:port/database or
+    /// mysql://user@host:port/database. The password comes from QUERYTAP_TARGET_PASSWORD when
+    /// the URL has none.
+    #[arg(long)]
+    target: String,
+    /// The target may be changed: statements that write are sent too. Use only on a throwaway
+    /// database.
+    #[arg(long)]
+    disposable: bool,
+    /// fast sends each connection's statements back to back. original keeps the captured gaps.
+    #[arg(long, value_enum, default_value = "fast")]
+    pace: PaceArg,
+    /// Percent slower per call that fails the run. Without it, time never fails the run.
+    #[arg(long)]
+    max_slowdown: Option<f64>,
+    /// A shape that gets slower by less than this many milliseconds per call never fails the run.
+    #[arg(long, default_value_t = 1.0)]
+    min_time_ms: f64,
+    /// Fail when a shape returns errors it did not return before.
+    #[arg(long)]
+    fail_on_errors: bool,
+    /// An earlier replay report, written with --format json, to compare with instead of the
+    /// captured times. Replay before and after a migration on the same machine for a fair compare.
+    #[arg(long)]
+    compare: Option<PathBuf>,
+    /// Report format.
+    #[arg(long, value_enum, default_value = "text")]
+    format: Format,
+    /// Write the report to a file instead of stdout.
+    #[arg(long)]
+    output: Option<PathBuf>,
+    /// How to connect to the database.
+    #[arg(long, value_enum, default_value = "off")]
+    tls: Tls,
+    /// PEM file with extra trusted CA certificates.
+    #[arg(long)]
+    tls_ca: Option<PathBuf>,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum PaceArg {
+    Fast,
+    Original,
 }
 
 #[derive(Parser)]
@@ -259,11 +316,7 @@ async fn ci(args: CiArgs) -> Result<ExitCode, String> {
         listen,
         upstream,
         tls: TlsConfig {
-            mode: match tls {
-                Tls::Off => TlsMode::Off,
-                Tls::NoVerify => TlsMode::NoVerify,
-                Tls::Verify => TlsMode::Verify,
-            },
+            mode: tls_mode(tls),
             ca_file: args.tls_ca.or(file.tls_ca),
             ..TlsConfig::default()
         },
@@ -312,10 +365,75 @@ async fn ci(args: CiArgs) -> Result<ExitCode, String> {
     })
 }
 
+fn tls_mode(tls: Tls) -> TlsMode {
+    match tls {
+        Tls::Off => TlsMode::Off,
+        Tls::NoVerify => TlsMode::NoVerify,
+        Tls::Verify => TlsMode::Verify,
+    }
+}
+
+async fn replay(args: ReplayArgs) -> Result<ExitCode, String> {
+    let mut target = replay::parse_url(&args.target)?;
+    let password = match target.password.take() {
+        Some(p) => p,
+        None => std::env::var(replay::PASSWORD_ENV).unwrap_or_default(),
+    };
+    if let Some(max) = args.max_slowdown
+        && (!max.is_finite() || max < 0.0)
+    {
+        return Err("--max-slowdown must be zero or more.".into());
+    }
+    if !args.min_time_ms.is_finite() || args.min_time_ms < 0.0 {
+        return Err("--min-time-ms must be zero or more.".into());
+    }
+    let report = replay::run(replay::Options {
+        export: args.export,
+        target,
+        password,
+        tls: TlsConfig {
+            mode: tls_mode(args.tls),
+            ca_file: args.tls_ca,
+            ..TlsConfig::default()
+        },
+        pace: match args.pace {
+            PaceArg::Fast => querytap_explain::replay::Pace::Fast,
+            PaceArg::Original => querytap_explain::replay::Pace::Original,
+        },
+        disposable: args.disposable,
+        limits: replay::Limits {
+            max_slowdown: args.max_slowdown,
+            min_time_ms: args.min_time_ms,
+            fail_on_errors: args.fail_on_errors,
+        },
+        compare: args.compare,
+    })
+    .await?;
+    let out = match args.format {
+        Format::Text => report.text(),
+        Format::Json => serde_json::to_string_pretty(&report).map_err(|e| e.to_string())? + "\n",
+        Format::Markdown => report.markdown(),
+    };
+    match args.output {
+        Some(path) => {
+            fs::write(&path, out).map_err(|e| format!("Cannot write {}: {e}", path.display()))?
+        }
+        None => print!("{out}"),
+    }
+    Ok(if report.failed {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    })
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
-    let Cmd::Ci(args) = Cli::parse().command;
-    match ci(args).await {
+    let result = match Cli::parse().command {
+        Cmd::Ci(args) => ci(*args).await,
+        Cmd::Replay(args) => replay(args).await,
+    };
+    match result {
         Ok(code) => code,
         Err(message) => {
             eprintln!("querytap-cli: {message}");
