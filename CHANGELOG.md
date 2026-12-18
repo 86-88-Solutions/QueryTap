@@ -43,7 +43,7 @@ This release helps you find out why a query got slow and check a fix before it s
 
 ### Fixed
 
-- Long query shapes in Query groups wrap again instead of pushing columns off screen. (#185)
+- Long query shapes in Query groups wrap again instead of pushing columns off screen, and the Replay and Indexes views have proper spacing. (#185)
 - The replay Markdown report shows query shapes without extra quotes. (#186)
 
 ## [0.5.0] - 2026-12-15
