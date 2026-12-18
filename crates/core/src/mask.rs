@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use crate::Core;
 use querytap_proxy::{Capture, CaptureLevel, Engine, MaskConfig, MaskMode, parse_tags};
-use querytap_store::{QueryFilter, QueryRecord};
+use querytap_store::{QueryFilter, QueryRecord, TagStats};
 use serde_json::Value;
 
 pub struct ViewerMask {
@@ -52,6 +52,15 @@ impl ViewerMask {
         self.capture.mask_sql(text)
     }
 
+    /// A request tag value, masked the way it is in captured statements.
+    pub fn tag_value(&self, key: &str, value: &str) -> String {
+        let sql = format!("select 1 /*{}='{}'*/", encode(key), encode(value));
+        parse_tags(&self.text(&sql))
+            .into_iter()
+            .next()
+            .map_or_else(|| "***".into(), |t| t.value)
+    }
+
     /// Every string in a JSON value, such as a plan whose filters quote literals.
     pub fn json(&self, value: Value) -> Value {
         match value {
@@ -63,6 +72,41 @@ impl ViewerMask {
             other => other,
         }
     }
+}
+
+/// URL-encodes everything but unreserved characters, as tag comments carry them.
+fn encode(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for b in text.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(char::from(b));
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// Tag totals as a viewer sees them: values masked, and rows whose values mask the same merged.
+pub fn viewer_tag_stats(mask: &ViewerMask, key: &str, stats: Vec<TagStats>) -> Vec<TagStats> {
+    let mut merged: Vec<TagStats> = Vec::with_capacity(stats.len());
+    for mut s in stats {
+        s.value = mask.tag_value(key, &s.value);
+        match merged.iter_mut().find(|m| m.value == s.value) {
+            Some(m) => {
+                m.calls += s.calls;
+                m.total_us += s.total_us;
+                m.mean_us = m.total_us / m.calls.max(1);
+                m.p95_us = m.p95_us.max(s.p95_us);
+                m.max_us = m.max_us.max(s.max_us);
+                m.errors += s.errors;
+                m.shapes += s.shapes;
+                m.last_seen_ms = m.last_seen_ms.max(s.last_seen_ms);
+            }
+            None => merged.push(s),
+        }
+    }
+    merged
 }
 
 /// Most stored queries a viewer's text search reads.
@@ -110,4 +154,49 @@ pub fn viewer_queries(
         filter.before = Some(oldest);
     }
     Ok(found)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mask() -> ViewerMask {
+        ViewerMask {
+            capture: Capture::new(CaptureLevel::Responses, &MaskConfig::default()).unwrap(),
+            engines: HashMap::new(),
+        }
+    }
+
+    fn tag(value: &str, calls: u64) -> TagStats {
+        TagStats {
+            value: value.into(),
+            calls,
+            total_us: calls * 100,
+            mean_us: 100,
+            p95_us: 100,
+            max_us: 100,
+            errors: 0,
+            shapes: 1,
+            last_seen_ms: calls,
+        }
+    }
+
+    #[test]
+    fn masks_tag_values_and_merges_the_same_mask() {
+        let mask = mask();
+        assert_eq!(mask.tag_value("route", "/orders/show"), "/orders/show");
+        let stats = vec![
+            tag("/orders", 5),
+            tag("4111 1111 1111 1111", 2),
+            tag("4000 0000 0000 0002", 1),
+        ];
+        let seen = viewer_tag_stats(&mask, "user", stats);
+        assert_eq!(seen.len(), 2);
+        assert_eq!(seen[0].value, "/orders");
+        assert_eq!(seen[1].value, "***");
+        assert_eq!(
+            (seen[1].calls, seen[1].shapes, seen[1].total_us),
+            (3, 2, 300)
+        );
+    }
 }

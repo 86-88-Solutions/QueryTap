@@ -12,6 +12,7 @@ mod masking;
 mod nplusone;
 mod retention;
 mod stats;
+mod trends;
 mod tuning;
 mod users;
 mod writer;
@@ -26,6 +27,7 @@ pub use querytap_detect::{Exclusion, Issue, Rule, Rules, RulesOverride, Tuning};
 pub use querytap_proxy::{CaptureLevel, MaskConfig, MaskMode};
 pub use retention::{Pruned, Retention, Usage};
 pub use stats::{QueryStats, StatsFilter};
+pub use trends::{StatsChange, TagStats, Trend, TrendFilter, TrendPoint, Trends};
 pub use users::{Session, User};
 pub use writer::{spawn_writer, spawn_writer_with};
 
