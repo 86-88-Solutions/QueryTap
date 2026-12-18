@@ -17,6 +17,7 @@ mod nplusone;
 mod queries;
 mod retention;
 mod stats;
+mod trends;
 mod tuning;
 mod writer;
 
