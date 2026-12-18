@@ -777,6 +777,9 @@ fn replay_results(core: &Core, mask: &ViewerMask, _: Map<String, Value>) -> Resu
         "running": status.running,
         "done": status.done,
         "total": status.total,
+        "target": status.target,
+        "startedAt": iso_time(status.started_at_ms),
+        "startedBy": status.started_by,
         "error": status.error.map(|e| mask.text(&e)),
         "report": report,
     }))
