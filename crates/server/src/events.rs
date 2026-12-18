@@ -36,6 +36,8 @@ const HELLO: Duration = Duration::from_secs(10);
 pub enum Event {
     Queries(Arc<Batch>),
     ListenersChanged,
+    /// A replay's status, for operators and admins.
+    Replay(Utf8Bytes),
 }
 
 /// Queries stored together. The message every unmasked client gets is built once, by the
@@ -111,6 +113,11 @@ impl Notify for Hub {
 
     fn listeners_changed(&self) {
         let _ = self.sender.send(Event::ListenersChanged);
+    }
+
+    fn replay(&self, status: &querytap_core::replay::ReplayStatus) {
+        let message = json!({ "type": "replay", "status": status }).to_string();
+        let _ = self.sender.send(Event::Replay(message.into()));
     }
 }
 
@@ -208,6 +215,15 @@ async fn serve(app: Arc<App>, mut socket: WebSocket) {
                             }
                         }
                         json!({ "type": "listeners-changed" })
+                    }
+                    Ok(Event::Replay(text)) => {
+                        // Replay results hold unmasked statements and errors.
+                        if caller.role >= Role::Operator
+                            && send_text(&mut socket, text).await.is_err()
+                        {
+                            return;
+                        }
+                        continue;
                     }
                     Err(broadcast::error::RecvError::Lagged(missed)) => {
                         app.hub.lagged.fetch_add(1, std::sync::atomic::Ordering::Relaxed);

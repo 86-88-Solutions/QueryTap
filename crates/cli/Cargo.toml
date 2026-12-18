@@ -15,6 +15,7 @@ path = "src/main.rs"
 [dependencies]
 clap = { version = "4", features = ["derive"] }
 querytap-detect = { path = "../detect" }
+querytap-explain = { path = "../explain" }
 querytap-proxy = { path = "../proxy" }
 querytap-store = { path = "../store" }
 serde = { version = "1", features = ["derive"] }

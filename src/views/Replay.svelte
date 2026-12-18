@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { listen } from '@tauri-apps/api/event';
   import { onDestroy, onMount } from 'svelte';
   import {
     api,
@@ -10,7 +11,8 @@
     type ReplayStatus,
     type SkipReason,
   } from '../lib/api';
-  import { formatCount, formatDuration } from '../lib/format';
+  import { session } from '../lib/api/transport.svelte';
+  import { formatCount, formatDuration, formatTime } from '../lib/format';
 
   let { initial = {} }: { initial?: ReplayFrom } = $props();
 
@@ -95,9 +97,18 @@
     if (!status?.running) stopPolling();
   }
 
+  // Progress arrives as events. Polling only covers a missed one.
   function startPolling() {
     stopPolling();
-    timer = setInterval(poll, 500);
+    timer = setInterval(poll, 2000);
+  }
+
+  /** A server's status names who started it, this computer's doesn't. */
+  function arrived(next: ReplayStatus) {
+    if (session.remote !== (next.startedBy != null)) return;
+    status = next;
+    if (status.running && !timer) startPolling();
+    if (!status.running) stopPolling();
   }
 
   function stopPolling() {
@@ -121,14 +132,19 @@
     }
   }
 
+  let unlisten: (() => void) | undefined;
   onMount(async () => {
+    unlisten = await listen<ReplayStatus>('replay', (e) => arrived(e.payload));
     listeners = await api.listeners();
     listener ??= listeners[0]?.id;
     status = await api.replayStatus().catch(() => undefined);
     if (status?.running) startPolling();
   });
 
-  onDestroy(stopPolling);
+  onDestroy(() => {
+    stopPolling();
+    unlisten?.();
+  });
 
   const mean = (us: number, calls: number) => formatDuration(calls ? us / calls : 0);
   function change(before: number, after: number) {
@@ -274,6 +290,14 @@
     {#if running && status}
       <progress max={status.total} value={status.done} aria-label="Replay progress"></progress>
       <span class="muted">{formatCount(status.done)} of {formatCount(status.total)}</span>
+    {/if}
+    {#if session.remote}
+      <p class="muted">
+        The server runs one replay at a time, and the audit log records who started it.
+        {#if status?.startedBy}
+          Last run: {status.startedBy}, {formatTime(status.startedAtMs)}, on {status.target}.
+        {/if}
+      </p>
     {/if}
   </section>
 

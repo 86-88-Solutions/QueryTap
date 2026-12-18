@@ -281,8 +281,9 @@ async fn call(
     }
     let args = body.map(|Json(a)| a).unwrap_or_default();
     if crate::write::is_write(&command) {
-        let result = crate::write::run(&app, &command, &args).await;
-        let detail = crate::write::audit_detail(&args);
+        let result = crate::write::run(&app, &caller.name, &command, &args).await;
+        let detail =
+            crate::write::audit_detail(&crate::write::audit_args(&app.core, &command, &args));
         match result {
             Ok(value) => {
                 app.audit(&caller.name, &command, &detail, Some(peer));
@@ -432,6 +433,11 @@ async fn call(
             ok(querytap_explain::writes(engine, &sql))
         }
         "ca_status" => ok(core.ca.status()?),
+        "replay_preview" => {
+            let request: querytap_core::replay::ReplayRequest = arg(&args, "request")?;
+            ok(core.replay_preview(&request)?)
+        }
+        "replay_status" => ok(core.replay_status()),
         "export_text" => {
             // The desktop app writes the file. Viewers get masked rows, like everywhere else.
             let filter: QueryFilter = arg(&args, "filter")?;

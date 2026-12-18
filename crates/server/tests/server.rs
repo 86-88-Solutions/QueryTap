@@ -896,3 +896,96 @@ async fn serves_metrics_with_a_token_or_in_public() {
     assert!(text.contains("querytap_event_clients 0"), "{text}");
     server.shutdown().await;
 }
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL in QUERYTAP_TEST_PG"]
+async fn operators_replay_captures_and_each_run_is_audited() {
+    let url = std::env::var("QUERYTAP_TEST_PG").expect("set QUERYTAP_TEST_PG");
+    let upstream: tokio_postgres::Config = url.parse().unwrap();
+    let (server, pg) = postgres_server("replay", &url, true).await;
+    for i in 0..5 {
+        pg.query("select $1::int + 1 as replayed", &[&i])
+            .await
+            .unwrap();
+    }
+    let captured = wait_for(&server, "as replayed").await;
+    let listener = captured["listener"].clone();
+    let token = |role: &'static str| {
+        let server = &server;
+        async move {
+            let (_, made) = call(
+                server,
+                "create_token",
+                json!({ "name": role, "role": role }),
+            )
+            .await;
+            made["token"].as_str().unwrap().to_owned()
+        }
+    };
+    let (operator, viewer) = (token("operator").await, token("viewer").await);
+    let request = json!({
+        "listener": listener,
+        "text": "as replayed",
+        "user": upstream.get_user().unwrap(),
+        "database": upstream.get_dbname().unwrap_or("postgres"),
+        "pace": "fast",
+    });
+    let password = String::from_utf8(upstream.get_password().unwrap_or_default().to_vec()).unwrap();
+    let start = json!({ "request": request, "password": password });
+
+    // Viewers can't start, preview or watch a replay.
+    for (command, args) in [
+        ("replay_start", start.clone()),
+        ("replay_preview", json!({ "request": request })),
+        ("replay_status", json!({})),
+        ("replay_cancel", json!({})),
+    ] {
+        assert_eq!(
+            call_as(&server, Some(&viewer), command, args).await.0,
+            403,
+            "{command}"
+        );
+    }
+
+    let (status, preview) = call_as(
+        &server,
+        Some(&operator),
+        "replay_preview",
+        json!({ "request": request }),
+    )
+    .await;
+    assert_eq!(status, 200, "{preview}");
+    assert_eq!(preview["statements"], 5);
+
+    let mut live = events(&server, json!({ "token": operator })).await;
+    let (status, body) = call_as(&server, Some(&operator), "replay_start", start).await;
+    assert_eq!(status, 200, "{body}");
+    let done = loop {
+        let event = next(&mut live).await;
+        if event["type"] == "replay" && event["status"]["running"] == false {
+            break event["status"].clone();
+        }
+    };
+    assert_eq!(done["error"], Value::Null, "{done}");
+    assert_eq!(done["report"]["replayed"], 5, "{done}");
+    assert_eq!(done["startedBy"], "operator");
+    assert!(
+        done["target"].as_str().unwrap().starts_with("pg ("),
+        "{done}"
+    );
+    let (_, status) = call_as(&server, Some(&operator), "replay_status", json!({})).await;
+    assert_eq!(status["report"]["replayed"], 5);
+
+    let (_, log) = call(&server, "audit_log", json!({})).await;
+    let entry = log
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["action"] == "replay_start")
+        .expect("the replay is in the audit log");
+    assert_eq!(entry["actor"], "operator");
+    let detail = entry["detail"].as_str().unwrap();
+    assert!(detail.contains("\"target\":\"pg ("), "{detail}");
+    assert!(detail.contains("(hidden)"), "{detail}");
+    server.shutdown().await;
+}
