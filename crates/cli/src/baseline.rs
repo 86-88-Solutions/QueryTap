@@ -30,26 +30,37 @@ pub struct Entry {
 pub struct Baseline {
     pub version: u32,
     pub tests: BTreeMap<String, Entry>,
+    /// Calls and time per query shape. Files written before 0.6.0 have none, and then shapes
+    /// are not compared.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub shapes: BTreeMap<String, Entry>,
+}
+
+fn entries(stats: &BTreeMap<String, TestStats>) -> BTreeMap<String, Entry> {
+    stats
+        .iter()
+        .map(|(name, s)| {
+            let ms = (s.total_us as f64 / 100.0).round() / 10.0;
+            (
+                name.clone(),
+                Entry {
+                    queries: s.queries,
+                    total_ms: ms,
+                },
+            )
+        })
+        .collect()
 }
 
 impl Baseline {
-    pub fn from_stats(stats: &BTreeMap<String, TestStats>) -> Self {
-        let tests = stats
-            .iter()
-            .map(|(name, s)| {
-                let ms = (s.total_us as f64 / 100.0).round() / 10.0;
-                (
-                    name.clone(),
-                    Entry {
-                        queries: s.queries,
-                        total_ms: ms,
-                    },
-                )
-            })
-            .collect();
+    pub fn from_stats(
+        tests: &BTreeMap<String, TestStats>,
+        shapes: &BTreeMap<String, TestStats>,
+    ) -> Self {
         Self {
             version: BASELINE_VERSION,
-            tests,
+            tests: entries(tests),
+            shapes: entries(shapes),
         }
     }
 
@@ -124,6 +135,9 @@ pub struct Limits {
     pub max_query_growth: f64,
     pub max_time_growth: f64,
     pub min_time_ms: f64,
+    /// A query shape needs at least this many more calls to fail on call growth, so a shape that
+    /// goes from 1 call to 2 does not fail a run.
+    pub min_shape_calls: u64,
 }
 
 impl Default for Limits {
@@ -132,6 +146,7 @@ impl Default for Limits {
             max_query_growth: 20.0,
             max_time_growth: 50.0,
             min_time_ms: 50.0,
+            min_shape_calls: 2,
         }
     }
 }
@@ -141,6 +156,23 @@ impl Default for Limits {
 #[serde(rename_all = "camelCase")]
 pub struct Change {
     pub test: String,
+    #[serde(flatten)]
+    pub growth: Growth,
+}
+
+/// A query shape that made more calls or took more time than in the baseline.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShapeChange {
+    pub fingerprint: String,
+    #[serde(flatten)]
+    pub growth: Growth,
+}
+
+/// How one test or shape grew. For a shape, queries are its calls.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Growth {
     pub old_queries: u64,
     pub new_queries: u64,
     /// Null when the baseline had no queries for the test.
@@ -163,6 +195,10 @@ pub struct Comparison {
     pub changes: Vec<Change>,
     /// Tests that are not in the baseline. They never fail the run.
     pub new_tests: Vec<String>,
+    /// Query shapes that grew, worst first. Empty when the baseline has no shapes.
+    pub shapes: Vec<ShapeChange>,
+    /// How many shapes are not in the baseline. They never fail the run.
+    pub new_shapes: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -171,6 +207,7 @@ pub struct LimitsOut {
     pub max_query_growth: f64,
     pub max_time_growth: f64,
     pub min_time_ms: f64,
+    pub min_shape_calls: u64,
 }
 
 impl From<Limits> for LimitsOut {
@@ -179,6 +216,7 @@ impl From<Limits> for LimitsOut {
             max_query_growth: l.max_query_growth,
             max_time_growth: l.max_time_growth,
             min_time_ms: l.min_time_ms,
+            min_shape_calls: l.min_shape_calls,
         }
     }
 }
@@ -195,18 +233,20 @@ impl Comparison {
             limits: limits.into(),
             changes: Vec::new(),
             new_tests: Vec::new(),
+            shapes: Vec::new(),
+            new_shapes: 0,
         }
     }
 
     pub fn failed(&self) -> bool {
-        self.changes.iter().any(|c| c.fails)
+        self.changes.iter().any(|c| c.growth.fails) || self.shapes.iter().any(|c| c.growth.fails)
     }
 
     pub fn text(&self) -> String {
         if self.missing {
             return format!("Baseline: {} not found, nothing to compare.\n", self.file);
         }
-        let failing = self.changes.iter().filter(|c| c.fails).count();
+        let failing = self.changes.iter().filter(|c| c.growth.fails).count();
         let mut out = format!(
             "Baseline: {} tests grew, {} past a limit (limits: queries +{}%, time +{}% and {} ms)\n",
             self.changes.len(),
@@ -216,17 +256,7 @@ impl Comparison {
             self.limits.min_time_ms
         );
         for c in &self.changes {
-            let mark = if c.fails { "FAIL" } else { "note" };
-            out += &format!(
-                "\n[{mark}] {}\n  Queries: {} -> {} ({})\n  Time: {:.1} ms -> {:.1} ms ({})\n",
-                c.test,
-                c.old_queries,
-                c.new_queries,
-                percent(c.query_growth_percent),
-                c.old_ms,
-                c.new_ms,
-                percent(c.time_growth_percent)
-            );
+            out += &growth_text(&c.test, "Queries", &c.growth);
         }
         if !self.new_tests.is_empty() {
             out += &format!(
@@ -234,15 +264,133 @@ impl Comparison {
                 self.new_tests.join(", ")
             );
         }
+        if !self.shapes.is_empty() || self.new_shapes > 0 {
+            let failing = self.shapes.iter().filter(|c| c.growth.fails).count();
+            out += &format!(
+                "\nQuery shapes: {} grew, {} past a limit (calls also need +{} or more)\n",
+                self.shapes.len(),
+                failing,
+                self.limits.min_shape_calls
+            );
+            for c in &self.shapes {
+                out += &growth_text(&c.fingerprint, "Calls", &c.growth);
+            }
+            if self.new_shapes > 0 {
+                out += &format!(
+                    "\n{} new shapes since the baseline, not compared.\n",
+                    self.new_shapes
+                );
+            }
+        }
         out
     }
+
+    pub fn markdown(&self) -> String {
+        if self.missing {
+            return format!(
+                "## Baseline\n\n`{}` not found, nothing to compare.\n",
+                self.file
+            );
+        }
+        let mut out = format!(
+            "## Baseline\n\nLimits: queries +{}%, time +{}% and {} ms, shapes +{} calls.\n",
+            self.limits.max_query_growth,
+            self.limits.max_time_growth,
+            self.limits.min_time_ms,
+            self.limits.min_shape_calls
+        );
+        let table = |title: &str, rows: Vec<(&str, &Growth)>| -> String {
+            if rows.is_empty() {
+                return String::new();
+            }
+            let mut t =
+                format!("\n### {title}\n\n| | Name | Queries | Time |\n|---|---|---|---|\n");
+            for (name, g) in rows {
+                t += &format!(
+                    "| {} | {} | {} → {} ({}) | {:.1} → {:.1} ms ({}) |\n",
+                    if g.fails { "❌" } else { "⚠️" },
+                    md_cell(name),
+                    g.old_queries,
+                    g.new_queries,
+                    percent(g.query_growth_percent),
+                    g.old_ms,
+                    g.new_ms,
+                    percent(g.time_growth_percent)
+                );
+            }
+            t
+        };
+        let tests: Vec<_> = self
+            .changes
+            .iter()
+            .map(|c| (c.test.as_str(), &c.growth))
+            .collect();
+        let shapes: Vec<_> = self
+            .shapes
+            .iter()
+            .map(|c| (c.fingerprint.as_str(), &c.growth))
+            .collect();
+        if tests.is_empty() && shapes.is_empty() {
+            out += "\nNo test or query shape grew.\n";
+        }
+        out += &table("Tests that grew", tests);
+        out += &table("Query shapes that grew", shapes);
+        if !self.new_tests.is_empty() {
+            out += &format!("\nNew tests, not compared: {}\n", self.new_tests.join(", "));
+        }
+        out
+    }
+}
+
+/// Text that is safe in a Markdown table cell, in code style.
+pub fn md_cell(text: &str) -> String {
+    let one_line: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    format!("`{}`", one_line.replace('|', "\\|").replace('`', "'"))
+}
+
+fn growth_text(name: &str, count: &str, g: &Growth) -> String {
+    let mark = if g.fails { "FAIL" } else { "note" };
+    format!(
+        "\n[{mark}] {name}\n  {count}: {} -> {} ({})\n  Time: {:.1} ms -> {:.1} ms ({})\n",
+        g.old_queries,
+        g.new_queries,
+        percent(g.query_growth_percent),
+        g.old_ms,
+        g.new_ms,
+        percent(g.time_growth_percent)
+    )
 }
 
 fn percent(p: Option<f64>) -> String {
     p.map_or("new".to_owned(), |p| format!("{p:+.1}%"))
 }
 
-/// Compares this run with the baseline, test by test.
+/// How `new` grew against `old`, or `None` when it did not grow. `min_calls` is the smallest
+/// call growth that can fail.
+fn grew(old: &Entry, new: &Entry, limits: Limits, min_calls: u64) -> Option<Growth> {
+    if new.queries <= old.queries && new.total_ms <= old.total_ms {
+        return None;
+    }
+    let query_growth = growth(old.queries as f64, new.queries as f64);
+    let time_growth = growth(old.total_ms, new.total_ms);
+    // No baseline value to divide by: any growth counts as past the limit.
+    let queries_fail = new.queries > old.queries
+        && new.queries - old.queries >= min_calls
+        && query_growth.is_none_or(|g| g > limits.max_query_growth);
+    let time_fail = new.total_ms - old.total_ms >= limits.min_time_ms
+        && time_growth.is_none_or(|g| g > limits.max_time_growth);
+    Some(Growth {
+        old_queries: old.queries,
+        new_queries: new.queries,
+        query_growth_percent: query_growth,
+        old_ms: old.total_ms,
+        new_ms: new.total_ms,
+        time_growth_percent: time_growth,
+        fails: queries_fail || time_fail,
+    })
+}
+
+/// Compares this run with the baseline, test by test and shape by shape.
 pub fn compare(file: &Path, baseline: &Baseline, current: &Baseline, limits: Limits) -> Comparison {
     let mut changes = Vec::new();
     let mut new_tests = Vec::new();
@@ -251,25 +399,33 @@ pub fn compare(file: &Path, baseline: &Baseline, current: &Baseline, limits: Lim
             new_tests.push(test.clone());
             continue;
         };
-        if new.queries <= old.queries && new.total_ms <= old.total_ms {
-            continue;
+        if let Some(growth) = grew(old, new, limits, 1) {
+            changes.push(Change {
+                test: test.clone(),
+                growth,
+            });
         }
-        let query_growth = growth(old.queries as f64, new.queries as f64);
-        let time_growth = growth(old.total_ms, new.total_ms);
-        // No baseline value to divide by: any growth counts as past the limit.
-        let queries_fail =
-            new.queries > old.queries && query_growth.is_none_or(|g| g > limits.max_query_growth);
-        let time_fail = new.total_ms - old.total_ms >= limits.min_time_ms
-            && time_growth.is_none_or(|g| g > limits.max_time_growth);
-        changes.push(Change {
-            test: test.clone(),
-            old_queries: old.queries,
-            new_queries: new.queries,
-            query_growth_percent: query_growth,
-            old_ms: old.total_ms,
-            new_ms: new.total_ms,
-            time_growth_percent: time_growth,
-            fails: queries_fail || time_fail,
+    }
+    let mut shapes = Vec::new();
+    let mut new_shapes = 0;
+    if !baseline.shapes.is_empty() {
+        for (fingerprint, new) in &current.shapes {
+            let Some(old) = baseline.shapes.get(fingerprint) else {
+                new_shapes += 1;
+                continue;
+            };
+            if let Some(growth) = grew(old, new, limits, limits.min_shape_calls.max(1)) {
+                shapes.push(ShapeChange {
+                    fingerprint: fingerprint.clone(),
+                    growth,
+                });
+            }
+        }
+        // Failing shapes first, then by how much time they added.
+        shapes.sort_by(|a, b| {
+            b.growth.fails.cmp(&a.growth.fails).then(
+                (b.growth.new_ms - b.growth.old_ms).total_cmp(&(a.growth.new_ms - a.growth.old_ms)),
+            )
         });
     }
     Comparison {
@@ -278,6 +434,8 @@ pub fn compare(file: &Path, baseline: &Baseline, current: &Baseline, limits: Lim
         limits: limits.into(),
         changes,
         new_tests,
+        shapes,
+        new_shapes,
     }
 }
 
@@ -288,6 +446,7 @@ mod tests {
     fn bl(tests: &[(&str, u64, f64)]) -> Baseline {
         Baseline {
             version: BASELINE_VERSION,
+            shapes: BTreeMap::new(),
             tests: tests
                 .iter()
                 .map(|(n, q, ms)| {
@@ -311,7 +470,7 @@ mod tests {
     fn query_growth_past_the_limit_fails() {
         let c = run(&[("a", 10, 10.0)], &[("a", 13, 10.0)]);
         assert!(c.failed());
-        assert_eq!(c.changes[0].query_growth_percent, Some(30.0));
+        assert_eq!(c.changes[0].growth.query_growth_percent, Some(30.0));
     }
 
     #[test]
@@ -367,6 +526,55 @@ mod tests {
             limits,
         );
         assert!(c.failed());
+    }
+
+    fn with_shapes(shapes: &[(&str, u64, f64)]) -> Baseline {
+        Baseline {
+            shapes: bl(shapes).tests,
+            ..bl(&[("a", 1, 1.0)])
+        }
+    }
+
+    #[test]
+    fn a_shape_with_double_the_calls_fails_and_is_named() {
+        let old = with_shapes(&[("select ? from t", 10, 5.0), ("select 1", 1, 1.0)]);
+        let new = with_shapes(&[
+            ("select ? from t", 20, 10.0),
+            ("select 1", 2, 1.0),
+            ("update t set a = ?", 3, 1.0),
+        ]);
+        let c = compare(Path::new("b.json"), &old, &new, Limits::default());
+        assert!(c.failed());
+        assert_eq!(c.shapes[0].fingerprint, "select ? from t");
+        assert!(c.shapes[0].growth.fails);
+        // One more call is under the floor of two.
+        assert!(!c.shapes[1].growth.fails);
+        assert_eq!(c.new_shapes, 1);
+        assert!(
+            c.text()
+                .contains("[FAIL] select ? from t\n  Calls: 10 -> 20 (+100.0%)")
+        );
+        assert!(
+            c.markdown()
+                .contains("| ❌ | `select ? from t` | 10 → 20 (+100.0%)")
+        );
+    }
+
+    #[test]
+    fn shapes_are_not_compared_against_an_older_baseline() {
+        let new = with_shapes(&[("select ? from t", 20, 10.0)]);
+        let c = compare(
+            Path::new("b.json"),
+            &bl(&[("a", 1, 1.0)]),
+            &new,
+            Limits::default(),
+        );
+        assert!(c.shapes.is_empty() && c.new_shapes == 0 && !c.failed());
+    }
+
+    #[test]
+    fn markdown_cells_stay_on_one_line() {
+        assert_eq!(md_cell("select a |\n  b"), "`select a \\| b`");
     }
 
     #[test]

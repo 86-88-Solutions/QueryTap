@@ -89,6 +89,12 @@ struct CiArgs {
     /// Time growth under this many milliseconds never fails the run. Default: 50.
     #[arg(long)]
     min_time_ms: Option<f64>,
+    /// A query shape with fewer extra calls than this never fails the run. Default: 2.
+    #[arg(long)]
+    min_shape_calls: Option<u64>,
+    /// How many query groups the report lists, by total time. 0 leaves them out. Default: 10.
+    #[arg(long)]
+    top_groups: Option<usize>,
     /// The test command, after `--`. It gets QUERYTAP_ADDR, QUERYTAP_HOST and QUERYTAP_PORT.
     #[arg(last = true)]
     command: Vec<String>,
@@ -105,6 +111,8 @@ enum EngineArg {
 enum Format {
     Text,
     Json,
+    /// GitHub flavored Markdown, for a job summary or a pull request comment.
+    Markdown,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -194,6 +202,10 @@ async fn ci(args: CiArgs) -> Result<ExitCode, String> {
             .min_time_ms
             .or(file.baseline.min_time_ms)
             .unwrap_or(defaults.min_time_ms),
+        min_shape_calls: args
+            .min_shape_calls
+            .or(file.baseline.min_shape_calls)
+            .unwrap_or(defaults.min_shape_calls),
     };
     if [
         limits.max_query_growth,
@@ -218,7 +230,13 @@ async fn ci(args: CiArgs) -> Result<ExitCode, String> {
         EngineArg::Postgres => querytap_detect::Dialect::Postgres,
         EngineArg::Mysql => querytap_detect::Dialect::MySql,
     };
-    let mut collector = Collector::new(detector, fail_on, ignore).with_dialect(dialect);
+    let top_groups = args
+        .top_groups
+        .or(file.top_groups)
+        .unwrap_or(report::DEFAULT_TOP_GROUPS);
+    let mut collector = Collector::new(detector, fail_on, ignore)
+        .with_dialect(dialect)
+        .with_top_groups(top_groups);
     if let Some(path) = args.query_log.or(file.query_log) {
         let flag = match args.query_log_format {
             Some(f) => Some(f),
@@ -252,7 +270,7 @@ async fn ci(args: CiArgs) -> Result<ExitCode, String> {
         command,
     };
     let mut report = run::run(run, collector).await.map_err(|e| e.to_string())?;
-    let current = baseline::Baseline::from_stats(&report.test_stats);
+    let current = baseline::Baseline::from_stats(&report.test_stats, &report.shape_stats);
     if let Some(path) = args.baseline.as_deref() {
         report.baseline = Some(match previous.flatten() {
             Some(old) => baseline::compare(path, &old, &current, limits),
@@ -268,6 +286,7 @@ async fn ci(args: CiArgs) -> Result<ExitCode, String> {
     let out = match format {
         Format::Text => report.text(),
         Format::Json => serde_json::to_string_pretty(&report).map_err(|e| e.to_string())? + "\n",
+        Format::Markdown => report.markdown(),
     };
     match output {
         Some(path) => {
