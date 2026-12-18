@@ -211,3 +211,27 @@ fn stores_request_tags_and_filters_by_them() {
     let all = store.queries(&latest(10)).unwrap();
     assert_eq!(all[1].fingerprint, all[2].fingerprint);
 }
+
+#[test]
+fn filters_queries_by_time_range() {
+    let mut store = Store::open_in_memory().unwrap();
+    store
+        .insert(&[
+            opened(1),
+            query(1, 1_000, "a"),
+            query(1, 2_000, "b"),
+            query(1, 3_000, "c"),
+        ])
+        .unwrap();
+    let sql: Vec<String> = store
+        .queries(&QueryFilter {
+            since_ms: Some(2_000),
+            until_ms: Some(3_000),
+            ..latest(10)
+        })
+        .unwrap()
+        .iter()
+        .map(|q| q.sql.to_string())
+        .collect();
+    assert_eq!(sql, ["b"]);
+}

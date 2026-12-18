@@ -1,7 +1,7 @@
 <script lang="ts">
   import Mark from './lib/Mark.svelte';
   import UpdateNotice from './lib/UpdateNotice.svelte';
-  import type { QueryFilter } from './lib/api';
+  import type { QueryFilter, ReplayFrom } from './lib/api';
   import { nav } from './lib/nav.svelte';
   import { session } from './lib/api';
   import { remote, startSession } from './lib/server.svelte';
@@ -11,6 +11,7 @@
   import QueryGroups from './views/QueryGroups.svelte';
   import QueryLog from './views/QueryLog.svelte';
   import Settings from './views/Settings.svelte';
+  import Replay from './views/Replay.svelte';
   import Timeline from './views/Timeline.svelte';
 
   type View = { id: string; label: string };
@@ -20,11 +21,15 @@
     { id: 'log', label: 'Query log' },
     { id: 'groups', label: 'Query groups' },
     { id: 'timeline', label: 'Timeline' },
+    { id: 'replay', label: 'Replay' },
     { id: 'issues', label: 'Issues' },
     { id: 'settings', label: 'Settings' },
   ];
   let current = $state('listeners');
   let logFilter = $state<QueryFilter>({});
+  let replayFrom = $state<ReplayFrom>({});
+  // Replay runs on this computer's captures, so Remote mode leaves it out for now.
+  const shown = $derived(views.filter((v) => v.id !== 'replay' || !session.remote));
 
   onMount(() => {
     startSession().catch(() => {});
@@ -41,7 +46,7 @@
 <div class="app">
   <nav aria-label="Main">
     <div class="brand"><Mark size={22} /><span>QueryTap</span></div>
-    {#each views as view (view.id)}
+    {#each shown as view (view.id)}
       <button
         class="nav"
         class:on={current === view.id}
@@ -76,7 +81,13 @@
         <Listeners />
       {:else if current === 'log'}
         {#key logFilter}
-          <QueryLog initial={logFilter} />
+          <QueryLog
+            initial={logFilter}
+            onreplay={(from) => {
+              replayFrom = from;
+              current = 'replay';
+            }}
+          />
         {/key}
       {:else if current === 'groups'}
         <QueryGroups
@@ -92,6 +103,10 @@
             current = 'log';
           }}
         />
+      {:else if current === 'replay' && !session.remote}
+        {#key replayFrom}
+          <Replay initial={replayFrom} />
+        {/key}
       {:else if current === 'issues'}
         <Issues
           onshow={(g) => {

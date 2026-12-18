@@ -1,6 +1,6 @@
 //! `EXPLAIN` for MySQL and MariaDB.
 
-mod client;
+pub(crate) mod client;
 pub mod plan;
 
 use std::time::Duration;

@@ -7,7 +7,9 @@
     type ListenerStatus,
     type QueryFilter,
     type QueryRecord,
+    type ReplayFrom,
     type Rule,
+    session,
   } from '../lib/api';
   import { matches } from '../lib/filter';
   import { formatCount, formatDuration, formatTime } from '../lib/format';
@@ -17,7 +19,8 @@
   import ExplainDialog from './ExplainDialog.svelte';
   import QueryDetail from './QueryDetail.svelte';
 
-  let { initial = {} }: { initial?: QueryFilter } = $props();
+  let { initial = {}, onreplay }: { initial?: QueryFilter; onreplay?: (from: ReplayFrom) => void } =
+    $props();
 
   const PAGE = 2000;
   const durations = [
@@ -215,6 +218,21 @@
     <button onclick={togglePause}>{paused ? 'Resume' : 'Pause'}</button>
     <button onclick={clear}>Clear</button>
     <button onclick={() => (exporting = true)}>Export</button>
+    {#if onreplay && !session.remote}
+      <button
+        title="Send these statements to a database again and compare the timings"
+        onclick={() =>
+          onreplay({
+            listener,
+            connection,
+            text: debouncedText || undefined,
+            fingerprint,
+            tag: debouncedTag || undefined,
+          })}
+      >
+        Replay
+      </button>
+    {/if}
   </div>
 </header>
 
