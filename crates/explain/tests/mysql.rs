@@ -305,6 +305,53 @@ fn run_as(analyze: bool, confirm_writes: bool) -> querytap_explain::Options {
     }
 }
 
+async fn plan_of(name: &str, t: &Target, sql: &str) -> Plan {
+    explain(Engine::MySql, t, sql, run_as(false, false))
+        .await
+        .unwrap_or_else(|e| panic!("{name}: {e}"))
+}
+
+fn found_kind<'a>(name: &str, plan: &'a Plan, kind: Kind) -> &'a PlanNode {
+    let f = plan
+        .findings
+        .iter()
+        .find(|f| f.kind == kind)
+        .unwrap_or_else(|| panic!("{name}: no {kind:?} in {plan:#?}"));
+    nodes(plan)[f.node]
+}
+
+#[tokio::test]
+#[ignore = "needs a database"]
+async fn findings_for_sorts_temporary_tables_and_joins() {
+    for (name, opts) in servers() {
+        setup(&opts, "qt_explain_findings", 5_000).await;
+        let t = target(&opts, "qt_explain_findings");
+        let run = |sql| plan_of(name, &t, sql);
+
+        let plan = run("select * from orders order by total").await;
+        let sort = found_kind(name, &plan, Kind::Filesort);
+        assert_eq!(sort.kind, "Sort", "{name}");
+
+        let plan = run("select status, count(*) from orders group by status").await;
+        found_kind(name, &plan, Kind::TemporaryTable);
+
+        let plan = run(
+            "select count(*) from orders a join orders b on a.total = b.total \
+             where a.customer_id = 1",
+        )
+        .await;
+        let join = found_kind(name, &plan, Kind::JoinWithoutIndex);
+        assert!(!join.kind.is_empty(), "{name}");
+
+        // An index that matches the ORDER BY needs no filesort.
+        let plan = run("select id from orders order by id limit 5").await;
+        assert!(
+            !plan.findings.iter().any(|f| f.kind == Kind::Filesort),
+            "{name}: {plan:#?}"
+        );
+    }
+}
+
 #[tokio::test]
 #[ignore = "needs a database"]
 async fn replay_reads_only_unless_the_target_is_disposable() {

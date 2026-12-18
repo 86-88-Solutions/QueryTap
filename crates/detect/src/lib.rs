@@ -53,6 +53,7 @@ pub enum Rule {
     RepeatedCount,
     FullScan,
     BadEstimate,
+    PlanProblem,
     PlanRegressed,
     BlockedByLock,
     IdleInTransaction,
@@ -64,7 +65,7 @@ pub enum Rule {
 }
 
 impl Rule {
-    pub const ALL: [Rule; 28] = [
+    pub const ALL: [Rule; 29] = [
         Rule::SlowQuery,
         Rule::NPlusOne,
         Rule::SelectStar,
@@ -85,6 +86,7 @@ impl Rule {
         Rule::RepeatedCount,
         Rule::FullScan,
         Rule::BadEstimate,
+        Rule::PlanProblem,
         Rule::PlanRegressed,
         Rule::BlockedByLock,
         Rule::IdleInTransaction,
@@ -117,6 +119,7 @@ impl Rule {
             Rule::RepeatedCount => "repeated_count",
             Rule::FullScan => "full_scan",
             Rule::BadEstimate => "bad_estimate",
+            Rule::PlanProblem => "plan_problem",
             Rule::PlanRegressed => "plan_regressed",
             Rule::BlockedByLock => "blocked_by_lock",
             Rule::IdleInTransaction => "idle_in_transaction",

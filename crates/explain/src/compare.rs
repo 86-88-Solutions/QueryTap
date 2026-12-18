@@ -91,6 +91,7 @@ mod tests {
             analyzed: false,
             planning_ms: None,
             execution_ms: None,
+            findings: Vec::new(),
         }
     }
 
