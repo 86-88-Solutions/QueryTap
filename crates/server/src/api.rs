@@ -322,6 +322,26 @@ async fn call(
             }
             ok(timeline)
         }
+        "query_trends" => ok(core
+            .store()
+            .query_trends(&arg(&args, "filter")?)
+            .map_err(store_err)?),
+        "compare_stats" => ok(core
+            .store()
+            .compare_stats(&arg(&args, "before")?, &arg(&args, "after")?)
+            .map_err(store_err)?),
+        "tag_keys" => ok(core.store().tag_keys().map_err(store_err)?),
+        "tag_stats" => {
+            let key: String = arg(&args, "key")?;
+            let stats = core
+                .store()
+                .tag_stats(&arg(&args, "filter")?, &key)
+                .map_err(store_err)?;
+            match &mask {
+                Some(mask) => ok(querytap_core::mask::viewer_tag_stats(mask, &key, stats)),
+                None => ok(stats),
+            }
+        }
         "rules" => ok(core.store().rules().map_err(store_err)?),
         "issue_groups" => {
             let mut groups = core.store().issue_groups().map_err(store_err)?;

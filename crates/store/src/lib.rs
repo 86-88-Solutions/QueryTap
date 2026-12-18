@@ -13,6 +13,7 @@ mod nplusone;
 mod retention;
 mod stats;
 mod timeline;
+mod trends;
 mod tuning;
 mod users;
 mod writer;
@@ -30,6 +31,7 @@ pub use stats::{QueryStats, StatsFilter};
 pub use timeline::{
     Bars, Lane, LockWait, Marker, TIMELINE_LIMIT, Timeline, TimelineFilter, TxnSpan, statement_kind,
 };
+pub use trends::{StatsChange, TagStats, Trend, TrendFilter, TrendPoint, Trends};
 pub use users::{Session, User};
 pub use writer::{spawn_writer, spawn_writer_with};
 
