@@ -200,6 +200,14 @@
     overflow: auto;
   }
 
+  .panel {
+    padding: 16px;
+  }
+
+  .panel h2 {
+    margin-bottom: 12px;
+  }
+
   .advice + .advice {
     margin-top: 16px;
     padding-top: 16px;
