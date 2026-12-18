@@ -297,14 +297,19 @@ fn run_as(analyze: bool, confirm_writes: bool) -> querytap_explain::Options {
 }
 
 /// A login with session settings that make the planner pick the plan a finding is about.
-async fn role(client: &tokio_postgres::Client, name: &str, settings: &[(&str, &str)]) -> Target {
+async fn role(
+    client: &tokio_postgres::Client,
+    name: &str,
+    table: &str,
+    settings: &[(&str, &str)],
+) -> Target {
     let mut target = target();
     client
         .batch_execute(&format!(
             "do $$ begin if not exists (select from pg_roles where rolname = '{name}') then \
              create role {name} login; end if; end $$;
              alter role {name} password '{name}';
-             grant select on qt_findings to {name};"
+             grant select on {table} to {name};"
         ))
         .await
         .unwrap();
@@ -357,22 +362,25 @@ async fn findings_from_real_plans() {
         )
         .await
         .unwrap();
-    let default = role(&client, "qt_findings_plain", &[]).await;
+    let default = role(&client, "qt_findings_plain", "qt_findings", &[]).await;
     let low_mem = role(
         &client,
         "qt_findings_low_mem",
+        "qt_findings",
         &[("work_mem", "64kB"), ("enable_mergejoin", "off")],
     )
     .await;
     let loops = role(
         &client,
         "qt_findings_loops",
+        "qt_findings",
         &[("enable_hashjoin", "off"), ("enable_mergejoin", "off")],
     )
     .await;
     let parallel = role(
         &client,
         "qt_findings_parallel",
+        "qt_findings",
         &[
             ("max_parallel_workers", "0"),
             ("parallel_setup_cost", "0"),
@@ -418,6 +426,64 @@ async fn findings_from_real_plans() {
         .await
         .unwrap();
     assert!(plan.findings.is_empty(), "{:#?}", plan.findings);
+}
+
+#[tokio::test]
+#[ignore = "needs a database"]
+async fn a_full_scan_with_a_covering_index_says_why_instead_of_suggesting() {
+    let client = client().await;
+    client
+        .batch_execute(
+            "drop table if exists qt_covered;
+             create table qt_covered (id int primary key, a int, b int);
+             insert into qt_covered select g, g % 100, g % 1000 from generate_series(1, 200000) g;
+             analyze qt_covered;",
+        )
+        .await
+        .unwrap();
+    let no_index = role(
+        &client,
+        "qt_covered_no_index",
+        "qt_covered",
+        &[
+            ("enable_indexscan", "off"),
+            ("enable_bitmapscan", "off"),
+            ("enable_indexonlyscan", "off"),
+        ],
+    )
+    .await;
+    let sql = "select * from qt_covered where b = 7";
+    let plan = explain(Engine::Postgres, &no_index, sql, run_as(false, false))
+        .await
+        .unwrap();
+    let scan = plan
+        .findings
+        .iter()
+        .find(|f| f.kind == Kind::FullScan)
+        .unwrap();
+    assert_eq!(
+        scan.suggestion.as_deref(),
+        Some("CREATE INDEX ON qt_covered (b);")
+    );
+
+    client
+        .batch_execute("create index qt_covered_b on qt_covered (b)")
+        .await
+        .unwrap();
+    let plan = explain(Engine::Postgres, &no_index, sql, run_as(false, false))
+        .await
+        .unwrap();
+    let scan = plan
+        .findings
+        .iter()
+        .find(|f| f.kind == Kind::FullScan)
+        .unwrap();
+    assert_eq!(scan.suggestion, None, "{scan:?}");
+    assert!(
+        scan.detail.contains("already has index qt_covered_b (b)"),
+        "{}",
+        scan.detail
+    );
 }
 
 mod replay {

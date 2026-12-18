@@ -6,6 +6,7 @@ pub mod ca;
 pub mod client_cert;
 mod core;
 pub mod explain;
+pub mod indexes;
 pub mod listeners;
 pub mod locks;
 pub mod mask;

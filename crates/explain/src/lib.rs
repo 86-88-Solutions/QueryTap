@@ -4,6 +4,7 @@
 mod classify;
 mod compare;
 mod findings;
+pub mod indexes;
 mod locks;
 mod mysql;
 mod plan;
@@ -21,6 +22,7 @@ pub use compare::{COST_FACTOR, COST_FLOOR, worse};
 pub use findings::{Finding, Kind, findings};
 pub use locks::{BlockerView, blocked_detail};
 pub use plan::{Buffers, Detail, Plan, PlanNode, TableRef};
+pub use suggest::IndexSuggestion;
 
 /// The listener's engine decides how to connect and which `EXPLAIN` to run.
 pub use querytap_proxy::Engine;
@@ -126,5 +128,6 @@ pub async fn explain(
         Engine::MySql => mysql::explain(target, sql, analyze, writes).await,
     }?;
     plan.findings = findings(&plan);
+    indexes::check_findings(engine, target, &mut plan.findings).await;
     Ok(plan)
 }

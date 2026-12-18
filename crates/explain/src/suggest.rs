@@ -6,6 +6,8 @@ use sqlparser::ast::{BinaryOperator, Expr, Ident, InTarget};
 use sqlparser::dialect::{Dialect, MySqlDialect, PostgreSqlDialect};
 use sqlparser::parser::Parser;
 
+use serde::{Deserialize, Serialize};
+
 use crate::plan::indexed;
 use crate::{Engine, PlanNode};
 
@@ -227,16 +229,155 @@ fn quote(name: &str) -> String {
     }
 }
 
-/// `CREATE INDEX` for the filter of a big sequential scan, or `None` when the filter holds no
-/// plain column. `plan_nodes` is the whole plan, used to skip columns an index scan reaches.
-pub fn suggest_index(engine: Engine, scan: &PlanNode, plan_nodes: &[&PlanNode]) -> Option<String> {
+/// An index QueryTap would create, before it is written as SQL.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IndexSuggestion {
+    pub schema: Option<String>,
+    pub table: String,
+    pub columns: Vec<String>,
+}
+
+impl IndexSuggestion {
+    /// `CREATE INDEX` in the engine's syntax. Only ever shown, never run.
+    pub fn sql(&self, engine: Engine) -> String {
+        let q = match engine {
+            Engine::Postgres => quote,
+            Engine::MySql => quote_mysql,
+        };
+        let rel = match &self.schema {
+            Some(s) => format!("{}.{}", q(s), q(&self.table)),
+            None => q(&self.table),
+        };
+        let list: Vec<_> = self.columns.iter().map(|c| q(c)).collect();
+        match engine {
+            Engine::Postgres => format!("CREATE INDEX ON {rel} ({});", list.join(", ")),
+            Engine::MySql => format!(
+                "CREATE INDEX {} ON {rel} ({});",
+                q(&index_name(&self.table, &self.columns)),
+                list.join(", ")
+            ),
+        }
+    }
+}
+
+/// Columns of the scanned table that a join condition compares with another table's column.
+fn join_columns(engine: Engine, text: &str, scope: &Scope) -> Vec<String> {
+    fn walk(expr: &Expr, scope: &Scope, out: &mut Vec<String>) {
+        match expr {
+            Expr::Nested(e) => walk(e, scope, out),
+            Expr::BinaryOp {
+                left,
+                op: BinaryOperator::And,
+                right,
+            } => {
+                walk(left, scope, out);
+                walk(right, scope, out);
+            }
+            Expr::BinaryOp {
+                left,
+                op: BinaryOperator::Eq,
+                right,
+            } => {
+                let other = |e: &Expr| matches!(strip(e), Expr::CompoundIdentifier(p) if p.len() >= 2 && !scope.owns(&p[p.len() - 2]));
+                let ours = |e: &Expr| match strip(e) {
+                    Expr::CompoundIdentifier(_) => column(e, scope),
+                    _ => None,
+                };
+                if let (Some(c), true) = (ours(left), other(right)) {
+                    push(out, c);
+                } else if let (Some(c), true) = (ours(right), other(left)) {
+                    push(out, c);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    if let Some(expr) = parse(engine, text) {
+        walk(&expr, scope, &mut out);
+    }
+    out
+}
+
+fn strip(expr: &Expr) -> &Expr {
+    match expr {
+        Expr::Nested(e) => strip(e),
+        Expr::Cast { expr, .. } => strip(expr),
+        e => e,
+    }
+}
+
+/// Plain columns of the scanned table in a sort or group key list such as
+/// `o.created_at DESC, o.id`. `None` when any item is not one: the index could not serve it.
+fn key_columns(engine: Engine, text: &str, scope: &Scope) -> Option<Vec<String>> {
+    let mut out = Vec::new();
+    for item in text.split(", ") {
+        let mut words: Vec<&str> = item.split_whitespace().collect();
+        while words.last().is_some_and(|w| {
+            ["ASC", "DESC", "NULLS", "FIRST", "LAST"].contains(&w.to_ascii_uppercase().as_str())
+        }) {
+            words.pop();
+        }
+        let expr = parse(engine, &words.join(" "))?;
+        push(&mut out, column(&expr, scope)?);
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+fn walk_nodes<'a>(node: &'a PlanNode, out: &mut Vec<&'a PlanNode>) {
+    out.push(node);
+    for c in &node.children {
+        walk_nodes(c, out);
+    }
+}
+
+/// The index that would help a big full scan: equality columns of its filter and of the joins
+/// that read it, then one range column, or else the `ORDER BY` of a `LIMIT` or the `GROUP BY`
+/// when they are plain columns of the table. `plan_nodes` is the whole plan, used to find the
+/// joins and sorts and to skip columns an index scan already reaches. `None` when no column fits.
+pub fn suggest_index(
+    engine: Engine,
+    scan: &PlanNode,
+    plan_nodes: &[&PlanNode],
+) -> Option<IndexSuggestion> {
     let table = scan.table.as_ref()?;
-    let filter = scan.details.iter().find(|d| d.label == "Filter")?;
     let alias = table.alias.as_deref().unwrap_or(&table.name);
-    let found = filter_columns(engine, &filter.value, [alias, &table.name]);
+    let scope = Scope {
+        names: [alias, &table.name],
+    };
+    let found = scan
+        .details
+        .iter()
+        .find(|d| d.label == "Filter")
+        .map(|f| filter_columns(engine, &f.value, [alias, &table.name]))
+        .unwrap_or_default();
 
     let mut reached = Vec::new();
+    let mut joined = Vec::new();
+    let mut sorted: Option<Vec<String>> = None;
+    let mut grouped: Option<Vec<String>> = None;
     for n in plan_nodes {
+        for d in &n.details {
+            match d.label.as_str() {
+                "Hash Cond" | "Merge Cond" | "Join Filter" => {
+                    for c in join_columns(engine, &d.value, &scope) {
+                        push(&mut joined, c);
+                    }
+                }
+                "Group Key" if grouped.is_none() => grouped = key_columns(engine, &d.value, &scope),
+                _ => {}
+            }
+        }
+        // Only a sort under a LIMIT is worth an index: the rest read every row anyway.
+        if n.kind == "Limit" && sorted.is_none() {
+            let mut below = Vec::new();
+            walk_nodes(n, &mut below);
+            sorted = below
+                .iter()
+                .find(|b| b.kind.contains("Sort"))
+                .and_then(|b| b.details.iter().find(|d| d.label == "Sort Key"))
+                .and_then(|d| key_columns(engine, &d.value, &scope));
+        }
         if !indexed(&n.kind) {
             continue;
         }
@@ -256,39 +397,39 @@ pub fn suggest_index(engine: Engine, scan: &PlanNode, plan_nodes: &[&PlanNode]) 
         }
     }
 
-    let mut cols: Vec<String> = found
-        .equality
-        .into_iter()
-        .filter(|c| !reached.contains(c))
-        .collect();
+    let mut cols: Vec<String> = Vec::new();
+    for c in found.equality.into_iter().chain(joined) {
+        if !reached.contains(&c) && !cols.contains(&c) {
+            cols.push(c);
+        }
+    }
     cols.truncate(MAX_COLUMNS);
-    if cols.len() < MAX_COLUMNS
-        && let Some(r) = found
-            .range
-            .into_iter()
-            .find(|c| !reached.contains(c) && !cols.contains(c))
-    {
-        cols.push(r);
+    let range = found
+        .range
+        .into_iter()
+        .find(|c| !reached.contains(c) && !cols.contains(c));
+    if let Some(r) = range {
+        if cols.len() < MAX_COLUMNS {
+            cols.push(r);
+        }
+    } else if let Some(keys) = sorted.or(grouped) {
+        // Rows come out of the index in key order after the equality columns.
+        for k in keys {
+            if cols.len() > MAX_COLUMNS {
+                break;
+            }
+            if !cols.contains(&k) && !reached.contains(&k) {
+                cols.push(k);
+            }
+        }
     }
     if cols.is_empty() {
         return None;
     }
-    let q = match engine {
-        Engine::Postgres => quote,
-        Engine::MySql => quote_mysql,
-    };
-    let rel = match &table.schema {
-        Some(s) => format!("{}.{}", q(s), q(&table.name)),
-        None => q(&table.name),
-    };
-    let list: Vec<_> = cols.iter().map(|c| q(c)).collect();
-    Some(match engine {
-        Engine::Postgres => format!("CREATE INDEX ON {rel} ({});", list.join(", ")),
-        Engine::MySql => format!(
-            "CREATE INDEX {} ON {rel} ({});",
-            q(&index_name(&table.name, &cols)),
-            list.join(", ")
-        ),
+    Some(IndexSuggestion {
+        schema: table.schema.clone(),
+        table: table.name.clone(),
+        columns: cols,
     })
 }
 
@@ -322,7 +463,11 @@ mod tests {
 
     fn suggest(filter: &str) -> Option<String> {
         let n = scan(None, "orders", None, filter);
-        suggest_index(Engine::Postgres, &n, &[&n])
+        sql(Engine::Postgres, &n, &[&n])
+    }
+
+    fn sql(engine: Engine, scan: &PlanNode, nodes: &[&PlanNode]) -> Option<String> {
+        suggest_index(engine, scan, nodes).map(|s| s.sql(engine))
     }
 
     #[test]
@@ -431,7 +576,7 @@ mod tests {
             "((o.status = 'a'::text) AND (c.region = 'x'::text) AND (o.a = o.b))",
         );
         assert_eq!(
-            suggest_index(Engine::Postgres, &n, &[&n]).as_deref(),
+            sql(Engine::Postgres, &n, &[&n]).as_deref(),
             Some("CREATE INDEX ON orders (status);")
         );
     }
@@ -451,13 +596,13 @@ mod tests {
             value: "(customer_id = 42)".into(),
         }];
         assert_eq!(
-            suggest_index(Engine::Postgres, &n, &[&n, &idx]).as_deref(),
+            sql(Engine::Postgres, &n, &[&n, &idx]).as_deref(),
             Some("CREATE INDEX ON orders (status);")
         );
         idx.details[0].value = "(status = 'open'::text)".into();
         idx.table = None;
         let both = scan(None, "orders", None, "(status = 'open'::text)");
-        assert_eq!(suggest_index(Engine::Postgres, &both, &[&both, &idx]), None);
+        assert_eq!(sql(Engine::Postgres, &both, &[&both, &idx]), None);
     }
 
     #[test]
@@ -469,12 +614,12 @@ mod tests {
             "((\"Order Id\" = 5) AND (\"select\" = 1) AND (plain = 2))",
         );
         assert_eq!(
-            suggest_index(Engine::Postgres, &n, &[&n]).as_deref(),
+            sql(Engine::Postgres, &n, &[&n]).as_deref(),
             Some("CREATE INDEX ON \"Sales\".\"Order Lines\" (\"Order Id\", \"select\", plain);")
         );
         let n = scan(Some("sales"), "orders", Some("o"), "(o.status = 'x'::text)");
         assert_eq!(
-            suggest_index(Engine::Postgres, &n, &[&n]).as_deref(),
+            sql(Engine::Postgres, &n, &[&n]).as_deref(),
             Some("CREATE INDEX ON sales.orders (status);")
         );
     }
@@ -483,7 +628,7 @@ mod tests {
     fn no_filter_or_unparsable_filter() {
         let mut n = scan(None, "orders", None, "");
         n.details.clear();
-        assert_eq!(suggest_index(Engine::Postgres, &n, &[&n]), None);
+        assert_eq!(sql(Engine::Postgres, &n, &[&n]), None);
         assert_eq!(suggest("(((("), None);
         assert_eq!(suggest("(a = 1) garbage here"), None);
     }
@@ -498,7 +643,7 @@ mod tests {
         );
         n.kind = crate::mysql::plan::TABLE_SCAN.into();
         assert_eq!(
-            suggest_index(Engine::MySql, &n, &[&n]).as_deref(),
+            sql(Engine::MySql, &n, &[&n]).as_deref(),
             Some("CREATE INDEX idx_orders_status_total ON shop.orders (status, total);")
         );
     }
@@ -519,8 +664,127 @@ mod tests {
             value: "customer_id".into(),
         }];
         assert_eq!(
-            suggest_index(Engine::MySql, &n, &[&n, &idx]).as_deref(),
+            sql(Engine::MySql, &n, &[&n, &idx]).as_deref(),
             Some("CREATE INDEX idx_orders_note ON orders (note);")
         );
+    }
+
+    fn parent(kind: &str, details: &[(&str, &str)], children: Vec<PlanNode>) -> PlanNode {
+        PlanNode {
+            kind: kind.into(),
+            relation: None,
+            table: None,
+            details: details
+                .iter()
+                .map(|(l, v)| Detail {
+                    label: (*l).into(),
+                    value: (*v).into(),
+                })
+                .collect(),
+            total_cost: None,
+            rows: None,
+            actual_ms: None,
+            actual_rows: None,
+            loops: None,
+            buffers: None,
+            children,
+        }
+    }
+
+    fn suggest_in(root: &PlanNode, table: &str) -> Option<String> {
+        let mut nodes = Vec::new();
+        walk_nodes(root, &mut nodes);
+        let scan = nodes
+            .iter()
+            .find(|n| n.table.as_ref().is_some_and(|t| t.name == table))?;
+        sql(Engine::Postgres, scan, &nodes)
+    }
+
+    #[test]
+    fn join_columns_of_the_scanned_table() {
+        let mut orders = scan(None, "orders", Some("o"), "");
+        orders.details.clear();
+        let customers = scan(None, "customers", Some("c"), "(c.country = 'NL'::text)");
+        let root = parent(
+            "Hash Join",
+            &[("Hash Cond", "(o.customer_id = c.id)")],
+            vec![orders, parent("Hash", &[], vec![customers])],
+        );
+        assert_eq!(
+            suggest_in(&root, "orders").as_deref(),
+            Some("CREATE INDEX ON orders (customer_id);")
+        );
+        assert_eq!(
+            suggest_in(&root, "customers").as_deref(),
+            Some("CREATE INDEX ON customers (country, id);")
+        );
+    }
+
+    #[test]
+    fn order_by_under_a_limit_follows_the_equality_columns() {
+        let root = parent(
+            "Limit",
+            &[],
+            vec![parent(
+                "Sort",
+                &[("Sort Key", "o.created_at DESC")],
+                vec![scan(None, "orders", Some("o"), "(o.status = 'open'::text)")],
+            )],
+        );
+        assert_eq!(
+            suggest_in(&root, "orders").as_deref(),
+            Some("CREATE INDEX ON orders (status, created_at);")
+        );
+        // Without the LIMIT every row is read anyway, and a range column wins over the sort.
+        let sort = parent(
+            "Sort",
+            &[("Sort Key", "o.created_at")],
+            vec![scan(None, "orders", Some("o"), "(o.status = 'open'::text)")],
+        );
+        assert_eq!(
+            suggest_in(&sort, "orders").as_deref(),
+            Some("CREATE INDEX ON orders (status);")
+        );
+        let ranged = parent(
+            "Limit",
+            &[],
+            vec![parent(
+                "Sort",
+                &[("Sort Key", "o.created_at")],
+                vec![scan(
+                    None,
+                    "orders",
+                    Some("o"),
+                    "((o.status = 'a'::text) AND (o.total > 5))",
+                )],
+            )],
+        );
+        assert_eq!(
+            suggest_in(&ranged, "orders").as_deref(),
+            Some("CREATE INDEX ON orders (status, total);")
+        );
+    }
+
+    #[test]
+    fn group_by_columns_when_nothing_else_fits() {
+        let mut orders = scan(None, "orders", None, "");
+        orders.details.clear();
+        let root = parent(
+            "HashAggregate",
+            &[("Group Key", "orders.status")],
+            vec![orders],
+        );
+        assert_eq!(
+            suggest_in(&root, "orders").as_deref(),
+            Some("CREATE INDEX ON orders (status);")
+        );
+        let mut orders = scan(None, "orders", None, "");
+        orders.details.clear();
+        let root = parent(
+            "HashAggregate",
+            &[("Group Key", "lower(orders.status)")],
+            vec![orders],
+        );
+        assert_eq!(suggest_in(&root, "orders"), None);
     }
 }

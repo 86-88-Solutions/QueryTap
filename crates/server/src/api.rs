@@ -310,6 +310,24 @@ async fn call(
             .store()
             .query_stats(&arg(&args, "filter")?)
             .map_err(store_err)?),
+        "index_suggestions" => {
+            let mut report = core
+                .index_suggestions(arg(&args, "listener")?)
+                .await
+                .map_err(|e| Error(StatusCode::BAD_REQUEST, e))?;
+            if let Some(mask) = &mask {
+                for a in report
+                    .suggestions
+                    .iter_mut()
+                    .chain(report.covered.iter_mut())
+                {
+                    for s in &mut a.shapes {
+                        s.fingerprint = mask.text(&s.fingerprint);
+                    }
+                }
+            }
+            ok(report)
+        }
         "timeline" => {
             let mut timeline = core
                 .store()

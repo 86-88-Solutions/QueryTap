@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::plan::{full_scan, indexed, rows_examined};
-use crate::suggest::suggest_index;
+use crate::suggest::{IndexSuggestion, suggest_index};
 use crate::{Engine, Plan, PlanNode};
 
 /// A sequential scan reads the whole table whatever its filter keeps, so the rows it returns say
@@ -72,6 +72,9 @@ pub struct Finding {
     /// A `CREATE INDEX` statement that would likely help a full scan. Only ever shown, never run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suggestion: Option<String>,
+    /// The same index as table and columns, to compare with existing indexes and merge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index: Option<IndexSuggestion>,
     /// The node it is about: its position in the tree, root first, then each child in order.
     #[serde(default)]
     pub node: usize,
@@ -116,7 +119,7 @@ fn rows(node: &PlanNode) -> Option<f64> {
 pub fn findings(plan: &Plan) -> Vec<Finding> {
     let mut nodes = Vec::new();
     walk(&plan.root, &mut nodes);
-    let index = |n: &PlanNode| {
+    let position = |n: &PlanNode| {
         nodes
             .iter()
             .position(|m| std::ptr::eq(*m, n))
@@ -137,7 +140,8 @@ pub fn findings(plan: &Plan) -> Vec<Finding> {
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
     if let Some(n) = scan {
-        let suggestion = suggest_index(plan.engine, n, &nodes);
+        let index = suggest_index(plan.engine, n, &nodes);
+        let suggestion = index.as_ref().map(|i| i.sql(plan.engine));
         let mut detail = format!(
             "Full scan of {}, cost {}, about {} rows returned.",
             n.relation.as_deref().unwrap_or("a table"),
@@ -151,7 +155,8 @@ pub fn findings(plan: &Plan) -> Vec<Finding> {
             kind: Kind::FullScan,
             detail,
             suggestion,
-            node: index(n),
+            index,
+            node: position(n),
         });
     }
     let off = nodes
@@ -171,7 +176,8 @@ pub fn findings(plan: &Plan) -> Vec<Finding> {
                 count(n.actual_rows.unwrap_or_default())
             ),
             suggestion: None,
-            node: index(n),
+            index: None,
+            node: position(n),
         });
     }
     for (i, n) in nodes.iter().enumerate() {
@@ -184,6 +190,7 @@ pub fn findings(plan: &Plan) -> Vec<Finding> {
                 kind,
                 detail,
                 suggestion: None,
+                index: None,
                 node: i,
             });
         }

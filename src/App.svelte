@@ -6,6 +6,7 @@
   import { session } from './lib/api';
   import { remote, startSession } from './lib/server.svelte';
   import { onMount } from 'svelte';
+  import Indexes from './views/Indexes.svelte';
   import Issues from './views/Issues.svelte';
   import Listeners from './views/Listeners.svelte';
   import QueryGroups from './views/QueryGroups.svelte';
@@ -23,6 +24,7 @@
     { id: 'timeline', label: 'Timeline' },
     { id: 'replay', label: 'Replay' },
     { id: 'issues', label: 'Issues' },
+    { id: 'indexes', label: 'Indexes' },
     { id: 'settings', label: 'Settings' },
   ];
   let current = $state('listeners');
@@ -119,6 +121,13 @@
               after: (g.firstQuery ?? 1) - 1,
               before: (g.lastQuery ?? 0) + 1,
             };
+            current = 'log';
+          }}
+        />
+      {:else if current === 'indexes'}
+        <Indexes
+          onshow={(fingerprint, listener) => {
+            logFilter = { fingerprint, listener };
             current = 'log';
           }}
         />

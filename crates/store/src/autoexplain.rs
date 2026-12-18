@@ -118,6 +118,39 @@ impl Store {
         Ok(tx.commit()?)
     }
 
+    /// The newest kept plan of every query shape on a listener, with the shape's fingerprint.
+    pub fn latest_plans(&self, listener: u64) -> Result<Vec<(String, serde_json::Value)>> {
+        let mut stmt = self.conn.prepare(
+            "select fingerprint, plan from plan_history h where listener = ?1 and id = (
+                 select max(id) from plan_history
+                 where listener = ?1 and fingerprint = h.fingerprint)
+             order by fingerprint",
+        )?;
+        let rows = stmt.query_map([listener], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?;
+        rows.map(|row| {
+            let (fingerprint, plan) = row?;
+            Ok((fingerprint, serde_json::from_str(&plan)?))
+        })
+        .collect()
+    }
+
+    /// Calls and total time per query shape on a listener, over the kept hourly stats.
+    pub fn shape_totals(&self, listener: u64) -> Result<HashMap<String, (u64, u64)>> {
+        let mut stmt = self.conn.prepare(
+            "select fingerprint, sum(calls), sum(total_us) from query_stats_hourly
+             where listener = ? group by fingerprint",
+        )?;
+        let rows = stmt.query_map([listener], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                (r.get::<_, i64>(1)? as u64, r.get::<_, i64>(2)? as u64),
+            ))
+        })?;
+        rows.map(|row| Ok(row?)).collect()
+    }
+
     /// The latest plan kept for a query shape on a listener, if any.
     pub fn last_plan(&self, listener: u64, fingerprint: &str) -> Result<Option<serde_json::Value>> {
         let text: Option<String> = self
