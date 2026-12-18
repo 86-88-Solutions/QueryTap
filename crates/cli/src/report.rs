@@ -201,6 +201,9 @@ pub fn hint(rule: Rule) -> &'static str {
         Rule::RepeatedCount => "Count once and reuse it, or keep a counter or estimate.",
         Rule::FullScan => "Add an index on the columns the query filters or joins on.",
         Rule::BadEstimate => "Run ANALYZE on the table so the planner has current statistics.",
+        Rule::PlanProblem => {
+            "Read the finding's detail: it names the plan step and what to change."
+        }
         Rule::BlockedByLock => {
             "Find what the blocking session is doing and keep its transaction short."
         }

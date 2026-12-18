@@ -1,4 +1,4 @@
-import type { Plan, PlanNode } from './api';
+import type { Plan, PlanFinding, PlanFindingKind, PlanNode } from './api';
 import { formatCount, formatDuration } from './format';
 
 /** What the plan view adds to a node of an analyzed plan. */
@@ -64,6 +64,42 @@ export function describeFactor(factor: number): string {
 
 const formatFactor = (f: number) => (f >= 10 ? formatCount(Math.round(f)) : f.toFixed(1));
 
+export const findingTitle: Record<PlanFindingKind, string> = {
+  full_scan: 'Full scan of a big table',
+  bad_estimate: 'Rows underestimated',
+  sort_spill: 'Sort spilled to disk',
+  hash_batches: 'Hash split into batches',
+  many_loops: 'Inner side ran many times',
+  filter_drops_rows: 'Filter drops most rows',
+  workers_not_launched: 'Workers not launched',
+  subplan_per_row: 'Subquery runs per row',
+  filesort: 'Filesort',
+  temporary_table: 'Temporary table',
+  join_without_index: 'Join without an index',
+};
+
+/** The nodes in the order findings count them: root first, then each child in order. */
+export function planNodes(plan: Plan): PlanNode[] {
+  const out: PlanNode[] = [];
+  const walk = (node: PlanNode) => {
+    out.push(node);
+    node.children.forEach(walk);
+  };
+  walk(plan.root);
+  return out;
+}
+
+/** The plan's findings by node. */
+export function findingMarks(plan: Plan): Map<PlanNode, PlanFinding[]> {
+  const nodes = planNodes(plan);
+  const marks = new Map<PlanNode, PlanFinding[]>();
+  for (const f of plan.findings ?? []) {
+    const node = nodes[f.node];
+    if (node) marks.set(node, [...(marks.get(node) ?? []), f]);
+  }
+  return marks;
+}
+
 /** The plan as indented text, one node per line, for pasting into a ticket or chat. */
 export function planText(plan: Plan): string {
   const times = nodeTimes(plan);
@@ -91,5 +127,10 @@ export function planText(plan: Plan): string {
     for (const child of node.children) walk(child, depth + 1);
   };
   walk(plan.root, 0);
+  const findings = plan.findings ?? [];
+  if (findings.length) {
+    lines.push('', 'Findings:');
+    for (const f of findings) lines.push(`- ${findingTitle[f.kind] ?? f.kind}: ${f.detail}`);
+  }
   return lines.join('\n');
 }

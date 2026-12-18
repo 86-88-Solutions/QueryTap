@@ -26,11 +26,34 @@ export type Buffers = {
   ioWriteMs: number | null;
 };
 
+export type PlanFindingKind =
+  | 'full_scan'
+  | 'bad_estimate'
+  | 'sort_spill'
+  | 'hash_batches'
+  | 'many_loops'
+  | 'filter_drops_rows'
+  | 'workers_not_launched'
+  | 'subplan_per_row'
+  | 'filesort'
+  | 'temporary_table'
+  | 'join_without_index';
+
+/** A problem in the plan. `node` is the node's position: root 0, then each child in order. */
+export type PlanFinding = {
+  kind: PlanFindingKind;
+  detail: string;
+  suggestion?: string | null;
+  node: number;
+};
+
 export type Plan = {
   root: PlanNode;
   analyzed: boolean;
   planningMs: number | null;
   executionMs: number | null;
+  /** Missing on plans saved before 0.6.0. */
+  findings?: PlanFinding[];
 };
 
 export type ExplainRequest = {

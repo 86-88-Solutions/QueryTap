@@ -9,7 +9,7 @@
   import { formatDuration, formatTime } from '../lib/format';
   import { nodeTimes, planText } from '../lib/plan';
   import AskAiButton from './AskAiButton.svelte';
-  import PlanNodeRow from './PlanNodeRow.svelte';
+  import PlanTree from './PlanTree.svelte';
 
   let {
     query,
@@ -194,18 +194,16 @@
             <section aria-label="This plan">
               <h3>This plan</h3>
               <p class="muted mono">{summary(plan)}</p>
-              <ul class="tree"><PlanNodeRow node={plan.root} {times} /></ul>
+              <PlanTree {plan} {times} />
             </section>
             <section aria-label="Past plan">
               <h3>Past plan</h3>
               <p class="muted mono">{summary(past)}</p>
-              <ul class="tree"><PlanNodeRow node={past.root} times={pastTimes} /></ul>
+              <PlanTree plan={past} times={pastTimes} />
             </section>
           </div>
         {:else}
-          <ul class="tree">
-            <PlanNodeRow node={plan.root} {times} />
-          </ul>
+          <PlanTree {plan} {times} />
         {/if}
       </section>
     {/if}
@@ -275,11 +273,6 @@
 
   .spacer {
     flex: 1;
-  }
-
-  .tree {
-    margin: 0;
-    padding: 0;
   }
 
   .inline {

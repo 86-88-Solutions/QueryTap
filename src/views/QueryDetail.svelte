@@ -5,8 +5,7 @@
   import { prettySql } from '../lib/sql';
   import AskAiButton from './AskAiButton.svelte';
   import PlanHistory from './PlanHistory.svelte';
-  import { nodeTimes } from '../lib/plan';
-  import PlanNodeRow from './PlanNodeRow.svelte';
+  import PlanTree from './PlanTree.svelte';
 
   let {
     query,
@@ -116,9 +115,7 @@
     <p class="muted">
       {plan.analyzed ? 'EXPLAIN ANALYZE' : 'EXPLAIN'}, run automatically because the query was slow
     </p>
-    <ul class="tree">
-      <PlanNodeRow node={plan.root} times={nodeTimes(plan)} />
-    </ul>
+    <PlanTree {plan} />
     <PlanHistory query={query.id} />
   {/if}
 
@@ -188,11 +185,6 @@
 </aside>
 
 <style>
-  .tree {
-    margin: 0;
-    padding: 0;
-  }
-
   .scroll {
     overflow-x: auto;
   }

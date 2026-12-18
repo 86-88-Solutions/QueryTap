@@ -1,14 +1,20 @@
 <script lang="ts">
   import Self from './PlanNodeRow.svelte';
-  import type { PlanNode } from '../lib/api';
+  import type { PlanFinding, PlanNode } from '../lib/api';
   import { formatCount, formatDuration } from '../lib/format';
-  import { describeFactor, estimateFactor, type NodeTime } from '../lib/plan';
+  import { describeFactor, estimateFactor, findingTitle, type NodeTime } from '../lib/plan';
 
   let {
     node,
     times,
+    marks = new Map(),
     depth = 0,
-  }: { node: PlanNode; times: Map<PlanNode, NodeTime>; depth?: number } = $props();
+  }: {
+    node: PlanNode;
+    times: Map<PlanNode, NodeTime>;
+    marks?: Map<PlanNode, PlanFinding[]>;
+    depth?: number;
+  } = $props();
 
   const time = $derived(times.get(node));
   const seqScan = $derived(
@@ -19,15 +25,22 @@
   const percent = (share: number) =>
     share >= 0.01 || share === 0 ? Math.round(share * 100) : '<1';
   const b = $derived(node.buffers);
+  // Full scans and estimates have pills of their own, which old saved plans get too.
+  const problems = $derived(
+    (marks.get(node) ?? []).filter((f) => f.kind !== 'full_scan' && f.kind !== 'bad_estimate'),
+  );
 </script>
 
-<li style:--depth={depth} class:hot={time?.hot}>
+<li style:--depth={depth} class:hot={time?.hot} data-plan-node tabindex="-1">
   <div class="row">
     <span class="kind">{node.kind}</span>
     {#if node.relation}<span class="mono">{node.relation}</span>{/if}
     {#if time?.slowest}<span class="pill err">Slowest node</span>{/if}
     {#if seqScan}<span class="pill warn">Full scan of a big table</span>{/if}
     {#if misestimate}<span class="pill warn">Rows underestimated</span>{/if}
+    {#each problems as f (f.kind)}
+      <span class="pill warn" title={f.detail}>{findingTitle[f.kind] ?? f.kind}</span>
+    {/each}
     <span class="spacer"></span>
     {#if time}
       <span class="mono self" title="Time in this node without its children">
@@ -66,7 +79,7 @@
   {#if node.children.length}
     <ul>
       {#each node.children as child, i (i)}
-        <Self node={child} {times} depth={depth + 1} />
+        <Self node={child} {times} {marks} depth={depth + 1} />
       {/each}
     </ul>
   {/if}
@@ -82,6 +95,15 @@
     margin: 0;
     padding: 0 0 0 18px;
     border-left: 1px solid var(--rule);
+  }
+
+  li:focus {
+    outline: none;
+  }
+
+  li:focus > .row {
+    outline: 2px solid var(--amber);
+    outline-offset: 2px;
   }
 
   li.hot > ul {

@@ -373,10 +373,7 @@ fn get_plan(core: &Core, mask: &ViewerMask, args: Map<String, Value>) -> Result<
         .into_iter()
         .map(|f| {
             json!({
-                "kind": match f.kind {
-                    querytap_explain::Kind::FullScan => "full_scan",
-                    querytap_explain::Kind::BadEstimate => "bad_estimate",
-                },
+                "kind": f.kind.as_str(),
                 "detail": mask.text(&f.detail),
                 "indexSuggestion": f.suggestion,
             })
