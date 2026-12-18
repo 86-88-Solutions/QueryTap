@@ -125,6 +125,7 @@ async fn run(
             rule: match f.kind {
                 Kind::FullScan => Rule::FullScan,
                 Kind::BadEstimate => Rule::BadEstimate,
+                _ => Rule::PlanProblem,
             },
             detail: f.detail,
         })

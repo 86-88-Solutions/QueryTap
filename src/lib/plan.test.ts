@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Plan, PlanNode } from './api';
-import { describeFactor, estimateFactor, nodeTimes, planText } from './plan';
+import { describeFactor, estimateFactor, findingMarks, nodeTimes, planText } from './plan';
 
 const node = (kind: string, actualMs: number | null, children: PlanNode[] = [], extra = {}) => ({
   kind,
@@ -45,4 +45,28 @@ test('describes how far the row estimate was off', () => {
   expect(describeFactor(120)).toBe('120× under');
   expect(describeFactor(0.25)).toBe('4.0× over');
   expect(describeFactor(1.2)).toBe('on target');
+});
+
+test('findings map to their nodes and show in the text copy', () => {
+  const leaf = (kind: string) => ({
+    kind,
+    relation: null,
+    details: [],
+    totalCost: null,
+    rows: null,
+    actualMs: null,
+    actualRows: null,
+    loops: null,
+    children: [],
+  });
+  const plan = {
+    analyzed: false,
+    planningMs: null,
+    executionMs: null,
+    root: { ...leaf('Sort'), children: [leaf('Seq Scan')] },
+    findings: [{ kind: 'filesort' as const, detail: 'Filesort of 5000 rows.', node: 1 }],
+  };
+  const marks = findingMarks(plan);
+  expect(marks.get(plan.root.children[0])?.[0].kind).toBe('filesort');
+  expect(planText(plan)).toContain('- Filesort: Filesort of 5000 rows.');
 });

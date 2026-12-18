@@ -120,8 +120,10 @@ pub async fn explain(
             "This statement writes data. Confirm that it may run inside a rolled-back transaction.",
         ));
     }
-    match engine {
+    let mut plan = match engine {
         Engine::Postgres => postgres::explain(target, sql, analyze, buffers, writes).await,
         Engine::MySql => mysql::explain(target, sql, analyze, writes).await,
-    }
+    }?;
+    plan.findings = findings(&plan);
+    Ok(plan)
 }

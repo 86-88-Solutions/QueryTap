@@ -1,8 +1,7 @@
 <script lang="ts">
   import { api, type Plan, type PlanEntry } from '../lib/api';
   import { formatTime } from '../lib/format';
-  import { nodeTimes } from '../lib/plan';
-  import PlanNodeRow from './PlanNodeRow.svelte';
+  import PlanTree from './PlanTree.svelte';
 
   let { query }: { query: number } = $props();
 
@@ -57,9 +56,7 @@
         <section aria-label="{title} plan">
           <h3>{title}</h3>
           {#if plan}
-            <ul class="tree">
-              <PlanNodeRow node={plan.root} times={nodeTimes(plan)} />
-            </ul>
+            <PlanTree {plan} />
           {/if}
         </section>
       {/each}
@@ -69,12 +66,6 @@
 
 <style>
   .history,
-  .tree {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
   label {
     display: flex;
     align-items: baseline;

@@ -295,3 +295,126 @@ fn run_as(analyze: bool, confirm_writes: bool) -> querytap_explain::Options {
         ..Default::default()
     }
 }
+
+/// A login with session settings that make the planner pick the plan a finding is about.
+async fn role(client: &tokio_postgres::Client, name: &str, settings: &[(&str, &str)]) -> Target {
+    let mut target = target();
+    client
+        .batch_execute(&format!(
+            "do $$ begin if not exists (select from pg_roles where rolname = '{name}') then \
+             create role {name} login; end if; end $$;
+             alter role {name} password '{}';
+             grant select on qt_findings to {name};",
+            target.password.replace('\'', "''")
+        ))
+        .await
+        .unwrap();
+    for (key, value) in settings {
+        client
+            .batch_execute(&format!("alter role {name} set {key} = '{value}'"))
+            .await
+            .unwrap();
+    }
+    target.user = name.into();
+    target
+}
+
+async fn found(target: &Target, sql: &str, kind: Kind) -> (querytap_explain::Plan, usize) {
+    let plan = explain(Engine::Postgres, target, sql, run_as(true, false))
+        .await
+        .unwrap();
+    let f = plan
+        .findings
+        .iter()
+        .find(|f| f.kind == kind)
+        .unwrap_or_else(|| panic!("no {kind:?} in {:#?}", plan.findings));
+    let node = f.node;
+    (plan, node)
+}
+
+fn node_at(plan: &querytap_explain::Plan, index: usize) -> &querytap_explain::PlanNode {
+    fn walk<'a>(n: &'a querytap_explain::PlanNode, out: &mut Vec<&'a querytap_explain::PlanNode>) {
+        out.push(n);
+        n.children.iter().for_each(|c| walk(c, out));
+    }
+    let mut all = Vec::new();
+    walk(&plan.root, &mut all);
+    all[index]
+}
+
+#[tokio::test]
+#[ignore = "needs a database"]
+async fn findings_from_real_plans() {
+    let client = client().await;
+    client
+        .batch_execute(
+            "drop table if exists qt_findings;
+             create table qt_findings (id int primary key, a int, b int);
+             insert into qt_findings select g, g % 100, g % 1000 from generate_series(1, 200000) g;
+             create index on qt_findings (a);
+             analyze qt_findings;",
+        )
+        .await
+        .unwrap();
+    let default = role(&client, "qt_findings_plain", &[]).await;
+    let low_mem = role(
+        &client,
+        "qt_findings_low_mem",
+        &[("work_mem", "64kB"), ("enable_mergejoin", "off")],
+    )
+    .await;
+    let loops = role(
+        &client,
+        "qt_findings_loops",
+        &[("enable_hashjoin", "off"), ("enable_mergejoin", "off")],
+    )
+    .await;
+    let parallel = role(
+        &client,
+        "qt_findings_parallel",
+        &[
+            ("max_parallel_workers", "0"),
+            ("parallel_setup_cost", "0"),
+            ("parallel_tuple_cost", "0"),
+            ("min_parallel_table_scan_size", "0"),
+        ],
+    )
+    .await;
+
+    let sql = "select * from generate_series(1, 100000) g order by g desc";
+    let (plan, i) = found(&low_mem, sql, Kind::SortSpill).await;
+    assert_eq!(node_at(&plan, i).kind, "Sort");
+
+    let sql = "select count(*) from generate_series(1, 100000) a \
+               join generate_series(1, 100000) b on a = b";
+    let (plan, i) = found(&low_mem, sql, Kind::HashBatches).await;
+    assert_eq!(node_at(&plan, i).kind, "Hash");
+
+    let sql = "select count(*) from generate_series(1, 20000) g join qt_findings f on f.id = g";
+    let (plan, i) = found(&loops, sql, Kind::ManyLoops).await;
+    assert_eq!(node_at(&plan, i).kind, "Nested Loop");
+
+    let sql = "select * from qt_findings where a = 1 and b = 5";
+    let (plan, i) = found(&default, sql, Kind::FilterDropsRows).await;
+    assert!(node_at(&plan, i).kind.contains("Scan"));
+
+    let sql = "select count(*) from qt_findings";
+    let (plan, i) = found(&parallel, sql, Kind::WorkersNotLaunched).await;
+    assert!(node_at(&plan, i).kind.starts_with("Gather"));
+
+    let sql = "select (select count(*) from qt_findings f where f.id = g) \
+               from generate_series(1, 2000) g";
+    let (plan, i) = found(&default, sql, Kind::SubplanPerRow).await;
+    assert!(
+        node_at(&plan, i)
+            .details
+            .iter()
+            .any(|d| d.value == "SubPlan 1")
+    );
+
+    // A plain plan of a small query has none of these.
+    let plan = explain(Engine::Postgres, &default, "select 1", run_as(true, false))
+        .await
+        .unwrap();
+    assert!(plan.findings.is_empty(), "{:#?}", plan.findings);
+}

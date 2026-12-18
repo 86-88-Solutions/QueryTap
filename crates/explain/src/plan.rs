@@ -16,6 +16,9 @@ pub struct Plan {
     /// The version the server reported, when the engine's client sees it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server_version: Option<String>,
+    /// What [`crate::findings`] found when the plan was made. Plans saved before 0.6.0 have none.
+    #[serde(default)]
+    pub findings: Vec<crate::Finding>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -93,7 +96,7 @@ fn buffers(v: &Value) -> Option<Buffers> {
     })
 }
 
-const DETAILS: [&str; 9] = [
+const DETAILS: [&str; 19] = [
     "Index Name",
     "Index Cond",
     "Recheck Cond",
@@ -103,6 +106,16 @@ const DETAILS: [&str; 9] = [
     "Merge Cond",
     "Sort Key",
     "Group Key",
+    "Sort Method",
+    "Sort Space Used",
+    "Sort Space Type",
+    "Hash Batches",
+    "Original Hash Batches",
+    "Rows Removed by Filter",
+    "Workers Planned",
+    "Workers Launched",
+    "Subplan Name",
+    "Peak Memory Usage",
 ];
 
 /// Postgres index scan kinds that name the table they read.
@@ -137,6 +150,7 @@ fn number(v: &Value, key: &str) -> Option<f64> {
 fn text(v: &Value) -> Option<String> {
     match v {
         Value::String(s) => Some(s.clone()),
+        Value::Number(n) => Some(n.to_string()),
         Value::Array(items) => Some(
             items
                 .iter()
@@ -204,6 +218,7 @@ pub fn parse_postgres(value: &Value) -> Option<Plan> {
         execution_ms: number(top, "Execution Time"),
         engine: Engine::Postgres,
         server_version: None,
+        findings: Vec::new(),
     })
 }
 

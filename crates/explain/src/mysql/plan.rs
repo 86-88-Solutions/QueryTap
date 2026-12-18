@@ -19,6 +19,8 @@ use crate::plan::{Detail, Plan, PlanNode, TableRef};
 pub const TABLE_SCAN: &str = "Table scan";
 /// How many rows a node reads before its filter, when the database says.
 pub const ROWS_EXAMINED: &str = "Rows Examined";
+/// Marks a node that uses an internal temporary table without saying so in its kind.
+pub const TEMPORARY_TABLE: &str = "Temporary Table";
 
 fn number(v: &Value, key: &str) -> Option<f64> {
     match v.get(key)? {
@@ -113,6 +115,9 @@ fn tree_node(v: &Value) -> Option<PlanNode> {
     detail(d, "Hash Cond", v.get("hash_condition").and_then(text));
     detail(d, "Sort Key", v.get("sort_fields").and_then(text));
     detail(d, "Group Key", v.get("group_items").and_then(text));
+    if operation.to_ascii_lowercase().contains("temporary table") {
+        detail(d, TEMPORARY_TABLE, Some("yes".to_owned()));
+    }
     node.total_cost = number(v, "estimated_total_cost");
     node.rows = number(v, "estimated_rows");
     node.loops = number(v, "actual_loops");
@@ -158,6 +163,7 @@ pub fn parse_tree(value: &Value) -> Option<Plan> {
         root,
         engine: Engine::MySql,
         server_version: None,
+        findings: Vec::new(),
     })
 }
 
@@ -263,6 +269,11 @@ impl Blocks<'_> {
         let Some(kind) = container_kind(key) else {
             return self.children(v);
         };
+        let flag = |name: &str| v.get(name).and_then(Value::as_bool);
+        // MySQL prints an ordering step even when an index returns the rows in order.
+        if key == "ordering_operation" && flag("using_filesort") == Some(false) {
+            return self.children(v);
+        }
         let mut node = empty(kind);
         if let Some(map) = v.as_object() {
             let d = &mut node.details;
@@ -276,6 +287,9 @@ impl Blocks<'_> {
                 .or_else(|| v.get("cost_info").and_then(|c| number(c, "query_cost")));
             node.loops = number(v, "r_loops");
             node.actual_ms = number(v, "r_total_time_ms");
+            if flag("using_temporary_table") == Some(true) && kind != "Temporary table" {
+                detail(&mut node.details, TEMPORARY_TABLE, Some("yes".to_owned()));
+            }
         }
         node.children = self.children(v);
         // A nested loop over one table says nothing on its own.
@@ -357,6 +371,7 @@ pub fn parse_blocks(value: &Value, sql: &str) -> Option<Plan> {
         execution_ms,
         engine: Engine::MySql,
         server_version: None,
+        findings: Vec::new(),
     })
 }
 
