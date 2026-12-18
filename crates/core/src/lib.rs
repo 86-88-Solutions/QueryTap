@@ -9,6 +9,7 @@ pub mod explain;
 pub mod listeners;
 pub mod locks;
 pub mod mask;
+pub mod replay;
 pub mod secrets;
 
 pub use crate::core::{Core, EVENT_CAPACITY, Notify, now_ms};

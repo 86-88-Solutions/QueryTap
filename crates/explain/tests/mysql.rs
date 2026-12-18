@@ -304,3 +304,74 @@ fn run_as(analyze: bool, confirm_writes: bool) -> querytap_explain::Options {
         ..Default::default()
     }
 }
+
+#[tokio::test]
+#[ignore = "needs a database"]
+async fn replay_reads_only_unless_the_target_is_disposable() {
+    use std::sync::Arc;
+
+    use querytap_explain::replay::{Pace, Progress, Settings, SkipReason, Statement, replay};
+
+    for (name, opts) in servers() {
+        let mut conn = setup(&opts, "qt_replay", 300).await;
+        let statement = |sql: &str, params: &[&str], rows| Statement {
+            connection: 1,
+            started_at_ms: 0,
+            duration_us: 5,
+            sql: sql.into(),
+            params: params.iter().map(|p| Some((*p).to_owned())).collect(),
+            rows,
+            failed: false,
+            fingerprint: sql.into(),
+        };
+        let statements = vec![
+            statement(
+                "select id from orders where customer_id = ?",
+                &["3"],
+                Some(1),
+            ),
+            statement("update orders set total = 0", &[], None),
+        ];
+        let run = |disposable| {
+            let t = target(&opts, "qt_replay");
+            let statements = statements.clone();
+            async move {
+                let settings = Settings {
+                    pace: Pace::Fast,
+                    disposable,
+                };
+                replay(
+                    Engine::MySql,
+                    t,
+                    statements,
+                    settings,
+                    Arc::new(Progress::default()),
+                )
+                .await
+                .unwrap_or_else(|e| panic!("{name}: {e}"))
+            }
+        };
+        let report = run(false).await;
+        assert_eq!(report.replayed, 1, "{name}: {report:?}");
+        assert_eq!(report.skips[0].reason, SkipReason::Writes, "{name}");
+        let read = &report.shapes[0];
+        assert_eq!(
+            (read.errors_after, read.row_differences),
+            (0, 0),
+            "{name}: {read:?}"
+        );
+        let zeroed: Option<i64> = conn
+            .query_first("SELECT COUNT(*) FROM orders WHERE total = 0")
+            .await
+            .unwrap();
+        assert_eq!(zeroed, Some(0), "{name}: a write reached the target");
+
+        let report = run(true).await;
+        assert_eq!(report.replayed, 2, "{name}");
+        let zeroed: Option<i64> = conn
+            .query_first("SELECT COUNT(*) FROM orders WHERE total = 0")
+            .await
+            .unwrap();
+        assert_eq!(zeroed, Some(300), "{name}");
+    }
+}

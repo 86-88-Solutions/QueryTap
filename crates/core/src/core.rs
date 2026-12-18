@@ -25,7 +25,10 @@ pub struct Core {
     pub listeners: Listeners,
     pub ca: Arc<CaStore>,
     pub secrets: Arc<dyn Secrets>,
+    /// The replay that runs or ran last. One at a time.
+    pub replays: crate::replay::Replays,
     notify: Arc<dyn Notify>,
+    rt: Handle,
 }
 
 impl Core {
@@ -53,7 +56,10 @@ impl Core {
                 crate::autoexplain::schedule(&auto_rt, &auto, &auto_secrets, &records);
                 on_queries.queries(records);
             },
-            move |waits| crate::locks::schedule(&rt, &waiting, &waiting_secrets, waits),
+            {
+                let rt = rt.clone();
+                move |waits| crate::locks::schedule(&rt, &waiting, &waiting_secrets, waits)
+            },
         );
         Ok(Self {
             store,
@@ -61,8 +67,15 @@ impl Core {
             listeners: Listeners::default(),
             ca: Arc::new(CaStore::new(dir, secrets.clone())),
             secrets,
+            replays: crate::replay::Replays::default(),
             notify,
+            rt,
         })
+    }
+
+    /// The runtime background work is spawned on.
+    pub fn runtime(&self) -> &Handle {
+        &self.rt
     }
 
     pub fn store(&self) -> MutexGuard<'_, Store> {
