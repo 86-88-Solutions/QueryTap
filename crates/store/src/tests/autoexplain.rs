@@ -136,6 +136,7 @@ fn history_follows_retention() {
         .set_retention(&crate::Retention {
             max_age_days: Some(1),
             max_bytes: None,
+            stats_days: Some(90),
         })
         .unwrap();
     store.prune(u64::MAX / 2).unwrap();

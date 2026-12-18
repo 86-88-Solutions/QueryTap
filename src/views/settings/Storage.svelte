@@ -10,6 +10,12 @@
     { label: '30 days', value: 30 },
     { label: 'Until deleted', value: null },
   ];
+  const statsAges = [
+    { label: '30 days', value: 30 },
+    { label: '90 days', value: 90 },
+    { label: '1 year', value: 365 },
+    { label: 'Until deleted', value: null },
+  ];
   const caps = [
     { label: '1 GB', value: GB },
     { label: '10 GB', value: 10 * GB },
@@ -81,6 +87,17 @@
         </select>
       </label>
       <label class="field">
+        <span class="label">Keep hourly stats for</span>
+        <select
+          value={storage.retention.statsDays}
+          onchange={(e) => update({ statsDays: statsAges[e.currentTarget.selectedIndex].value })}
+        >
+          {#each statsAges as age (age.label)}
+            <option value={age.value}>{age.label}</option>
+          {/each}
+        </select>
+      </label>
+      <label class="field">
         <span class="label">Size cap</span>
         <select
           value={storage.retention.maxBytes}
@@ -92,7 +109,10 @@
         </select>
       </label>
     </div>
-    <p class="muted">At the cap, QueryTap removes the oldest queries first.</p>
+    <p class="muted">
+      At the cap, QueryTap removes the oldest queries first. Query groups keep hourly totals per
+      query shape after the queries are removed.
+    </p>
     <div class="actions">
       <button onclick={cleanUp}>Clean up now</button>
       {#if confirming}

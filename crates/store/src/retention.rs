@@ -14,6 +14,14 @@ pub struct Retention {
     pub max_age_days: Option<u32>,
     /// `None` means no size cap.
     pub max_bytes: Option<u64>,
+    /// How long hourly totals per query shape stay. `None` keeps them until deleted.
+    #[serde(default = "default_stats_days")]
+    pub stats_days: Option<u32>,
+}
+
+#[allow(clippy::unnecessary_wraps)]
+fn default_stats_days() -> Option<u32> {
+    Some(90)
 }
 
 impl Default for Retention {
@@ -21,6 +29,7 @@ impl Default for Retention {
         Self {
             max_age_days: Some(7),
             max_bytes: Some(10 << 30),
+            stats_days: default_stats_days(),
         }
     }
 }
@@ -76,6 +85,13 @@ impl Store {
             self.conn
                 .execute("delete from connections where closed_at < ?", [cutoff])?;
             self.prune_audit(cutoff)?;
+        }
+        if let Some(days) = retention.stats_days {
+            let cutoff = now_ms.saturating_sub(u64::from(days) * DAY_MS);
+            self.conn.execute(
+                "delete from query_stats_hourly where hour < ?",
+                [crate::hourly::hour_of(cutoff)],
+            )?;
         }
         if let Some(max_bytes) = retention.max_bytes {
             while self.usage()?.bytes > max_bytes {

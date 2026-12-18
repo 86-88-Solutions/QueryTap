@@ -3,6 +3,7 @@
 mod access;
 mod autoexplain;
 mod export;
+mod hourly;
 mod issues;
 mod listeners;
 mod locks;
@@ -43,6 +44,8 @@ use serde::{Deserialize, Serialize};
 pub enum Error {
     #[error(transparent)]
     Sqlite(#[from] rusqlite::Error),
+    #[error(transparent)]
+    Column(#[from] rusqlite::types::FromSqlError),
     #[error(transparent)]
     Json(#[from] serde_json::Error),
     #[error(transparent)]
@@ -186,7 +189,25 @@ const MIGRATIONS: &[&str] = &[
         refresh_expires_at integer not null
     );
 ",
+    r"
+    create table query_stats_hourly (
+        hour integer not null,
+        listener integer not null,
+        fingerprint text not null,
+        calls integer not null,
+        total_us integer not null,
+        max_us integer not null,
+        rows integer not null,
+        errors integer not null,
+        last_at integer not null,
+        hist blob not null,
+        primary key (hour, listener, fingerprint)
+    ) without rowid;
+",
 ];
+
+/// The migration that adds the hourly totals, filled from the queries already stored.
+const HOURLY_MIGRATION: usize = 14;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -270,6 +291,9 @@ impl Store {
         for (i, sql) in MIGRATIONS.iter().enumerate().skip(version) {
             let tx = conn.transaction()?;
             tx.execute_batch(sql)?;
+            if i == HOURLY_MIGRATION {
+                hourly::backfill(&tx)?;
+            }
             tx.pragma_update(None, "user_version", i + 1)?;
             tx.commit()?;
         }
@@ -439,6 +463,7 @@ impl Store {
                 }
             }
         }
+        hourly::add(&tx, &records)?;
         tx.commit()?;
         Ok(records)
     }
@@ -589,10 +614,12 @@ impl Store {
         Ok(())
     }
 
-    /// Deletes every capture and returns the space to the OS. Settings are kept.
+    /// Deletes every capture and its hourly totals, and returns the space to the OS. Settings
+    /// are kept.
     pub fn clear(&self) -> Result<()> {
-        self.conn
-            .execute_batch("delete from queries; delete from connections; vacuum;")?;
+        self.conn.execute_batch(
+            "delete from queries; delete from connections; delete from query_stats_hourly; vacuum;",
+        )?;
         Ok(())
     }
 }
