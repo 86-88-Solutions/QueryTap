@@ -35,9 +35,14 @@ async fn client() -> tokio_postgres::Client {
 #[tokio::test]
 #[ignore = "needs a database"]
 async fn explains_without_running() {
-    let plan = explain(Engine::Postgres, &target(), "select 1;", false, false)
-        .await
-        .unwrap();
+    let plan = explain(
+        Engine::Postgres,
+        &target(),
+        "select 1;",
+        run_as(false, false),
+    )
+    .await
+    .unwrap();
     assert!(!plan.analyzed);
     assert_eq!(plan.root.kind, "Result");
 }
@@ -45,12 +50,41 @@ async fn explains_without_running() {
 #[tokio::test]
 #[ignore = "needs a database"]
 async fn analyze_reports_timings() {
-    let plan = explain(Engine::Postgres, &target(), "select 1", true, false)
+    let plan = explain(Engine::Postgres, &target(), "select 1", run_as(true, false))
         .await
         .unwrap();
     assert!(plan.analyzed);
     assert!(plan.execution_ms.is_some());
     assert_eq!(plan.root.actual_rows, Some(1.0));
+}
+
+#[tokio::test]
+#[ignore = "needs a database"]
+async fn buffers_report_blocks_per_node() {
+    let options = querytap_explain::Options {
+        analyze: true,
+        buffers: true,
+        ..Default::default()
+    };
+    let plan = explain(
+        Engine::Postgres,
+        &target(),
+        "select count(*) from pg_class",
+        options,
+    )
+    .await
+    .unwrap();
+    let buffers = plan.root.buffers.expect("buffers on the root");
+    assert!(buffers.shared_hit + buffers.shared_read > 0);
+    let plain = explain(
+        Engine::Postgres,
+        &target(),
+        "select count(*) from pg_class",
+        run_as(true, false),
+    )
+    .await
+    .unwrap();
+    assert!(plain.root.buffers.is_none());
 }
 
 #[tokio::test]
@@ -61,9 +95,9 @@ async fn analyze_on_a_write_needs_confirmation_and_rolls_back() {
         .await
         .unwrap();
     let sql = "insert into explain_t values (1), (2)";
-    let refused = explain(Engine::Postgres, &target(), sql, true, false).await;
+    let refused = explain(Engine::Postgres, &target(), sql, run_as(true, false)).await;
     assert!(refused.unwrap_err().to_string().contains("writes data"));
-    let plan = explain(Engine::Postgres, &target(), sql, true, true)
+    let plan = explain(Engine::Postgres, &target(), sql, run_as(true, true))
         .await
         .unwrap();
     assert_eq!(plan.root.kind, "Insert");
@@ -83,8 +117,7 @@ async fn plain_explain_of_a_write_is_allowed_and_one_statement_only() {
         Engine::Postgres,
         &target(),
         "delete from pg_class where false",
-        false,
-        false,
+        run_as(false, false),
     )
     .await
     .unwrap();
@@ -93,8 +126,7 @@ async fn plain_explain_of_a_write_is_allowed_and_one_statement_only() {
         Engine::Postgres,
         &target(),
         "select 1; select 2",
-        false,
-        false,
+        run_as(false, false),
     )
     .await;
     assert!(two.is_err());
@@ -107,8 +139,7 @@ async fn server_errors_are_readable() {
         Engine::Postgres,
         &target(),
         "select * from nope",
-        false,
-        false,
+        run_as(false, false),
     )
     .await
     .unwrap_err();
@@ -122,7 +153,7 @@ async fn a_wrong_password_is_reported() {
     t.password = "wrong".into();
     t.user = "no_such_user".into();
     assert!(
-        explain(Engine::Postgres, &t, "select 1", false, false)
+        explain(Engine::Postgres, &t, "select 1", run_as(false, false))
             .await
             .is_err()
     );
@@ -142,7 +173,7 @@ async fn findings_flag_a_scan_of_a_big_table_and_a_bad_estimate() {
     .await
     .unwrap();
     let sql = "select * from explain_big where b = 1";
-    let plain = explain(Engine::Postgres, &target(), sql, false, false)
+    let plain = explain(Engine::Postgres, &target(), sql, run_as(false, false))
         .await
         .unwrap();
     let kinds: Vec<_> = findings(&plain).iter().map(|f| f.kind).collect();
@@ -156,7 +187,7 @@ async fn findings_flag_a_scan_of_a_big_table_and_a_bad_estimate() {
         scan.detail
             .ends_with("Suggested index: CREATE INDEX ON explain_big (b);")
     );
-    let analyzed = explain(Engine::Postgres, &target(), sql, true, false)
+    let analyzed = explain(Engine::Postgres, &target(), sql, run_as(true, false))
         .await
         .unwrap();
     let kinds: Vec<_> = findings(&analyzed).iter().map(|f| f.kind).collect();
@@ -179,7 +210,7 @@ async fn a_full_scan_with_a_mixed_filter_suggests_equality_then_range() {
     .unwrap();
     let sql =
         "select * from explain_orders where total > 100 and status = 'open' and lower(note) = 'x'";
-    let plan = explain(Engine::Postgres, &target(), sql, false, false)
+    let plan = explain(Engine::Postgres, &target(), sql, run_as(false, false))
         .await
         .unwrap();
     let found = findings(&plan);
@@ -255,4 +286,12 @@ async fn reports_the_session_that_blocks_another() {
     holder.batch_execute("rollback").await.unwrap();
     blocked.await.unwrap();
     holder.batch_execute("drop table lock_t").await.unwrap();
+}
+
+fn run_as(analyze: bool, confirm_writes: bool) -> querytap_explain::Options {
+    querytap_explain::Options {
+        analyze,
+        confirm_writes,
+        ..Default::default()
+    }
 }

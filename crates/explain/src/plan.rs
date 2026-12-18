@@ -44,7 +44,53 @@ pub struct PlanNode {
     pub actual_ms: Option<f64>,
     pub actual_rows: Option<f64>,
     pub loops: Option<f64>,
+    /// Postgres buffer use and I/O timing, when the plan ran with `BUFFERS`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub buffers: Option<Buffers>,
     pub children: Vec<PlanNode>,
+}
+
+/// Blocks a Postgres node touched, counting its children, and time spent on I/O when the server
+/// has `track_io_timing` on.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Buffers {
+    pub shared_hit: u64,
+    pub shared_read: u64,
+    pub shared_dirtied: u64,
+    pub shared_written: u64,
+    pub temp_read: u64,
+    pub temp_written: u64,
+    pub io_read_ms: Option<f64>,
+    pub io_write_ms: Option<f64>,
+}
+
+fn buffers(v: &Value) -> Option<Buffers> {
+    let blocks = |key: &str| number(v, key).map(|n| n as u64);
+    let hit = blocks("Shared Hit Blocks")?;
+    // Postgres 17 splits I/O timing into shared and temp; older servers print one figure.
+    let time = |keys: &[&str]| -> Option<f64> {
+        let found: Vec<f64> = keys.iter().filter_map(|k| number(v, k)).collect();
+        (!found.is_empty()).then(|| found.iter().sum())
+    };
+    Some(Buffers {
+        shared_hit: hit,
+        shared_read: blocks("Shared Read Blocks").unwrap_or(0),
+        shared_dirtied: blocks("Shared Dirtied Blocks").unwrap_or(0),
+        shared_written: blocks("Shared Written Blocks").unwrap_or(0),
+        temp_read: blocks("Temp Read Blocks").unwrap_or(0),
+        temp_written: blocks("Temp Written Blocks").unwrap_or(0),
+        io_read_ms: time(&[
+            "I/O Read Time",
+            "Shared I/O Read Time",
+            "Temp I/O Read Time",
+        ]),
+        io_write_ms: time(&[
+            "I/O Write Time",
+            "Shared I/O Write Time",
+            "Temp I/O Write Time",
+        ]),
+    })
 }
 
 const DETAILS: [&str; 9] = [
@@ -139,6 +185,7 @@ fn node(v: &Value) -> Option<PlanNode> {
         actual_ms: number(v, "Actual Total Time").map(|t| t * loops.unwrap_or(1.0)),
         actual_rows: number(v, "Actual Rows"),
         loops,
+        buffers: buffers(v),
         children: v
             .get("Plans")
             .and_then(Value::as_array)
@@ -193,6 +240,25 @@ mod tests {
         assert_eq!(scan.details[0].value, "(total > 10)");
         assert_eq!(index.relation.as_deref(), Some("customers"));
         assert_eq!(index.actual_ms, Some(0.04));
+    }
+
+    #[test]
+    fn reads_buffers_and_io_timing() {
+        let value = json!([{
+            "Plan": {
+                "Node Type": "Seq Scan", "Relation Name": "orders",
+                "Actual Total Time": 2.0, "Actual Rows": 10, "Actual Loops": 1,
+                "Shared Hit Blocks": 12, "Shared Read Blocks": 30, "Temp Written Blocks": 4,
+                "Shared I/O Read Time": 1.5, "Temp I/O Read Time": 0.5
+            },
+            "Execution Time": 2.1
+        }]);
+        let plan = parse_postgres(&value).unwrap();
+        let b = plan.root.buffers.unwrap();
+        assert_eq!((b.shared_hit, b.shared_read, b.temp_written), (12, 30, 4));
+        assert_eq!((b.io_read_ms, b.io_write_ms), (Some(2.0), None));
+        let plain = json!([{"Plan": {"Node Type": "Result"}}]);
+        assert!(parse_postgres(&plain).unwrap().root.buffers.is_none());
     }
 
     #[test]

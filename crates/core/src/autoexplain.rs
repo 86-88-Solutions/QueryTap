@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use querytap_explain::{Kind, Plan, explain, explainable, findings, worse, writes};
+use querytap_explain::{Kind, Options, Plan, explain, explainable, findings, worse, writes};
 use querytap_store::{Issue, QueryRecord, Rule, Store, inline_params};
 use tokio::runtime::Handle;
 use tokio::sync::Mutex as AsyncMutex;
@@ -104,7 +104,12 @@ async fn run(
     let target = target(def, config.user, config.database, password)?;
     // Only a read runs under ANALYZE. A write gets the estimated plan and never executes.
     let analyze = config.analyze && !writes(engine, sql);
-    let plan = explain(engine, &target, sql, analyze, false)
+    let options = Options {
+        analyze,
+        buffers: analyze && config.buffers,
+        confirm_writes: false,
+    };
+    let plan = explain(engine, &target, sql, options)
         .await
         .map_err(|e| e.to_string())?;
     let previous = {

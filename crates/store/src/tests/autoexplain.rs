@@ -20,7 +20,8 @@ fn config_is_kept_per_listener() {
         enabled: true,
         user: "app".into(),
         database: "orders".into(),
-        analyze: false,
+        analyze: true,
+        buffers: true,
     };
     store.set_auto_explain(1, config.clone()).unwrap();
     store.set_auto_explain(2, AutoExplain::default()).unwrap();

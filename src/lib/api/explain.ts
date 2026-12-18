@@ -11,7 +11,19 @@ export type PlanNode = {
   actualMs: number | null;
   actualRows: number | null;
   loops: number | null;
+  buffers?: Buffers | null;
   children: PlanNode[];
+};
+
+export type Buffers = {
+  sharedHit: number;
+  sharedRead: number;
+  sharedDirtied: number;
+  sharedWritten: number;
+  tempRead: number;
+  tempWritten: number;
+  ioReadMs: number | null;
+  ioWriteMs: number | null;
 };
 
 export type Plan = {
@@ -28,6 +40,7 @@ export type ExplainRequest = {
   password: string;
   sql: string;
   analyze: boolean;
+  buffers?: boolean;
   confirmWrites: boolean;
 };
 

@@ -43,6 +43,7 @@ pub async fn explain_query(
     password: String,
     sql: String,
     analyze: bool,
+    buffers: Option<bool>,
     confirm_writes: bool,
 ) -> CmdResult<Plan> {
     let def = state
@@ -52,7 +53,12 @@ pub async fn explain_query(
         .ok_or("This listener no longer exists.")?;
     let engine = def.engine;
     let target = target(def, user, database, password)?;
-    querytap_explain::explain(engine, &target, &sql, analyze, confirm_writes)
+    let options = querytap_explain::Options {
+        analyze,
+        buffers: buffers.unwrap_or(false),
+        confirm_writes,
+    };
+    querytap_explain::explain(engine, &target, &sql, options)
         .await
         .map_err(err)
 }

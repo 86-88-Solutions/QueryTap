@@ -1,7 +1,13 @@
 import { call } from './transport.svelte';
 import type { Plan } from './explain';
 
-export type AutoExplain = { enabled: boolean; user: string; database: string; analyze: boolean };
+export type AutoExplain = {
+  enabled: boolean;
+  user: string;
+  database: string;
+  analyze: boolean;
+  buffers?: boolean;
+};
 
 export const autoExplainApi = {
   autoExplain: (listener: number) =>

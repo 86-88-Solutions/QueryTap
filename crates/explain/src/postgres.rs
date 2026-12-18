@@ -44,25 +44,32 @@ pub async fn explain(
     target: &Target,
     sql: &str,
     analyze: bool,
+    buffers: bool,
     writes: bool,
 ) -> Result<Plan, Error> {
     tokio::time::timeout(
         TIMEOUT + Duration::from_secs(35),
-        run(target, sql, analyze, writes),
+        run(target, sql, analyze, buffers, writes),
     )
     .await
     .map_err(|_| Error::new("The database did not answer in time."))?
 }
 
-async fn run(target: &Target, sql: &str, analyze: bool, writes: bool) -> Result<Plan, Error> {
+async fn run(
+    target: &Target,
+    sql: &str,
+    analyze: bool,
+    buffers: bool,
+    writes: bool,
+) -> Result<Plan, Error> {
     let client = tokio::time::timeout(TIMEOUT, connect(target))
         .await
         .map_err(|_| Error::new("The database did not answer in time."))??;
     let begin = if writes { "begin" } else { "begin read only" };
-    let options = if analyze {
-        "analyze, format json"
-    } else {
-        "format json"
+    let options = match (analyze, buffers) {
+        (true, true) => "analyze, buffers, format json",
+        (true, false) => "analyze, format json",
+        (false, _) => "format json",
     };
     let result = async {
         if analyze {

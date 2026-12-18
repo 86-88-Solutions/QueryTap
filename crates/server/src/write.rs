@@ -83,15 +83,14 @@ pub async fn run(app: &App, command: &str, args: &Args) -> Result<Value, String>
                 arg(args, "password")?,
             )?;
             let sql: String = arg(args, "sql")?;
-            let plan = querytap_explain::explain(
-                engine,
-                &target,
-                &sql,
-                arg(args, "analyze")?,
-                arg(args, "confirmWrites")?,
-            )
-            .await
-            .map_err(|e| e.to_string())?;
+            let options = querytap_explain::Options {
+                analyze: arg(args, "analyze")?,
+                buffers: arg::<Option<bool>>(args, "buffers")?.unwrap_or(false),
+                confirm_writes: arg(args, "confirmWrites")?,
+            };
+            let plan = querytap_explain::explain(engine, &target, &sql, options)
+                .await
+                .map_err(|e| e.to_string())?;
             to_value(plan)
         }
         "mute_query" => {

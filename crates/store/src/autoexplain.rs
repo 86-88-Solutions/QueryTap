@@ -30,6 +30,8 @@ pub struct AutoExplain {
     pub database: String,
     /// Run `EXPLAIN ANALYZE` on `SELECT` statements, in a read-only transaction.
     pub analyze: bool,
+    /// With `analyze` on Postgres, also record buffer use and I/O timing.
+    pub buffers: bool,
 }
 
 impl Store {
