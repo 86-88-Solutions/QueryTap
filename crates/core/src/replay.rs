@@ -14,7 +14,7 @@ use crate::Core;
 /// The most statements one replay takes. A larger selection replays its latest ones.
 pub const REPLAY_LIMIT: usize = 50_000;
 
-/// What to replay and where. The password is used for this run only and never stored.
+/// What to replay and where. The password comes apart from it, for this run only.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReplayRequest {
@@ -30,7 +30,6 @@ pub struct ReplayRequest {
     pub target: Option<u64>,
     pub user: String,
     pub database: String,
-    pub password: String,
     #[serde(default)]
     pub pace: Pace,
     /// The person marked the target as disposable for this run: writes run too.
@@ -140,7 +139,8 @@ impl Core {
     }
 
     /// Starts a replay in the background. Fails when one is already running or nothing matches.
-    pub fn replay_start(&self, request: ReplayRequest) -> Result<(), String> {
+    /// `password` logs in to the target for this run only and is never stored.
+    pub fn replay_start(&self, request: ReplayRequest, password: String) -> Result<(), String> {
         let mut slot = self.replays.run.lock().unwrap_or_else(|e| e.into_inner());
         if slot
             .as_ref()
@@ -168,7 +168,7 @@ impl Core {
             );
         }
         let engine = def.engine;
-        let target = crate::explain::target(def, request.user, request.database, request.password)?;
+        let target = crate::explain::target(def, request.user, request.database, password)?;
         let settings = Settings {
             pace: request.pace,
             disposable: request.disposable,

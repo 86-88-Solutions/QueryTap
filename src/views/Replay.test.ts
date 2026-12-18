@@ -85,13 +85,13 @@ test('replays a connection read-only and shows faster and slower shapes', async 
   await fireEvent.click(screen.getByRole('button', { name: 'Replay' }));
 
   const start = calls.find((c) => c.cmd === 'replay_start');
+  expect((start?.args as { password: string }).password).toBe('pw');
   expect((start?.args as { request: Record<string, unknown> }).request).toMatchObject({
     listener: 1,
     target: 1,
     connection: 7,
     user: 'app',
     database: 'shop',
-    password: 'pw',
     pace: 'original',
     disposable: false,
   });

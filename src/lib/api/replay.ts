@@ -2,7 +2,7 @@ import { call } from './transport.svelte';
 
 export type ReplayPace = 'original' | 'fast';
 
-/** What to replay and where. The password is used for this run only. */
+/** What to replay and where. */
 export type ReplayRequest = {
   listener: number;
   connection?: number;
@@ -15,7 +15,6 @@ export type ReplayRequest = {
   target?: number;
   user: string;
   database: string;
-  password: string;
   pace: ReplayPace;
   disposable: boolean;
 };
@@ -69,7 +68,9 @@ export type ReplayStatus = {
 
 export const replayApi = {
   replayPreview: (request: ReplayRequest) => call<ReplayPreview>('replay_preview', { request }),
-  replayStart: (request: ReplayRequest) => call<void>('replay_start', { request }),
+  /** The password logs in for this run only. */
+  replayStart: (request: ReplayRequest, password: string) =>
+    call<void>('replay_start', { request, password }),
   replayStatus: () => call<ReplayStatus>('replay_status'),
   replayCancel: () => call<void>('replay_cancel'),
 };

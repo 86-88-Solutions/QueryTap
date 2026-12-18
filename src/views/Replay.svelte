@@ -63,7 +63,6 @@
       tag: tag || undefined,
       user,
       database,
-      password,
       pace,
       disposable,
     };
@@ -112,7 +111,7 @@
     error = '';
     starting = true;
     try {
-      await api.replayStart(r);
+      await api.replayStart(r, password);
       await poll();
       startPolling();
     } catch (e) {

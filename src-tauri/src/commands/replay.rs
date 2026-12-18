@@ -14,8 +14,12 @@ pub async fn replay_preview(
 }
 
 #[tauri::command]
-pub fn replay_start(state: State<'_, AppState>, request: ReplayRequest) -> CmdResult<()> {
-    state.replay_start(request)
+pub fn replay_start(
+    state: State<'_, AppState>,
+    request: ReplayRequest,
+    password: String,
+) -> CmdResult<()> {
+    state.replay_start(request, password)
 }
 
 #[tauri::command]
