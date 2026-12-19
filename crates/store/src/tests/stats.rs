@@ -233,7 +233,13 @@ fn fills_hourly_totals_when_upgrading() {
         // Go back to a store from before the hourly totals.
         store
             .conn
-            .execute_batch("drop table query_stats_hourly; pragma user_version = 14;")
+            .execute_batch(
+                "drop table query_stats_hourly;
+                 drop index audit_log_action;
+                 alter table audit_log drop column prev_hash;
+                 alter table audit_log drop column hash;
+                 pragma user_version = 14;",
+            )
             .unwrap();
     }
     let store = Store::open(&path, &test_key()).unwrap();

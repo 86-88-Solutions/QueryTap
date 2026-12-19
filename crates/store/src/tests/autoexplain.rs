@@ -139,6 +139,7 @@ fn history_follows_retention() {
             max_bytes: None,
             stats_days: Some(90),
             compact_at: None,
+            audit_days: Some(365),
         })
         .unwrap();
     store.prune(u64::MAX / 2).unwrap();

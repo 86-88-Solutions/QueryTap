@@ -1,4 +1,5 @@
 mod askai;
+mod audit;
 mod commands;
 mod keychain;
 mod mcp;
@@ -29,6 +30,10 @@ pub fn run() {
             remote::remote,
             startup::store_status,
             startup::start_fresh,
+            commands::audit::audit_log,
+            commands::audit::audit_actions,
+            commands::audit::verify_audit,
+            commands::audit::export_audit,
             commands::storage::storage,
             commands::storage::change_store_key,
             commands::storage::set_retention,

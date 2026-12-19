@@ -8,6 +8,7 @@ export type Retention = {
   statsDays: number | null;
   /** Local time of the daily compaction, `HH:MM`, or null for off. */
   compactAt?: string | null;
+  auditDays: number | null;
 };
 
 export type Usage = { bytes: number; queries: number };

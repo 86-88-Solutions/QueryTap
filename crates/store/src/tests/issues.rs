@@ -59,6 +59,7 @@ fn stores_issues_and_groups_them() {
             max_bytes: None,
             stats_days: Some(90),
             compact_at: None,
+            audit_days: Some(365),
         })
         .unwrap();
     store.prune(10 * 24 * 60 * 60 * 1000).unwrap();

@@ -63,6 +63,9 @@ const SERVER_COMMANDS = new Set([
   'compact_store',
   'set_auto_explain',
   'regenerate_ca',
+  'audit_log',
+  'audit_actions',
+  'verify_audit',
 ]);
 
 export function runsOnServer(command: string): boolean {
