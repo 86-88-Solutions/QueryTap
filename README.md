@@ -60,13 +60,16 @@ Download the installer for your platform from the [Releases page](https://github
 | `src/`          | The app frontend (Svelte)                               |
 | `src-tauri/`    | The Tauri app: window, tray and commands                |
 | `crates/proxy`  | The PostgreSQL and MySQL proxy and wire protocol decoders |
+| `crates/ca`     | The local certificate authority for client TLS          |
 | `crates/store`  | Local storage for captures and settings (SQLite)        |
 | `crates/detect` | Query fingerprints and detection rules                  |
 | `crates/explain` | EXPLAIN, plan findings, index suggestions and replay   |
 | `crates/cli`    | `querytap-cli`, CI mode and replay                      |
+| `crates/askai`  | Ask AI prompts and provider calls                       |
 | `crates/core`   | The capture engine shared by the app and the server     |
 | `crates/server` | `querytapd`, the team server and its HTTP API           |
 | `crates/mcp`    | The read-only MCP server                                |
+| `bench/`        | Benchmarks of QueryTap against a direct connection      |
 | `packaging/`    | Server Docker image, systemd unit and sample config     |
 | `website/`      | The querytap.app website and docs (Astro and Starlight) |
 | `.github/`      | Issue forms, labels and GitHub Actions workflows        |
