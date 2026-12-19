@@ -4,6 +4,7 @@
 mod api;
 mod askai;
 pub mod auth;
+pub mod certs;
 pub mod config;
 mod events;
 mod mcp;
@@ -51,6 +52,9 @@ pub(crate) struct App {
     pub metrics_public: bool,
     /// `[api.tokens]`: expiry and rotation.
     pub tokens: config::TokenPolicy,
+    /// Turn away requests without a client certificate above TLS. See
+    /// [`tls::cert_checked_per_route`].
+    pub cert_per_route: bool,
 }
 
 impl Server {
@@ -64,6 +68,7 @@ impl Server {
             ));
         }
         let sso = config.sso.as_ref().map(sso::Sso::new).transpose()?;
+        let sso_on = sso.is_some();
         let ask_ai = config
             .ask_ai
             .as_ref()
@@ -90,7 +95,7 @@ impl Server {
             info!("Wrote the first admin token to {path}. Keep it safe, then delete the file.");
         }
         let acceptor = match &config.api.tls {
-            Some(tls) => Some(tls::acceptor(tls, &core, config.api.bind)?),
+            Some(tls) => Some(tls::acceptor(tls, &core, config.api.bind, sso_on)?),
             None => None,
         };
         core.start_all(true).await;
@@ -113,6 +118,7 @@ impl Server {
             mcp: config.api.mcp,
             metrics_public: config.metrics.public,
             tokens: config.api.tokens.clone(),
+            cert_per_route: tls::cert_checked_per_route(config.api.tls.as_ref(), sso_on),
         });
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
         let service = api::router(state.clone()).into_make_service_with_connect_info::<tls::Peer>();
@@ -183,8 +189,8 @@ async fn housekeeping(app: Arc<App>) {
 
 impl App {
     /// Records an action in the audit log. A failure to write it is logged, not returned.
-    pub fn audit(&self, actor: &str, action: &str, detail: &str, address: Option<SocketAddr>) {
-        let address = address.map(|a| a.ip().to_string());
+    pub fn audit(&self, actor: &str, action: &str, detail: &str, peer: Option<&tls::Peer>) {
+        let address = peer.map(tls::Peer::label);
         let written = self.core.store().audit(
             querytap_core::now_ms(),
             actor,
@@ -224,4 +230,23 @@ pub fn backup(data_dir: &std::path::Path, to: &std::path::Path) -> Result<(), St
     let store =
         querytap_store::Store::open(&data_dir.join("captures.db")).map_err(|e| e.to_string())?;
     store.backup(to).map_err(|e| e.to_string())
+}
+
+/// Writes a file only its owner can read, replacing any old one.
+#[cfg(unix)]
+pub(crate) fn write_private(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let _ = std::fs::remove_file(path);
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)?
+        .write_all(data)
+}
+
+#[cfg(not(unix))]
+pub(crate) fn write_private(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    std::fs::write(path, data)
 }

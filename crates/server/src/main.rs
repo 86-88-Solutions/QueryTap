@@ -22,6 +22,29 @@ enum Command {
     /// Manage API tokens. Safe while the server runs.
     #[command(subcommand)]
     Token(TokenCommand),
+    /// Client certificates for `[api.tls] client_auth`. Safe while the server runs.
+    #[command(subcommand)]
+    Cert(CertCommand),
+}
+
+#[derive(Subcommand)]
+enum CertCommand {
+    /// Sign a client certificate with the server's CA and write it to a PKCS#12 file.
+    Issue {
+        /// The device or person it is for.
+        #[arg(long)]
+        name: String,
+        /// Days until it stops working.
+        #[arg(long, default_value_t = 365)]
+        days: u32,
+        /// Where to write it. `<name>.p12` in this folder, if left out.
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    /// List the certificates issued and revoked.
+    List,
+    /// Block a certificate by its serial. New connections with it fail at once.
+    Revoke { serial: String },
 }
 
 #[derive(Subcommand)]
@@ -74,6 +97,7 @@ async fn run(cli: Cli) -> Result<(), String> {
             return Ok(());
         }
         Some(Command::Token(command)) => return token(&config, command),
+        Some(Command::Cert(command)) => return cert(&config, command),
         None => {}
     }
     let server = Server::start(config).await?;
@@ -177,4 +201,44 @@ fn token_line(t: &querytap_store::Token, now: u64) -> String {
         "{}\t{}\t{}\t{expires}\t{used}\t{from}",
         t.id, t.role, t.name
     )
+}
+
+fn cert(config: &Config, command: CertCommand) -> Result<(), String> {
+    use querytap_server::certs;
+    std::fs::create_dir_all(&config.data_dir).map_err(|e| e.to_string())?;
+    let store = querytap_store::Store::open(&config.data_dir.join("captures.db"))
+        .map_err(|e| e.to_string())?;
+    let now = querytap_core::now_ms();
+    match command {
+        CertCommand::Issue { name, days, out } => {
+            let password = std::env::var("QUERYTAP_CERT_PASSWORD").ok();
+            let issued = certs::issue(&config.data_dir, &store, &name, days, out, password, now)?;
+            println!("{}", issued.file.display());
+            eprintln!(
+                "Certificate for {} written, serial {}. It lasts {days} days.",
+                issued.name, issued.serial
+            );
+            if let Some(password) = issued.generated_password {
+                eprintln!("File password, shown only this once: {password}");
+            }
+        }
+        CertCommand::List => {
+            const DAY: u64 = 86_400_000;
+            println!("SERIAL\tNAME\tSTATUS");
+            for c in store.client_certs().map_err(|e| e.to_string())? {
+                let status = match (c.revoked_at_ms, c.expires_at_ms) {
+                    (Some(_), _) => "revoked".to_string(),
+                    (None, Some(e)) if e <= now => "expired".to_string(),
+                    (None, Some(e)) => format!("expires in {} days", (e - now) / DAY),
+                    (None, None) => "-".to_string(),
+                };
+                println!("{}\t{}\t{status}", c.serial, c.name);
+            }
+        }
+        CertCommand::Revoke { serial } => {
+            let name = certs::revoke(&store, &serial, now)?;
+            println!("Revoked {}.", if name.is_empty() { serial } else { name });
+        }
+    }
+    Ok(())
 }

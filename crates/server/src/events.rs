@@ -139,10 +139,10 @@ struct Hello {
 
 pub async fn upgrade(
     State(app): State<Arc<App>>,
-    ConnectInfo(Peer(peer)): ConnectInfo<Peer>,
+    ConnectInfo(peer): ConnectInfo<Peer>,
     ws: WebSocketUpgrade,
 ) -> Response {
-    ws.on_upgrade(move |socket| serve(app, socket, peer.ip().to_string()))
+    ws.on_upgrade(move |socket| serve(app, socket, peer.addr.ip().to_string()))
 }
 
 fn tokens_expiring_text(tokens: &[querytap_store::Token]) -> Utf8Bytes {

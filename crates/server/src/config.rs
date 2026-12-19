@@ -115,6 +115,22 @@ pub struct Tls {
     /// `["querytap.internal", "10.0.0.5"]`. Loopback is always covered.
     #[serde(default)]
     pub names: Vec<String>,
+    /// Ask clients for a certificate: `off` (default), `optional` or `required`. A certificate
+    /// never replaces the token.
+    #[serde(default)]
+    pub client_auth: ClientAuth,
+    /// PEM file of the CA that signs client certificates. Unset means the server's own CA,
+    /// which `querytapd cert issue` signs with.
+    pub client_ca: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ClientAuth {
+    #[default]
+    Off,
+    Optional,
+    Required,
 }
 
 /// `[ask_ai]`: the provider and key the server uses when someone asks with the team key.

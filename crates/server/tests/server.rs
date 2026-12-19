@@ -206,6 +206,162 @@ async fn serves_https_with_the_server_ca() {
     server.shutdown().await;
 }
 
+/// A client with the server CA as its root and, optionally, a client certificate.
+fn mtls_client(ca: &[u8], identity: Option<&querytap_ca::Identity>) -> reqwest::Client {
+    let mut builder = reqwest::Client::builder()
+        .add_root_certificate(reqwest::Certificate::from_pem(ca).unwrap());
+    if let Some(identity) = identity {
+        builder =
+            builder.identity(reqwest::Identity::from_pem(identity.to_pem().as_bytes()).unwrap());
+    }
+    builder.build().unwrap()
+}
+
+fn issue_cert(server: &Server, name: &str) -> (querytap_ca::Identity, String) {
+    let store = querytap_store::Store::open(&server.data_dir().join("captures.db")).unwrap();
+    let out = server.data_dir().join(format!("{name}.p12"));
+    let issued = querytap_server::certs::issue(
+        server.data_dir(),
+        &store,
+        name,
+        30,
+        Some(out.clone()),
+        Some("a long enough password".into()),
+        1,
+    )
+    .unwrap();
+    let identity =
+        querytap_ca::read_pkcs12(&std::fs::read(out).unwrap(), "a long enough password").unwrap();
+    (identity, issued.serial)
+}
+
+fn mtls_config(name: &str, auth: querytap_server::config::ClientAuth) -> Config {
+    let mut config = config(name, "");
+    config.api.tls = Some(querytap_server::config::Tls {
+        self_signed: true,
+        client_auth: auth,
+        ..Default::default()
+    });
+    config
+}
+
+#[tokio::test]
+async fn required_client_certs_need_a_token_too_and_can_be_revoked() {
+    use querytap_server::config::ClientAuth;
+    let server = Server::start(mtls_config("mtls", ClientAuth::Required))
+        .await
+        .unwrap();
+    let ca = std::fs::read(server.data_dir().join("local-ca.pem")).unwrap();
+    let url = format!("https://127.0.0.1:{}/v1/listeners", server.addr.port());
+    let (identity, serial) = issue_cert(&server, "alice laptop");
+
+    let no_cert = mtls_client(&ca, None)
+        .post(&url)
+        .bearer_auth(admin(&server))
+        .json(&json!({}))
+        .send()
+        .await;
+    assert!(no_cert.is_err(), "no certificate fails the handshake");
+
+    let client = mtls_client(&ca, Some(&identity));
+    let no_token = client.post(&url).json(&json!({})).send().await.unwrap();
+    assert_eq!(
+        no_token.status().as_u16(),
+        401,
+        "a certificate is not a token"
+    );
+    let both = client
+        .post(&url)
+        .bearer_auth(admin(&server))
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(both.status().as_u16(), 200);
+
+    // Writes are audited with the certificate.
+    let (_, made) = {
+        let res = client
+            .post(format!(
+                "https://127.0.0.1:{}/v1/create_token",
+                server.addr.port()
+            ))
+            .bearer_auth(admin(&server))
+            .json(&json!({ "name": "ci", "role": "viewer" }))
+            .send()
+            .await
+            .unwrap();
+        (res.status(), res.json::<Value>().await.unwrap())
+    };
+    assert!(made["token"].is_string());
+    let log: Value = client
+        .post(format!(
+            "https://127.0.0.1:{}/v1/audit_log",
+            server.addr.port()
+        ))
+        .bearer_auth(admin(&server))
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        log[0]["address"],
+        format!("127.0.0.1 (cert alice laptop, serial {serial})")
+    );
+
+    let store = querytap_store::Store::open(&server.data_dir().join("captures.db")).unwrap();
+    querytap_server::certs::revoke(&store, &serial, 2).unwrap();
+    // A new client, so no pooled connection hides the check.
+    let revoked = mtls_client(&ca, Some(&identity))
+        .post(&url)
+        .bearer_auth(admin(&server))
+        .json(&json!({}))
+        .send()
+        .await;
+    assert!(
+        revoked.is_err(),
+        "a revoked certificate fails the handshake"
+    );
+    drop(client);
+    server.shutdown().await;
+}
+
+#[tokio::test]
+async fn optional_client_certs_let_clients_without_one_in() {
+    use querytap_server::config::ClientAuth;
+    let server = Server::start(mtls_config("mtls-optional", ClientAuth::Optional))
+        .await
+        .unwrap();
+    let ca = std::fs::read(server.data_dir().join("local-ca.pem")).unwrap();
+    let url = format!("https://127.0.0.1:{}/v1/listeners", server.addr.port());
+    let res = mtls_client(&ca, None)
+        .post(&url)
+        .bearer_auth(admin(&server))
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status().as_u16(), 200);
+    // A certificate from another CA still fails.
+    let other = querytap_ca::Ca::generate().unwrap();
+    let cert = other.issue_client("stranger", 30).unwrap();
+    let identity = querytap_ca::Identity {
+        chain: vec![cert.cert],
+        key: cert.key,
+    };
+    let res = mtls_client(&ca, Some(&identity))
+        .post(&url)
+        .bearer_auth(admin(&server))
+        .json(&json!({}))
+        .send()
+        .await;
+    assert!(res.is_err());
+    server.shutdown().await;
+}
+
 #[tokio::test]
 async fn tokens_roles_and_audit_log() {
     let server = Server::start(config("tokens", "")).await.unwrap();

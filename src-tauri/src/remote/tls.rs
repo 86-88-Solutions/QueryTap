@@ -1,11 +1,13 @@
-//! TLS to a QueryTap server: the system's trusted CAs, or one server CA the person pinned.
+//! TLS to a QueryTap server: the system's trusted CAs, or one server CA the person pinned,
+//! and a client certificate when the server asks for one.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+use rustls::pki_types::pem::PemObject;
+use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
 use rustls::{ClientConfig, DigitallySignedStruct, RootCertStore, SignatureScheme};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -17,8 +19,33 @@ fn provider() -> Arc<rustls::crypto::CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }
 
-/// A client config that trusts the pinned CA (base64 DER) or else the system's CAs.
-pub fn client_config(pinned: Option<&str>) -> Result<Arc<ClientConfig>, String> {
+/// A client certificate chain and its key.
+pub struct ClientIdentity {
+    chain: Vec<CertificateDer<'static>>,
+    key: PrivateKeyDer<'static>,
+}
+
+impl ClientIdentity {
+    /// From the PEM text kept in the keychain: the key, then the chain.
+    pub fn from_pem(pem: &str) -> Result<Self, String> {
+        let chain = CertificateDer::pem_slice_iter(pem.as_bytes())
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("The client certificate is not valid: {e}"))?;
+        if chain.is_empty() {
+            return Err("The client certificate is missing.".into());
+        }
+        let key = PrivateKeyDer::from_pem_slice(pem.as_bytes())
+            .map_err(|e| format!("The client certificate's key is not valid: {e}"))?;
+        Ok(Self { chain, key })
+    }
+}
+
+/// A client config that trusts the pinned CA (base64 DER) or else the system's CAs, and shows
+/// `identity` when the server asks for a client certificate.
+pub fn client_config(
+    pinned: Option<&str>,
+    identity: Option<&ClientIdentity>,
+) -> Result<Arc<ClientConfig>, String> {
     let mut roots = RootCertStore::empty();
     match pinned {
         Some(ca) => {
@@ -31,11 +58,16 @@ pub fn client_config(pinned: Option<&str>) -> Result<Arc<ClientConfig>, String> 
             roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
         }
     }
-    let mut config = ClientConfig::builder_with_provider(provider())
+    let builder = ClientConfig::builder_with_provider(provider())
         .with_safe_default_protocol_versions()
         .map_err(|e| e.to_string())?
-        .with_root_certificates(roots)
-        .with_no_client_auth();
+        .with_root_certificates(roots);
+    let mut config = match identity {
+        Some(id) => builder
+            .with_client_auth_cert(id.chain.clone(), id.key.clone_key())
+            .map_err(|e| format!("The client certificate can't be used: {e}"))?,
+        None => builder.with_no_client_auth(),
+    };
     config.alpn_protocols = vec![b"http/1.1".to_vec()];
     Ok(Arc::new(config))
 }
@@ -62,11 +94,15 @@ pub fn fingerprint(der: &[u8]) -> String {
 /// this connection. The last certificate of the chain is the CA querytapd signs with.
 pub async fn presented_ca(host: &str, port: u16) -> Result<PresentedCa, String> {
     let provider = provider();
+    let verifier = Arc::new(AcceptAny {
+        provider: provider.clone(),
+        seen: Mutex::new(None),
+    });
     let config = ClientConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()
         .map_err(|e| e.to_string())?
         .dangerous()
-        .with_custom_certificate_verifier(Arc::new(AcceptAny(provider)))
+        .with_custom_certificate_verifier(verifier.clone())
         .with_no_client_auth();
     let tcp = tokio::time::timeout(
         std::time::Duration::from_secs(10),
@@ -76,30 +112,46 @@ pub async fn presented_ca(host: &str, port: u16) -> Result<PresentedCa, String> 
     .map_err(|_| format!("{host}:{port} did not answer."))?
     .map_err(|e| format!("Could not reach {host}:{port}: {e}"))?;
     let name = ServerName::try_from(host.to_owned()).map_err(|e| e.to_string())?;
-    let tls = TlsConnector::from(Arc::new(config))
+    // A server that requires a client certificate ends the handshake after sending its own,
+    // so the chain is read from the verifier, whatever the handshake's result.
+    let handshake = TlsConnector::from(Arc::new(config))
         .connect(name, tcp)
-        .await
-        .map_err(|e| format!("TLS with {host}:{port} failed: {e}"))?;
-    let chain = tls.get_ref().1.peer_certificates().unwrap_or_default();
-    let ca = chain.last().ok_or("The server sent no certificate.")?;
+        .await;
+    let seen = verifier
+        .seen
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take();
+    let ca = match (seen, handshake) {
+        (Some(ca), _) => ca,
+        (None, Err(e)) => return Err(format!("TLS with {host}:{port} failed: {e}")),
+        (None, Ok(_)) => return Err("The server sent no certificate.".into()),
+    };
+    let ca = &ca;
     Ok(PresentedCa {
         fingerprint: fingerprint(ca),
         der: STANDARD.encode(ca),
     })
 }
 
+/// Accepts any server certificate and keeps the last one of the chain it saw.
 #[derive(Debug)]
-struct AcceptAny(Arc<rustls::crypto::CryptoProvider>);
+struct AcceptAny {
+    provider: Arc<rustls::crypto::CryptoProvider>,
+    seen: Mutex<Option<CertificateDer<'static>>>,
+}
 
 impl ServerCertVerifier for AcceptAny {
     fn verify_server_cert(
         &self,
-        _: &CertificateDer<'_>,
-        _: &[CertificateDer<'_>],
+        end_entity: &CertificateDer<'_>,
+        intermediates: &[CertificateDer<'_>],
         _: &ServerName<'_>,
         _: &[u8],
         _: UnixTime,
     ) -> Result<ServerCertVerified, rustls::Error> {
+        let last = intermediates.last().unwrap_or(end_entity);
+        *self.seen.lock().unwrap_or_else(|e| e.into_inner()) = Some(last.clone().into_owned());
         Ok(ServerCertVerified::assertion())
     }
 
@@ -113,7 +165,7 @@ impl ServerCertVerifier for AcceptAny {
             message,
             cert,
             dss,
-            &self.0.signature_verification_algorithms,
+            &self.provider.signature_verification_algorithms,
         )
     }
 
@@ -127,11 +179,13 @@ impl ServerCertVerifier for AcceptAny {
             message,
             cert,
             dss,
-            &self.0.signature_verification_algorithms,
+            &self.provider.signature_verification_algorithms,
         )
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        self.0.signature_verification_algorithms.supported_schemes()
+        self.provider
+            .signature_verification_algorithms
+            .supported_schemes()
     }
 }

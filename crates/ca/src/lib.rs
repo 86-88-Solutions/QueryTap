@@ -1,7 +1,10 @@
 //! A local certificate authority. It signs short-lived certificates for `localhost`, so clients
 //! that trust the CA can connect to QueryTap with full certificate checks.
 
+mod client;
 mod jks;
+
+pub use client::{ClientCert, ClientId, Identity, client_id, pkcs12, read_pkcs12};
 
 use std::fmt;
 use std::net::IpAddr;
