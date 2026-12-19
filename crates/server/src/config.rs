@@ -24,6 +24,9 @@ pub struct Config {
     pub ask_ai: Option<AskAi>,
     #[serde(default)]
     pub metrics: Metrics,
+    /// Masking rules kept in this file. They replace the saved rules on start and can't be
+    /// changed through the API.
+    pub masking: Option<querytap_proxy::MaskConfig>,
     /// Listeners kept in this file. They start with the server and can't be edited through the API.
     #[serde(default, rename = "listener")]
     pub listeners: Vec<ConfigListener>,
@@ -187,6 +190,7 @@ impl Default for Config {
             sso: None,
             ask_ai: None,
             metrics: Metrics::default(),
+            masking: None,
             listeners: Vec::new(),
         }
     }
@@ -341,6 +345,31 @@ mod tests {
         );
         assert_eq!(def.tls_mode, "verify");
         assert!(Config::parse("bogus = 1").is_err());
+    }
+
+    #[test]
+    fn masking_rules_parse_from_the_file() {
+        let config = Config::parse(
+            r#"
+            [masking]
+            mode = "rules"
+            [[masking.rules]]
+            name = "Emails"
+            match = { kind = "preset", value = "email" }
+            action = "hash"
+            [[masking.rules]]
+            match = { kind = "comment", value = "no-capture" }
+            action = "drop"
+            listeners = [2]
+            "#,
+        )
+        .unwrap();
+        let masking = config.masking.unwrap();
+        assert_eq!(masking.rules.len(), 2);
+        assert_eq!(masking.rules[0].action, querytap_proxy::MaskAction::Hash);
+        assert_eq!(masking.rules[1].listeners, [2]);
+        assert!(masking.rules[1].enabled);
+        masking.validate().unwrap();
     }
 
     #[test]

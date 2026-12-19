@@ -4107,6 +4107,7 @@ dependencies = [
  "querytap-ca",
  "querytap-detect",
  "regex",
+ "ring",
  "rsa 0.10.0",
  "rustls",
  "rustls-native-certs",
@@ -4156,6 +4157,7 @@ dependencies = [
 name = "querytap-store"
 version = "0.6.0"
 dependencies = [
+ "getrandom 0.3.4",
  "querytap-detect",
  "querytap-proxy",
  "rusqlite",

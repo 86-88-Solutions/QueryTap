@@ -55,6 +55,8 @@ const SERVER_COMMANDS = new Set([
   'save_listener',
   'delete_listener',
   'set_masking',
+  'test_masking',
+  'apply_masking',
   'set_retention',
   'prune_captures',
   'clear_captures',
