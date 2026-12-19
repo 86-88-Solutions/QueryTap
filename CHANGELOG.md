@@ -22,7 +22,7 @@ At release time, rename "Unreleased" to the version and date, for example
 The release workflow uses that section as the GitHub release notes.
 -->
 
-## [0.6.0] - 2026-12-18
+## [0.6.0] - 2026-12-19
 
 This release helps you find out why a query got slow and check a fix before it ships. Compare query groups before and after a deploy, follow each connection on a timeline, see where a plan spends its time, get index suggestions checked against the indexes you have, and replay captured queries against a database. See [Query groups](https://querytap.app/docs/query-groups/) and [Replay](https://querytap.app/docs/replay/) to start.
 
@@ -47,6 +47,7 @@ This release helps you find out why a query got slow and check a fix before it s
 - Query groups and Compare no longer count calls from after the end of the range when it ends in the hour capture started. (#189)
 - The Timeline draws lock wait arrows. (#190)
 - The replay Markdown report shows query shapes without extra quotes. (#186)
+- "Blocked by another session" flags each lock wait on a connection that waits again and again, not only the first one. (#191)
 
 ## [0.5.0] - 2026-12-15
 
