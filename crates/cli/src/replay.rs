@@ -468,9 +468,9 @@ impl ReplayReport {
             t.push_str("\n| | Query shape | Calls | Before ms | After ms | Change | New errors |\n| --- | --- | ---: | ---: | ---: | ---: | ---: |\n");
             for c in &self.changes {
                 t += &format!(
-                    "| {} | `{}` | {} | {:.2} | {:.2} | {} | {} |\n",
+                    "| {} | {} | {} | {:.2} | {:.2} | {} | {} |\n",
                     if c.fails { "❌" } else { "" },
-                    md_cell(&one_line(&c.fingerprint, 120)).replace('`', "'"),
+                    md_cell(&one_line(&c.fingerprint, 120)),
                     c.calls,
                     c.before_ms,
                     c.after_ms,
