@@ -134,7 +134,7 @@ When a query keeps running past the [slow query](/docs/detection-rules/) limit, 
 - QueryTap only reads from the database. It never cancels or ends a session.
 - Nothing runs unless Auto-EXPLAIN is on for the listener.
 - To see the query text of other sessions, the login needs permission to read their activity, for example the `pg_read_all_stats` role on PostgreSQL or the `PROCESS` privilege on MySQL and MariaDB. Without it, the issue shows the blocker without its text.
-- A listener checks each connection at most once a minute, and runs one lookup at a time.
+- A listener checks each connection at most once every 10 seconds, and runs one lookup at a time.
 
 ## MySQL and MariaDB
 
