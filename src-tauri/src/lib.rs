@@ -1,4 +1,5 @@
 mod askai;
+mod audit;
 mod commands;
 mod keychain;
 mod mcp;
@@ -26,6 +27,10 @@ pub fn run() {
             remote::sign_in_server,
             remote::sign_out_server,
             remote::remote,
+            commands::audit::audit_log,
+            commands::audit::audit_actions,
+            commands::audit::verify_audit,
+            commands::audit::export_audit,
             commands::storage::storage,
             commands::storage::set_retention,
             commands::storage::prune_captures,

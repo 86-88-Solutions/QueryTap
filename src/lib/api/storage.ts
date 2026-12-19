@@ -4,6 +4,7 @@ export type Retention = {
   maxAgeDays: number | null;
   maxBytes: number | null;
   statsDays: number | null;
+  auditDays: number | null;
 };
 
 export type Usage = { bytes: number; queries: number };
