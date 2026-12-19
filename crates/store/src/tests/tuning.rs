@@ -12,8 +12,11 @@ fn listener_overrides_apply_per_listener_and_persist() {
         .into(),
         ..Tuning::default()
     };
-    Store::open(&path).unwrap().set_tuning(&tuning).unwrap();
-    let mut store = Store::open(&path).unwrap();
+    Store::open(&path, &test_key())
+        .unwrap()
+        .set_tuning(&tuning)
+        .unwrap();
+    let mut store = Store::open(&path, &test_key()).unwrap();
     assert_eq!(store.tuning().unwrap(), tuning);
     let Event::Query(mut other) = query(2, 1, "select * from t") else {
         unreachable!()

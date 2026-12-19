@@ -9,6 +9,7 @@ mod events;
 mod mcp;
 mod metrics;
 pub mod sso;
+pub mod store_key;
 mod tls;
 mod write;
 
@@ -70,14 +71,19 @@ impl Server {
         let dir = &config.data_dir;
         std::fs::create_dir_all(dir)
             .map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
+        let key = store_key::prepare(&config)?;
         let hub = Arc::new(events::Hub::new());
         let core = Core::new(
             dir,
+            &key,
             Arc::new(Files::new(dir.join("secrets"))),
             hub.clone(),
             tokio::runtime::Handle::current(),
         )
-        .map_err(|e| format!("Could not open the store in {}: {e}", dir.display()))?;
+        .map_err(|e| match e.downcast::<querytap_store::Error>() {
+            Ok(e) => store_key::open_error(*e),
+            Err(e) => format!("Could not open the store in {}: {e}", dir.display()),
+        })?;
         let from_config = sync_listeners(&core, &config)?;
         if let Some(path) = auth::bootstrap(&core.store(), dir, querytap_core::now_ms())? {
             info!("Wrote the first admin token to {path}. Keep it safe, then delete the file.");
@@ -207,9 +213,10 @@ fn sync_listeners(core: &Core, config: &Config) -> Result<HashSet<String>, Strin
     Ok(names)
 }
 
-/// Copies the store in `data_dir` to `to` while a server may still be using it.
-pub fn backup(data_dir: &std::path::Path, to: &std::path::Path) -> Result<(), String> {
-    let store =
-        querytap_store::Store::open(&data_dir.join("captures.db")).map_err(|e| e.to_string())?;
-    store.backup(to).map_err(|e| e.to_string())
+/// Copies the store to `to` while a server may still be using it. The copy stays encrypted with
+/// the same key.
+pub fn backup(config: &Config, to: &std::path::Path) -> Result<(), String> {
+    store_key::open(config)?
+        .backup(to)
+        .map_err(|e| e.to_string())
 }

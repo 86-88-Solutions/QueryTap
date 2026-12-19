@@ -81,6 +81,7 @@ async fn shapes_share_one_suggestion_and_an_existing_index_hides_it() {
     let secrets: Arc<dyn Secrets> = Arc::new(Memory::default());
     let core = Core::new(
         dir.path(),
+        &querytap_store::Key::random().unwrap(),
         secrets,
         Arc::new(Quiet),
         tokio::runtime::Handle::current(),

@@ -24,6 +24,7 @@ fn core(dir: &tempfile::TempDir) -> Core {
     let secrets: Arc<dyn Secrets> = Arc::new(Memory::default());
     let core = Core::new(
         dir.path(),
+        &querytap_store::Key::random().unwrap(),
         secrets,
         Arc::new(Quiet),
         tokio::runtime::Handle::current(),

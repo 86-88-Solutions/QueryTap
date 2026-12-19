@@ -8,7 +8,7 @@ export type Retention = {
 
 export type Usage = { bytes: number; queries: number };
 
-export type Storage = { path: string; retention: Retention; usage: Usage };
+export type Storage = { path: string; retention: Retention; usage: Usage; encrypted: boolean };
 
 export type Pruned = { queries: number };
 

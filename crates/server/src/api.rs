@@ -387,6 +387,7 @@ async fn call(
                 "path": app.data_dir.display().to_string(),
                 "retention": store.retention().map_err(store_err)?,
                 "usage": store.usage().map_err(store_err)?,
+                "encrypted": store.encrypted(),
             }))
         }
         "plan_history" => ok(core
