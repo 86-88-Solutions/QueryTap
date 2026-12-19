@@ -230,7 +230,11 @@
     <div class="grid">
       <label>
         Upstream of
-        <select bind:value={target} aria-label="Target listener">
+        <select
+          value={target ?? listener}
+          onchange={(e) => (target = Number(e.currentTarget.value))}
+          aria-label="Target listener"
+        >
           {#each targets as l (l.id)}
             <option value={l.id}>{l.name} ({l.upstreamHost}:{l.upstreamPort})</option>
           {/each}
@@ -387,6 +391,14 @@
     gap: 16px;
     padding: 16px 24px;
     overflow: auto;
+  }
+
+  .panel {
+    padding: 16px;
+  }
+
+  .panel h2 {
+    margin-bottom: 12px;
   }
 
   .grid {
