@@ -119,6 +119,38 @@ fn splits_part_hours_from_whole_hours() {
 }
 
 #[test]
+fn a_range_that_ends_in_the_first_captured_hour_counts_only_its_part() {
+    let mut store = Store::open_in_memory().unwrap();
+    // Capture starts at 2:40 and runs for an hour.
+    let events: Vec<_> = (0..6)
+        .map(|i| {
+            call(
+                1,
+                2 * HOUR + 40 * 60_000 + i * 10 * 60_000,
+                100,
+                "select 1",
+                false,
+            )
+        })
+        .collect();
+    store.insert(&events).unwrap();
+    // 1:30 to 2:30 ends before the first query, so nothing counts.
+    let before = StatsFilter {
+        from_ms: Some(HOUR + 30 * 60_000),
+        to_ms: Some(2 * HOUR + 30 * 60_000),
+        ..Default::default()
+    };
+    assert!(store.query_stats(&before).unwrap().is_empty());
+    // 2:00 to 2:45 holds only the 2:40 call, not the 2:50 one.
+    let start = StatsFilter {
+        from_ms: Some(2 * HOUR),
+        to_ms: Some(2 * HOUR + 45 * 60_000),
+        ..Default::default()
+    };
+    assert_eq!(shape(&store, &start).0, 1);
+}
+
+#[test]
 fn keeps_totals_after_queries_are_pruned() {
     let mut store = Store::open_in_memory().unwrap();
     let now = 200 * DAY;
