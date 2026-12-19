@@ -210,6 +210,12 @@ const MIGRATIONS: &[&str] = &[
         primary key (hour, listener, fingerprint)
     ) without rowid;
 ",
+    r"
+    alter table tokens add column last_used_from text;
+    alter table tokens add column old_hash text;
+    alter table tokens add column old_hash_until integer;
+    create unique index tokens_old_hash on tokens (old_hash);
+",
 ];
 
 /// The migration that adds the hourly totals, filled from the queries already stored.

@@ -19,7 +19,7 @@ impl Host for App {
     }
 
     fn authorize(&self, token: &str) -> Option<String> {
-        crate::auth::check(&self.core.store(), token, querytap_core::now_ms()).map(|c| c.name)
+        crate::auth::check(&self.core.store(), token, querytap_core::now_ms(), None).map(|c| c.name)
     }
 
     /// Tool calls send captured data to an AI assistant, so they go in the audit log.

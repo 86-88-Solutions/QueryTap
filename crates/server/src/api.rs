@@ -6,6 +6,7 @@
 //! The WebSocket at `/v1/events` takes its token in its first message. `/v1/mcp` serves the
 //! read-only MCP tools to AI assistants, masked for everyone.
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 
 use axum::extract::{ConnectInfo, Path, Query, State};
@@ -82,22 +83,30 @@ async fn ready(State(app): State<Arc<App>>) -> Response {
 }
 
 /// The server version. With a valid token it also says who the caller is.
-async fn info(State(app): State<Arc<App>>, headers: HeaderMap) -> Json<Value> {
+async fn info(
+    State(app): State<Arc<App>>,
+    ConnectInfo(Peer(peer)): ConnectInfo<Peer>,
+    headers: HeaderMap,
+) -> Json<Value> {
     let mut info = json!({
         "version": env!("CARGO_PKG_VERSION"),
         "apiVersion": API_VERSION,
         "engines": [Engine::Postgres, Engine::MySql],
     });
-    if let Ok(caller) = authenticate(&app, &headers) {
+    if let Ok(caller) = authenticate(&app, &headers, peer) {
         info["caller"] = json!({ "name": caller.name, "role": caller.role });
     }
     Json(info)
 }
 
 /// Prometheus metrics. Any token may read them, or anyone when `[metrics] public = true`.
-async fn metrics(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
+async fn metrics(
+    State(app): State<Arc<App>>,
+    ConnectInfo(Peer(peer)): ConnectInfo<Peer>,
+    headers: HeaderMap,
+) -> Response {
     if !app.metrics_public
-        && let Err(e) = authenticate(&app, &headers)
+        && let Err(e) = authenticate(&app, &headers, peer)
     {
         return e.into_response();
     }
@@ -114,6 +123,8 @@ async fn metrics(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
             (s.def.id, s.def.name, engine, up, s.connections)
         })
         .collect();
+    // Apart from the snapshot: a store guard in its fields would live to the end of it.
+    let tokens_expiring = auth::expiring(&core.store(), querytap_core::now_ms()).len();
     let snapshot = crate::metrics::Snapshot {
         version: env!("CARGO_PKG_VERSION"),
         listeners,
@@ -121,6 +132,7 @@ async fn metrics(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
         store_bytes: core.store().bytes().ok(),
         event_clients: app.hub.clients(),
         event_lagged: app.hub.lagged(),
+        tokens_expiring,
     };
     (
         [(
@@ -249,11 +261,17 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
 }
 
 /// The caller behind the request's bearer token.
-fn authenticate(app: &App, headers: &HeaderMap) -> Result<Caller, Error> {
+fn authenticate(app: &App, headers: &HeaderMap, peer: SocketAddr) -> Result<Caller, Error> {
     let token =
         bearer(headers).ok_or_else(|| unauthorized("Send Authorization: Bearer <token>."))?;
-    auth::check(&app.core.store(), token, querytap_core::now_ms())
-        .ok_or_else(|| unauthorized("The token is unknown, revoked or expired."))
+    let address = peer.ip().to_string();
+    auth::check(
+        &app.core.store(),
+        token,
+        querytap_core::now_ms(),
+        Some(&address),
+    )
+    .ok_or_else(|| unauthorized("The token is unknown, revoked or expired."))
 }
 
 /// Reads one named argument, as the app sends it.
@@ -269,7 +287,7 @@ async fn call(
     headers: HeaderMap,
     body: Option<Json<Map<String, Value>>>,
 ) -> Reply {
-    let caller = authenticate(&app, &headers)?;
+    let caller = authenticate(&app, &headers, peer)?;
     if caller.role < auth::needed(&command) {
         return Err(Error(
             StatusCode::FORBIDDEN,
@@ -548,6 +566,7 @@ async fn call(
             let expires_days: Option<u32> = arg(&args, "expiresDays")?;
             let (token, record) = auth::create(
                 &core.store(),
+                &app.tokens,
                 &name,
                 role,
                 expires_days,
@@ -555,6 +574,14 @@ async fn call(
             )?;
             let detail = format!("{} ({})", record.name, record.role);
             app.audit(&caller.name, "token.create", &detail, Some(peer));
+            ok(json!({ "token": token, "record": record }))
+        }
+        "rotate_token" => {
+            let id: i64 = arg(&args, "id")?;
+            let (token, record) =
+                auth::rotate(&core.store(), &app.tokens, id, querytap_core::now_ms())?;
+            let detail = format!("token {id} ({})", record.name);
+            app.audit(&caller.name, "token.rotate", &detail, Some(peer));
             ok(json!({ "token": token, "record": record }))
         }
         "revoke_token" => {

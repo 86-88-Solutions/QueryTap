@@ -7,18 +7,27 @@
   import Server from './settings/Server.svelte';
   import TlsCa from './settings/TlsCa.svelte';
   import Storage from './settings/Storage.svelte';
+  import Tokens from './settings/Tokens.svelte';
   import Updates from './settings/Updates.svelte';
   import { nav } from '../lib/nav.svelte';
   import { can, session, type Role } from '../lib/api';
 
   // `role`: what a server account needs to change the section. The app's own settings
   // (server, Ask AI, updates) need none.
-  const all: { id: string; label: string; role?: Role; local?: boolean }[] = [
+  const all: {
+    id: string;
+    label: string;
+    role?: Role;
+    local?: boolean;
+    adminOnServer?: boolean;
+  }[] = [
     { id: 'server', label: 'Server' },
     { id: 'storage', label: 'Storage and retention', role: 'admin' },
     { id: 'capture', label: 'Capture and masking', role: 'admin' },
     { id: 'rules', label: 'Detection rules', role: 'operator' },
     { id: 'autoexplain', label: 'Auto-EXPLAIN', role: 'admin' },
+    // The server's API tokens. Only admins on a server may see them.
+    { id: 'tokens', label: 'API tokens', adminOnServer: true },
     { id: 'askai', label: 'Ask AI' },
     // The local CA and the OS trust store belong to this computer.
     { id: 'tls', label: 'TLS and local CA', local: true },
@@ -26,7 +35,13 @@
     { id: 'mcp', label: 'MCP', local: true },
     { id: 'updates', label: 'Updates' },
   ];
-  const sections = $derived(all.filter((s) => !(s.local && session.remote)));
+  const sections = $derived(
+    all.filter(
+      (s) =>
+        !(s.local && session.remote) &&
+        !(s.adminOnServer && !(session.remote && session.role === 'admin')),
+    ),
+  );
   const locked = $derived.by(() => {
     const role = all.find((s) => s.id === current)?.role;
     return role ? !can(role) : false;
@@ -68,6 +83,8 @@
         <Rules />
       {:else if current === 'autoexplain'}
         <AutoExplain />
+      {:else if current === 'tokens' && sections.some((s) => s.id === 'tokens')}
+        <Tokens />
       {:else if current === 'askai'}
         <AskAi />
       {:else if current === 'tls'}
