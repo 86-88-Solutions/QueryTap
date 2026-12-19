@@ -122,7 +122,7 @@ fn links_lock_waits_and_lists_markers() {
         ])
         .unwrap();
     let issue = Issue {
-        rule: Rule::LockConflict,
+        rule: Rule::BlockedByLock,
         detail: "Waited 8.0 s for a lock.\nBlocking session: connection #1".into(),
     };
     store.add_issue(records[1].id, &issue).unwrap();
@@ -140,7 +140,7 @@ fn links_lock_waits_and_lists_markers() {
     let lock = t
         .markers
         .iter()
-        .find(|m| m.kind == "lock_conflict")
+        .find(|m| m.kind == "blocked_by_lock")
         .unwrap();
     assert_eq!((lock.at_ms, lock.query), (2_100, records[1].id));
     assert!(t.markers.windows(2).all(|w| w[0].at_ms <= w[1].at_ms));

@@ -292,7 +292,7 @@ impl Store {
         let mut stmt = self.conn.prepare_cached(
             "select q.id, q.connection, q.started_at, q.duration_us, i.detail
              from issues i join queries q on q.id = i.query_id
-             where i.rule = 'lock_conflict' and i.started_at between ?1 and ?2",
+             where i.rule = 'blocked_by_lock' and i.started_at between ?1 and ?2",
         )?;
         let rows = stmt.query_map(params![from, to], |r| {
             Ok((
