@@ -30,12 +30,23 @@ The sidebar shows the server's name and your role instead of **Local mode**. Eve
 What you can do depends on your [role](/docs/server/#tokens-and-roles):
 
 - **Viewers** see every value masked, and text search matches the masked text. Controls that change something are hidden or disabled.
-- **Operators** can also explain queries, mute queries, tune rules and start or stop listeners.
+- **Operators** can also explain queries, mute queries, tune rules, start or stop listeners and run [replay](#replay).
 - **Admins** can also edit listeners, masking, retention and auto-EXPLAIN.
 
 Settings sections your role can't change show a note saying so. Exports come from the server, masked for viewers. A viewer can't export the results of a text search, since it runs on stored text.
 
 [Ask AI](/docs/ask-ai/) uses your own provider when you have one. Without one, it uses the server's team key if the admin set one up.
+
+## Replay
+
+_Added in 0.6.0._
+
+Operators and admins can run [replay](/docs/replay/) on the server. The server sends the statements from its own captures to the upstream of one of its listeners.
+
+- Type the target login for each run. The server uses the password for that run only and never stores it.
+- The server runs one replay at a time for everyone. The Replay view shows progress live, and who started the last run and on which target.
+- Each run is in the [audit log](/docs/server/#audit-log) with your name and the target listener, with the password hidden.
+- Viewers don't see replay, because its results show statements and errors without masking.
 
 ## Go back to Local mode
 
