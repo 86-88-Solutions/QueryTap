@@ -19,8 +19,17 @@ No tool changes anything. Every value in SQL, parameters and plans is masked the
 | `search_queries` | Captured queries, newest first, with duration, rows, errors and issues. Filter by text, listener, rule, query shape or a minimum duration. |
 | `get_query` | One query in full: SQL, parameters, the first result rows if captured, and its issues. |
 | `get_plan` | A query's saved plan, from auto-EXPLAIN or a manual EXPLAIN, with findings, index suggestions and plan history. |
+| `query_trends` | Calls, total time and p95 per time bucket for the busiest query shapes, or for one shape, over the last `sinceMinutes` (default 24 hours). Added in 0.6.0. |
+| `compare_ranges` | Each query shape in two time ranges, the biggest regression first: calls, mean, p95 and total in both, the change in mean, the extra time, and whether the shape is new or gone. Give `minutes` to compare the last N minutes with the N before, or four ISO 8601 times (`beforeFrom`, `beforeTo`, `afterFrom`, `afterTo`). `slowerOnly` keeps the shapes that got slower. Added in 0.6.0. |
+| `index_suggestions` | The [index suggestions](/docs/indexes/) for a listener by table, with the shapes each one helps, overlapping and covering indexes, and the HypoPG cost when it was checked. Added in 0.6.0. |
+| `replay_results` | The latest [replay](/docs/replay/): progress, target, who started it, skips by reason, and per shape the captured and replayed mean time, errors and row count changes. Added in 0.6.0. |
 
-Try asking your assistant "What are the slowest queries in QueryTap, and how would you fix them?"
+Questions to try:
+
+- "What are the slowest queries in QueryTap, and how would you fix them?"
+- "Which queries got slower since yesterday's deploy?" uses `compare_ranges`.
+- "What indexes should I add?" uses `index_suggestions`.
+- "How did the replay go?" uses `replay_results`.
 
 ## In the desktop app
 

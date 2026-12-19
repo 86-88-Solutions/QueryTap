@@ -154,7 +154,7 @@ Every API call needs `Authorization: Bearer <token>`. A token belongs to a perso
 | Role | Can |
 | --- | --- |
 | `viewer` | Read listeners, queries, issues, stats, plans and settings. Values are always masked. |
-| `operator` | Explain queries, mute and unmute queries, tune and recheck rules, start and stop listeners. |
+| `operator` | Explain queries, mute and unmute queries, tune and recheck rules, start and stop listeners, run replay. |
 | `admin` | Add, edit and delete listeners, change masking and retention, clear captures, set up auto-EXPLAIN, regenerate the CA, and through the API manage tokens and people and read the audit log. |
 
 Viewers always see masked values: queries, parameters, issue details, plans and live events use the server's masking rules, or the default rules when masking is off. A viewer's text search only matches the masked text, so a masked value can't be found by guessing it.
@@ -245,3 +245,20 @@ Every hour, querytapd applies the retention settings and drops ended sign-in ses
 ## API
 
 The desktop app uses the same API you can call yourself. Each command is `POST /v1/<command>` with a JSON body, such as `POST /v1/queries`. `GET /v1/info` returns the version, and `GET /v1/sso` says whether single sign-on is set up. Live events stream over a WebSocket at `/v1/events`: send `{"token": "qtp_…", "after": <query id>}` first, and the server replays stored queries after that id, then streams new ones. A client that falls behind gets a `lagged` message and can catch up from its last id, so it never slows down the proxy.
+
+### Replay commands
+
+_Added in 0.6.0._
+
+[Replay](/docs/replay/) on the server uses four commands. Viewers get `403` on all of them, because replay results show statements and errors without masking.
+
+| Command | Role | Does |
+| --- | --- | --- |
+| `replay_preview` | `operator` | Counts the statements a `request` would send and skip. |
+| `replay_start` | `operator` | Starts a run. Takes `request` and the target login's `password`, used for this run only. Refused while another run is going. |
+| `replay_status` | `operator` | Returns the progress, the result, who started the run, the target and when it started. |
+| `replay_cancel` | `operator` | Stops the running replay. |
+
+`request` names the captured listener and the statements to take (`connection`, `sinceMs`, `untilMs`, `text`, `fingerprint`, `tag`), the `target` listener, the `user` and `database` to log in with, the `pace` (`original` or `fast`) and `disposable`. `replay_start` and `replay_cancel` go in the audit log. The `replay_start` entry names who started it and the target listener's name and upstream.
+
+While a replay runs, operators and admins on `/v1/events` get a `{"type": "replay", "status": {…}}` message every 500 ms, and one more when it ends.
