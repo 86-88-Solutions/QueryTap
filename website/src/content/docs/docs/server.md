@@ -20,12 +20,12 @@ docker run -d --name querytapd \
   -p 7420:7420 -p 6432:6432 \
   -v querytap-data:/var/lib/querytap \
   -e QUERYTAP_API_TLS_NAMES=querytap.internal \
-  ghcr.io/86-88-solutions/querytapd:0.5
+  ghcr.io/86-88-solutions/querytapd:0.6
 ```
 
 The image runs as a non-root user and keeps its data in the `/var/lib/querytap` volume. It serves the API on port 7420 with a certificate from the server's own CA. Set `QUERYTAP_API_TLS_NAMES` to the host names your team uses, so the certificate covers them. Publish one more port for each listener.
 
-To add listeners, single sign-on or your own certificate, mount your own file over `/etc/querytap/querytapd.toml`. Tags: the version (`0.5.0`), the minor version (`0.5`) and `latest`, for `linux/amd64` and `linux/arm64`.
+To add listeners, single sign-on or your own certificate, mount your own file over `/etc/querytap/querytapd.toml`. Tags: the version (`0.6.0`), the minor version (`0.6`) and `latest`, for `linux/amd64` and `linux/arm64`.
 
 ### Release archive
 
