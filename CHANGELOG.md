@@ -22,6 +22,33 @@ At release time, rename "Unreleased" to the version and date, for example
 The release workflow uses that section as the GitHub release notes.
 -->
 
+## [0.6.0] - 2026-12-19
+
+This release helps you find out why a query got slow and check a fix before it ships. Compare query groups before and after a deploy, follow each connection on a timeline, see where a plan spends its time, get index suggestions checked against the indexes you have, and replay captured queries against a database. See [Query groups](https://querytap.app/docs/query-groups/) and [Replay](https://querytap.app/docs/replay/) to start.
+
+### Added
+
+- Hourly totals per query shape, so Query groups opens fast on a large capture file and keeps its totals for 90 days after the queries are removed. Change how long in Settings > Storage with "Keep hourly stats for". See [Storage and retention](https://querytap.app/docs/settings/#storage-and-retention). (#173)
+- Query group trends, a compare of two time ranges with the extra time each shape cost, and totals per request tag. See [Query groups](https://querytap.app/docs/query-groups/). (#174)
+- The plan view shows each step's self time, the slowest step and the path to it, how far off each estimate was, and on PostgreSQL buffers and I/O timing. Copy a plan as text or JSON, or compare it with a past plan. See [Where the time goes](https://querytap.app/docs/explain/#where-the-time-goes). (#175)
+- A Timeline view with one lane per connection, transactions, idle time, lock waits, and plan and issue markers. See [Timeline](https://querytap.app/docs/timeline/). (#176)
+- CI mode lists the top query groups, writes a Markdown report for job summaries, and compares calls and time per query shape with the baseline. See [CI mode](https://querytap.app/docs/ci-mode/#markdown-report). (#177)
+- More plan findings, such as sorts that spill to disk, hash batches, nested loops that run many times, filesorts and joins without an index, each linked to its plan step and filed under the new Wasteful plan step rule. See [Plan findings](https://querytap.app/docs/explain/#plan-findings). (#178)
+- Replay: send captured statements to a database again and compare the timings per query shape. Reads only unless you mark the target as disposable. See [Replay](https://querytap.app/docs/replay/). (#179)
+- An Indexes view with suggestions per table, merged across query shapes, checked against your existing indexes, and with joins, `ORDER BY` and `GROUP BY` columns taken into account. See [Indexes](https://querytap.app/docs/indexes/). (#180)
+- `querytap-cli replay`, to replay a query log export before and after a migration and fail the job when a query shape gets slower. See [Replay in CI mode](https://querytap.app/docs/ci-mode/#replay). (#181)
+- Replay on a server from Remote mode for operators and admins, one run at a time, in the audit log. See [Remote mode](https://querytap.app/docs/remote-mode/#replay). (#182)
+- A what-if check for index suggestions on PostgreSQL with the HypoPG extension, showing the planner cost before and after each index without creating it. See [What-if check](https://querytap.app/docs/indexes/#what-if-check-with-hypopg). (#183)
+- Four new MCP tools: query trends, range compare, index suggestions and replay results. See [MCP server](https://querytap.app/docs/mcp/#tools). (#184)
+
+### Fixed
+
+- Long query shapes in Query groups wrap again instead of pushing columns off screen, and the Replay and Indexes views have proper spacing. (#185)
+- Query groups and Compare no longer count calls from after the end of the range when it ends in the hour capture started. (#189)
+- The Timeline draws lock wait arrows. (#190)
+- The replay Markdown report shows query shapes without extra quotes. (#186)
+- "Blocked by another session" flags each lock wait on a connection that waits again and again, not only the first one. (#191)
+
 ## [0.5.0] - 2026-12-15
 
 This release adds a server for teams. Run `querytapd` next to a shared or staging database, and connect the desktop app to it in Remote mode with an API token or single sign-on. See [Run a server](https://querytap.app/docs/server/) to start.

@@ -3965,7 +3965,7 @@ checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
 
 [[package]]
 name = "querytap"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
@@ -3998,7 +3998,7 @@ dependencies = [
 
 [[package]]
 name = "querytap-askai"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "querytap-proxy",
  "querytap-store",
@@ -4010,7 +4010,7 @@ dependencies = [
 
 [[package]]
 name = "querytap-ca"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "getrandom 0.4.4",
  "pem",
@@ -4023,7 +4023,7 @@ dependencies = [
 
 [[package]]
 name = "querytap-cli"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "clap",
  "querytap-detect",
@@ -4039,7 +4039,7 @@ dependencies = [
 
 [[package]]
 name = "querytap-core"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "getrandom 0.3.4",
  "querytap-ca",
@@ -4058,7 +4058,7 @@ dependencies = [
 
 [[package]]
 name = "querytap-detect"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -4067,7 +4067,7 @@ dependencies = [
 
 [[package]]
 name = "querytap-explain"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "mysql_async",
  "querytap-proxy",
@@ -4082,7 +4082,7 @@ dependencies = [
 
 [[package]]
 name = "querytap-mcp"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "axum",
  "querytap-core",
@@ -4099,7 +4099,7 @@ dependencies = [
 
 [[package]]
 name = "querytap-proxy"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "bytes",
  "futures-util",
@@ -4123,7 +4123,7 @@ dependencies = [
 
 [[package]]
 name = "querytap-server"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -4154,7 +4154,7 @@ dependencies = [
 
 [[package]]
 name = "querytap-store"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "querytap-detect",
  "querytap-proxy",
