@@ -2,6 +2,7 @@
 
 mod access;
 mod autoexplain;
+mod delete;
 mod encryption;
 mod export;
 mod hourly;
@@ -21,6 +22,7 @@ mod writer;
 
 pub use access::{AuditEntry, Token};
 pub use autoexplain::{AutoExplain, PlanEntry};
+pub use delete::{DeleteScope, Deleted};
 pub use encryption::{Key, Kind, kind, prepare, wipe};
 pub use export::{Exporter, Format, export_queries, inline_params, iso_time};
 pub use issues::{IssueGroup, Rechecked};
@@ -62,6 +64,8 @@ pub enum Error {
     WrongKey,
     #[error("the encrypted copy of the store did not match: {0}")]
     Copy(String),
+    #[error("{0}")]
+    Invalid(String),
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
@@ -306,6 +310,8 @@ impl Store {
 
     fn init(mut conn: Connection, encrypted: bool) -> Result<Self> {
         conn.pragma_update(None, "foreign_keys", true)?;
+        // Deleted content is overwritten with zeros, not just marked free.
+        conn.pragma_update(None, "secure_delete", true)?;
         let version: usize = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
         for (i, sql) in MIGRATIONS.iter().enumerate().skip(version) {
             let tx = conn.transaction()?;
@@ -489,19 +495,12 @@ impl Store {
     }
 
     /// Matching queries, newest first.
-    pub fn queries(&self, filter: &QueryFilter) -> Result<Vec<QueryRecord>> {
-        let mut sql = String::from(
-            "select id, listener, connection, started_at, duration_us, sql, params, rows, command, error, protocol,
-               fingerprint,
-               (select json_group_array(json_object('rule', rule, 'detail', detail))
-                from issues where query_id = queries.id
-                 and fingerprint not in (select value from json_each(?))),
-               response, tags
-             from queries where id < ? and id > ?",
-        );
+    /// The `where` conditions of `filter` on `queries`, without paging limits, and their
+    /// arguments.
+    pub(crate) fn filter_sql(&self, filter: &QueryFilter) -> Result<(String, Vec<Value>)> {
+        let mut sql = String::from("id < ? and id > ?");
         let muted = serde_json::to_string(&self.tuning()?.muted)?;
         let mut args: Vec<Value> = vec![
-            muted.clone().into(),
             filter.before.unwrap_or(i64::MAX).into(),
             filter.after.unwrap_or(0).into(),
         ];
@@ -567,6 +566,24 @@ impl Store {
             sql.push_str(" and started_at < ?");
             args.push((until as i64).into());
         }
+        Ok((sql, args))
+    }
+
+    pub fn queries(&self, filter: &QueryFilter) -> Result<Vec<QueryRecord>> {
+        let mut sql = String::from(
+            "select id, listener, connection, started_at, duration_us, sql, params, rows, command, error, protocol,
+               fingerprint,
+               (select json_group_array(json_object('rule', rule, 'detail', detail))
+                from issues where query_id = queries.id
+                 and fingerprint not in (select value from json_each(?))),
+               response, tags
+             from queries where ",
+        );
+        let muted = serde_json::to_string(&self.tuning()?.muted)?;
+        let (conditions, filter_args) = self.filter_sql(filter)?;
+        sql.push_str(&conditions);
+        let mut args: Vec<Value> = vec![muted.into()];
+        args.extend(filter_args);
         sql.push_str(" order by id desc limit ?");
         args.push(
             (if filter.limit == 0 {
@@ -645,10 +662,8 @@ impl Store {
     /// Deletes every capture and its hourly totals, and returns the space to the OS. Settings
     /// are kept.
     pub fn clear(&self) -> Result<()> {
-        self.conn.execute_batch(
-            "delete from queries; delete from connections; delete from query_stats_hourly; vacuum;",
-        )?;
-        Ok(())
+        self.delete_captures(&DeleteScope::All)?;
+        self.compact()
     }
 }
 

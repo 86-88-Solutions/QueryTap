@@ -3,6 +3,7 @@
   import { api, session, type Retention, type Storage } from '../../lib/api';
   import { storeApi } from '../../lib/store-api';
   import { formatBytes, formatCount } from '../../lib/format';
+  import DeleteCaptures from './DeleteCaptures.svelte';
 
   const GB = 1024 ** 3;
   const ages = [
@@ -24,7 +25,15 @@
     { label: 'No cap', value: null },
   ];
 
+  const compactTimes = [
+    null,
+    ...Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, '0')}:00`),
+  ];
+
   let storage = $state<Storage>();
+  let compacting = $state(false);
+  let wiping = $state(false);
+  let wipeWord = $state('');
   let confirming = $state(false);
   let status = $state('');
   let rekeying = $state(false);
@@ -52,6 +61,19 @@
     confirming = false;
     status = 'Deleted all captures.';
     await refresh();
+  }
+
+  async function compactNow() {
+    compacting = true;
+    try {
+      await api.compactStore();
+      status = 'Compacted the store.';
+      await refresh();
+    } catch (e) {
+      status = `Could not compact the store: ${e}`;
+    } finally {
+      compacting = false;
+    }
   }
 
   async function changeKey() {
@@ -168,6 +190,70 @@
     </div>
     {#if status}<p role="status" class="muted">{status}</p>{/if}
   </section>
+
+  <section class="panel">
+    <h2>Compaction</h2>
+    <p class="muted">
+      Deleted captures are overwritten in place. Once a day QueryTap also rewrites the store into
+      the least space, at the time you pick on this computer's clock.
+    </p>
+    <div class="actions">
+      <label class="field">
+        <span class="label">Compact daily at</span>
+        <select
+          value={storage.retention.compactAt ?? null}
+          onchange={(e) => update({ compactAt: compactTimes[e.currentTarget.selectedIndex] })}
+        >
+          {#each compactTimes as time (time)}
+            <option value={time}>{time ?? 'Off'}</option>
+          {/each}
+        </select>
+      </label>
+      <button disabled={compacting} onclick={compactNow}>
+        {compacting ? 'Compacting…' : 'Compact now'}
+      </button>
+    </div>
+  </section>
+
+  <DeleteCaptures ondeleted={refresh} />
+
+  {#if !session.remote}
+    <section class="panel">
+      <h2>Wipe all data</h2>
+      <p class="muted">
+        Overwrites the capture store and replaces its key in the OS keychain, then restarts QueryTap
+        with nothing in it. Captures, listeners and settings all go. Data left on disk blocks stays
+        unreadable without the old key.
+      </p>
+      {#if wiping}
+        <label class="field">
+          <span class="label">Type wipe to confirm</span>
+          <input bind:value={wipeWord} autocomplete="off" />
+        </label>
+        <div class="actions">
+          <button
+            class="danger"
+            disabled={wipeWord.trim().toLowerCase() !== 'wipe'}
+            onclick={() => api.wipeAllData()}
+          >
+            Wipe and restart
+          </button>
+          <button
+            onclick={() => {
+              wiping = false;
+              wipeWord = '';
+            }}
+          >
+            Cancel
+          </button>
+        </div>
+      {:else}
+        <div class="actions">
+          <button class="danger" onclick={() => (wiping = true)}>Wipe all data…</button>
+        </div>
+      {/if}
+    </section>
+  {/if}
 {/if}
 
 <style>

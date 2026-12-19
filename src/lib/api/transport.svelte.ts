@@ -58,6 +58,9 @@ const SERVER_COMMANDS = new Set([
   'set_retention',
   'prune_captures',
   'clear_captures',
+  'count_deletable',
+  'delete_captures',
+  'compact_store',
   'set_auto_explain',
   'regenerate_ca',
 ]);

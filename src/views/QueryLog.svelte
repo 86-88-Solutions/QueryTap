@@ -4,6 +4,7 @@
   import {
     api,
     can,
+    type DeleteScope,
     type ListenerStatus,
     type QueryFilter,
     type QueryRecord,
@@ -15,6 +16,7 @@
   import { ruleLabel, ruleTitle } from '../lib/rules';
   import VirtualList from '../lib/VirtualList.svelte';
   import ExportDialog from './ExportDialog.svelte';
+  import DeleteDialog from './DeleteDialog.svelte';
   import ExplainDialog from './ExplainDialog.svelte';
   import QueryDetail from './QueryDetail.svelte';
 
@@ -35,6 +37,8 @@
   let selected = $state<QueryRecord>();
   let paused = $state(false);
   let exporting = $state(false);
+  let deleting = $state<{ scope: DeleteScope; what: string }>();
+  let deletedNote = $state('');
   let explaining = $state<QueryRecord>();
   let menu = $state<{ q: QueryRecord; x: number; y: number }>();
   let atTop = $state(true);
@@ -159,6 +163,7 @@
         ? '. Paused.'
         : ''}
     </span>
+    {#if deletedNote}<span role="status" class="muted">{deletedNote}</span>{/if}
   </div>
   <div class="controls">
     <input
@@ -217,6 +222,15 @@
     <button onclick={togglePause}>{paused ? 'Resume' : 'Pause'}</button>
     <button onclick={clear}>Clear</button>
     <button onclick={() => (exporting = true)}>Export</button>
+    {#if can('admin')}
+      <button
+        class="danger"
+        title="Delete the queries this view matches"
+        onclick={() => (deleting = { scope: { kind: 'filter', filter }, what: 'this view' })}
+      >
+        Delete…
+      </button>
+    {/if}
     {#if onreplay && can('operator')}
       <button
         title="Send these statements to a database again and compare the timings"
@@ -320,6 +334,15 @@
       Explain this query
     </button>
     <button role="menuitem" onclick={() => (exporting = true)}>Export this query</button>
+    {#if can('admin')}
+      <button
+        role="menuitem"
+        onclick={() =>
+          (deleting = { scope: { kind: 'queries', ids: [target.id] }, what: 'this query' })}
+      >
+        Delete this query
+      </button>
+    {/if}
   </div>
 {/if}
 
@@ -328,6 +351,19 @@
     query={explaining}
     listenerName={name(explaining.listener)}
     onclose={() => (explaining = undefined)}
+  />
+{/if}
+
+{#if deleting}
+  <DeleteDialog
+    scope={deleting.scope}
+    what={deleting.what}
+    onclose={() => (deleting = undefined)}
+    ondeleted={(n) => {
+      deleting = undefined;
+      deletedNote = n === 1 ? 'Deleted 1 query.' : `Deleted ${n} queries.`;
+      void reload(filter);
+    }}
   />
 {/if}
 

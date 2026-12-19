@@ -38,6 +38,8 @@ pub const ADMIN: &[&str] = &[
     "set_retention",
     "prune_captures",
     "clear_captures",
+    "delete_captures",
+    "compact_store",
     "set_auto_explain",
     "regenerate_ca",
 ];
@@ -85,6 +87,14 @@ pub fn audit_detail(args: &Args) -> String {
     let mut args = args.clone();
     if args.contains_key("password") {
         args.insert("password".into(), json!("(hidden)"));
+    }
+    // A delete's search text may be the very value being deleted.
+    if let Some(text) = args
+        .get_mut("scope")
+        .and_then(|s| s.pointer_mut("/filter/text"))
+        && !text.is_null()
+    {
+        *text = json!("(hidden)");
     }
     let text = Value::Object(args).to_string();
     match text.char_indices().nth(AUDIT_DETAIL) {
@@ -224,7 +234,16 @@ pub async fn run(app: &App, who: &str, command: &str, args: &Args) -> Result<Val
                 .map_err(store_err)?,
         ),
         "clear_captures" => {
-            core.store().clear().map_err(store_err)?;
+            core.delete_captures(&querytap_store::DeleteScope::All)?;
+            core.store().compact().map_err(store_err)?;
+            Ok(json!(null))
+        }
+        "delete_captures" => {
+            let scope: querytap_store::DeleteScope = arg(args, "scope")?;
+            to_value(core.delete_captures(&scope)?)
+        }
+        "compact_store" => {
+            core.store().compact().map_err(store_err)?;
             Ok(json!(null))
         }
         "set_auto_explain" => {
@@ -290,6 +309,15 @@ async fn restart_running(core: &Core, pick: impl Fn(&ListenerDef) -> bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn audit_detail_hides_delete_search_text() {
+        let args =
+            json!({ "scope": { "kind": "filter", "filter": { "text": "4111", "listener": 1 } } });
+        let detail = audit_detail(args.as_object().unwrap());
+        assert!(!detail.contains("4111"), "{detail}");
+        assert!(detail.contains("(hidden)") && detail.contains("listener"));
+    }
 
     #[test]
     fn audit_detail_hides_passwords_and_stays_short() {

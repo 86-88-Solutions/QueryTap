@@ -181,6 +181,7 @@ fn keeps_totals_after_queries_are_pruned() {
     store
         .set_retention(&Retention {
             stats_days: Some(7),
+            compact_at: None,
             ..Default::default()
         })
         .unwrap();

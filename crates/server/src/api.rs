@@ -381,6 +381,10 @@ async fn call(
         }
         "tuning" => ok(core.store().tuning().map_err(store_err)?),
         "masking" => ok(core.store().masking().map_err(store_err)?),
+        "count_deletable" => {
+            let scope: querytap_store::DeleteScope = arg(&args, "scope")?;
+            ok(core.store().count_deletable(&scope).map_err(store_err)?)
+        }
         "storage" => {
             let store = core.store();
             ok(json!({

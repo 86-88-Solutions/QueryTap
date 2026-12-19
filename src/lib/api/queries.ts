@@ -42,6 +42,10 @@ export type QueryFilter = {
   tag?: string;
   before?: number;
   after?: number;
+  /** Started at or after this time. */
+  sinceMs?: number;
+  /** Started before this time. */
+  untilMs?: number;
   limit?: number;
 };
 

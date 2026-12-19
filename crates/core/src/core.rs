@@ -91,6 +91,20 @@ impl Core {
         self.store.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Deletes captures and cleans up after them. A finished replay's report goes too, since
+    /// it holds captured statements.
+    pub fn delete_captures(
+        &self,
+        scope: &querytap_store::DeleteScope,
+    ) -> Result<querytap_store::Deleted, String> {
+        let deleted = self
+            .store()
+            .delete_captures(scope)
+            .map_err(|e| e.to_string())?;
+        self.forget_finished_replay();
+        Ok(deleted)
+    }
+
     pub fn defs(&self) -> Vec<ListenerDef> {
         self.store().listeners().unwrap_or_default()
     }

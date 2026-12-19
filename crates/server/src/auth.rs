@@ -52,9 +52,8 @@ pub fn needed(command: &str) -> Role {
         return Role::Operator;
     }
     match command {
-        "tokens" | "create_token" | "revoke_token" | "audit_log" | "users" | "remove_user" => {
-            Role::Admin
-        }
+        "tokens" | "create_token" | "revoke_token" | "audit_log" | "users" | "remove_user"
+        | "count_deletable" => Role::Admin,
         // Replays hold unmasked statements and errors.
         "replay_preview" | "replay_status" => Role::Operator,
         _ => Role::Viewer,

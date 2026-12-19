@@ -1,4 +1,4 @@
-use querytap_store::{Pruned, Retention, Usage};
+use querytap_store::{DeleteScope, Deleted, Pruned, Retention, Usage};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
@@ -44,7 +44,33 @@ pub async fn prune_captures(state: State<'_, AppState>) -> CmdResult<Pruned> {
 
 #[tauri::command]
 pub async fn clear_captures(state: State<'_, AppState>) -> CmdResult<()> {
-    state.store().clear().map_err(err)
+    state.delete_captures(&DeleteScope::All)?;
+    state.store().compact().map_err(err)
+}
+
+/// How many queries a delete would remove, for its confirm step.
+#[tauri::command]
+pub async fn count_deletable(state: State<'_, AppState>, scope: DeleteScope) -> CmdResult<u64> {
+    state.store().count_deletable(&scope).map_err(err)
+}
+
+#[tauri::command]
+pub async fn delete_captures(state: State<'_, AppState>, scope: DeleteScope) -> CmdResult<Deleted> {
+    state.delete_captures(&scope)
+}
+
+/// Rewrites the store into the least space now, as the daily compaction does.
+#[tauri::command]
+pub async fn compact_store(state: State<'_, AppState>) -> CmdResult<()> {
+    state.store().compact().map_err(err)
+}
+
+/// Settings > Storage > Wipe all data: restarts the app, which then overwrites the store and
+/// makes a new key, so nothing captured before can be read.
+#[tauri::command]
+pub async fn wipe_all_data(app: AppHandle) -> CmdResult<()> {
+    crate::startup::request_wipe(&app)?;
+    app.restart();
 }
 
 /// Settings > Storage > Change key: re-encrypts the store with a new key in the OS keychain.
