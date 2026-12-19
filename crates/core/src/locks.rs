@@ -16,8 +16,8 @@ use tracing::warn;
 use crate::explain::target;
 use crate::secrets::Secrets;
 
-/// A connection is looked up again only after this long.
-const WINDOW: Duration = Duration::from_secs(60);
+/// A connection is looked up again only this long after its last lookup.
+const WINDOW: Duration = Duration::from_secs(10);
 /// A lookup waits this long for its query to finish before it is dropped.
 const KEEP: Duration = Duration::from_secs(900);
 
@@ -39,10 +39,22 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 fn claim(listener: u64, connection: u64) -> bool {
-    let mut seen = lock(SEEN.get_or_init(Default::default));
-    seen.retain(|_, at| at.elapsed() < WINDOW);
-    seen.insert((listener, connection), Instant::now())
-        .is_none()
+    claim_in(
+        &mut lock(SEEN.get_or_init(Default::default)),
+        (listener, connection),
+        Instant::now(),
+    )
+}
+
+/// Claims a lookup for `key` at `now`. A skipped wait keeps the time of the last lookup, so a
+/// connection that waits more often than the window still gets looked up once per window.
+fn claim_in(seen: &mut HashMap<(u64, u64), Instant>, key: (u64, u64), now: Instant) -> bool {
+    seen.retain(|_, at| now.saturating_duration_since(*at) < WINDOW);
+    if seen.contains_key(&key) {
+        return false;
+    }
+    seen.insert(key, now);
+    true
 }
 
 /// One lookup at a time per listener.
@@ -187,5 +199,32 @@ pub fn file(store: &Mutex<Store>, records: &mut [QueryRecord]) {
             Ok(()) => record.issues.push(issue),
             Err(e) => warn!("could not file the lock issue: {e}"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_connection_that_waits_often_is_looked_up_once_per_window() {
+        let mut seen = HashMap::new();
+        let start = Instant::now();
+        let every = WINDOW * 3 / 4;
+        let claimed: Vec<bool> = (0..6)
+            .map(|i| claim_in(&mut seen, (1, 7), start + every * i))
+            .collect();
+        assert_eq!(claimed, [true, false, true, false, true, false]);
+    }
+
+    #[test]
+    fn connections_are_claimed_apart() {
+        let mut seen = HashMap::new();
+        let now = Instant::now();
+        assert!(claim_in(&mut seen, (1, 7), now));
+        assert!(claim_in(&mut seen, (1, 8), now));
+        assert!(claim_in(&mut seen, (2, 7), now));
+        assert!(!claim_in(&mut seen, (1, 7), now + WINDOW / 2));
+        assert!(claim_in(&mut seen, (1, 7), now + WINDOW));
     }
 }
