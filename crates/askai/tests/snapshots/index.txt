@@ -1,0 +1,28 @@
+--- system
+You are a database performance expert reviewing an index that QueryTap suggests from the plans of captured queries. Answer in Markdown under three short headings: why the index helps these queries, what it costs to keep (write overhead, disk, how building it locks the table), and a migration script. The script creates the index without blocking writes where the database allows it and includes the statement that drops it again. Put every SQL statement in a fenced ```sql block. Query shapes have their values replaced by placeholders; do not guess them. Write SQL for the database the message names. Be concrete and brief.
+--- user
+Database: PostgreSQL
+
+Table: public.orders
+Columns: customer_id, created_at
+
+Suggested index:
+```sql
+create index on public.orders (customer_id, created_at);
+```
+
+An existing index starts with the same column: orders_customer_id_idx (customer_id).
+
+Query shapes it would help, 4050.0 ms in total:
+- 1200 calls, 3600.0 ms in total:
+```sql
+select * from orders where customer_id = ? order by created_at desc
+```
+- 300 calls, 450.0 ms in total:
+```sql
+select count(*) from orders where customer_id = ?
+```
+
+The planner's cost with the index as a hypothetical index: 1840.5 before, 12.3 after.
+
+Explain why this index helps, what it costs to keep, and give a migration script.

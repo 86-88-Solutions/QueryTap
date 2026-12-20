@@ -1,6 +1,5 @@
 use std::fs::File;
 use std::io::BufWriter;
-use std::path::Path;
 
 use querytap_store::{Format, QueryFilter, export_queries};
 use tauri::{AppHandle, Manager, State};
@@ -18,31 +17,42 @@ pub async fn export_log(
     ids: Vec<i64>,
     format: serde_json::Value,
     file_name: String,
+    password: Option<String>,
 ) -> CmdResult<String> {
-    let name = Path::new(&file_name)
-        .file_name()
-        .and_then(|n| n.to_str())
-        .filter(|n| !n.is_empty() && *n != "..")
-        .ok_or("Enter a file name without folders.")?;
-    let path = {
-        let paths = app.path();
-        paths
-            .download_dir()
-            .or_else(|_| paths.home_dir())
-            .map_err(err)?
-            .join(name)
-    };
+    let password = super::export_password(&password);
+    let path = super::export_path(&app, &file_name, password)?;
+    let locked = if password.is_some() { "encrypted " } else { "" };
     let remote = app.state::<crate::remote::Remote>();
     if remote.is_connected().await {
-        let args = serde_json::json!({ "filter": filter, "ids": ids, "format": format });
+        let inner = path.with_extension("");
+        let inner = inner
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("export");
+        let args = serde_json::json!({
+            "filter": filter,
+            "ids": ids,
+            "format": format,
+            "password": password,
+            "name": inner,
+        });
         let reply = crate::remote::call(&app, &state, &remote, "export_text", args).await?;
-        let text = reply["text"].as_str().unwrap_or_default();
-        std::fs::write(&path, text).map_err(err)?;
+        // With a password the server sends the ZIP, so the plain export never leaves it.
+        if let Some(zip) = reply["zip"].as_str() {
+            use base64::Engine;
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(zip)
+                .map_err(err)?;
+            std::fs::write(&path, bytes).map_err(err)?;
+        } else {
+            let text = reply["text"].as_str().unwrap_or_default();
+            super::write_export(&path, text.as_bytes(), password)?;
+        }
         crate::audit::record(
             &state,
             "export",
             format!(
-                "{} from {}: {}",
+                "{locked}{} from {}: {}",
                 format.as_str().unwrap_or("?"),
                 remote_name(&remote).await,
                 path.display()
@@ -53,11 +63,18 @@ pub async fn export_log(
     let filter: QueryFilter = serde_json::from_value(filter).map_err(err)?;
     let format: Format = serde_json::from_value(format).map_err(err)?;
     let names = state.defs().into_iter().map(|d| (d.id, d.name)).collect();
-    let out = BufWriter::new(File::create(&path).map_err(err)?);
-    export_queries(out, format, names, &filter, &ids, |f| {
-        state.store().queries(f)
-    })
-    .map_err(err)?;
+    let read = |f: &QueryFilter| state.store().queries(f);
+    match password {
+        Some(password) => {
+            let mut out = Vec::new();
+            export_queries(&mut out, format, names, &filter, &ids, read).map_err(err)?;
+            super::write_export(&path, &out, Some(password))?;
+        }
+        None => {
+            let out = BufWriter::new(File::create(&path).map_err(err)?);
+            export_queries(out, format, names, &filter, &ids, read).map_err(err)?;
+        }
+    }
     let what = if ids.is_empty() {
         "the filtered view".to_owned()
     } else {
@@ -66,7 +83,7 @@ pub async fn export_log(
     crate::audit::record(
         &state,
         "export",
-        format!("{format:?} of {what}: {}", path.display()),
+        format!("{locked}{format:?} of {what}: {}", path.display()),
     );
     Ok(path.display().to_string())
 }

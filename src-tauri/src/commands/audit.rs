@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use querytap_store::{AuditCheck, AuditEntry};
 use tauri::{AppHandle, Manager, State};
 
@@ -41,20 +39,10 @@ pub async fn export_audit(
     action: Option<String>,
     format: String,
     file_name: String,
+    password: Option<String>,
 ) -> CmdResult<String> {
-    let name = Path::new(&file_name)
-        .file_name()
-        .and_then(|n| n.to_str())
-        .filter(|n| !n.is_empty() && *n != "..")
-        .ok_or("Enter a file name without folders.")?;
-    let path = {
-        let paths = app.path();
-        paths
-            .download_dir()
-            .or_else(|_| paths.home_dir())
-            .map_err(err)?
-            .join(name)
-    };
+    let password = super::export_password(&password);
+    let path = super::export_path(&app, &file_name, password)?;
     let remote = app.state::<crate::remote::Remote>();
     let mut entries = Vec::new();
     let mut before = None;
@@ -78,12 +66,17 @@ pub async fn export_audit(
         "csv" => csv(&entries),
         _ => return Err(format!("{format} is not an export format.")),
     };
-    std::fs::write(&path, text).map_err(err)?;
+    super::write_export(&path, text.as_bytes(), password)?;
+    let locked = if password.is_some() {
+        ", encrypted"
+    } else {
+        ""
+    };
     crate::audit::record(
         &state,
         "export",
         format!(
-            "audit log, {} entries as {format}: {}",
+            "audit log, {} entries as {format}{locked}: {}",
             entries.len(),
             path.display()
         ),

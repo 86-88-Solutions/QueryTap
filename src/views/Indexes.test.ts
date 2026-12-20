@@ -97,3 +97,34 @@ test('shows the planner cost from HypoPG, or how to install it', async () => {
   expect((await screen.findByRole('note')).textContent).toContain('CREATE EXTENSION hypopg');
   expect(screen.queryByText(/Planner cost/)).toBeNull();
 });
+
+test('asks AI about one suggestion by its table and columns', async () => {
+  const requests: unknown[] = [];
+  mockIPC((cmd, args) => {
+    if (cmd === 'listeners') return [{ id: 1, name: 'Primary' }];
+    if (cmd === 'index_suggestions')
+      return { suggestions: [advice], covered: [], checked: true, checkError: null };
+    if (cmd === 'ask_ai_settings') return { configured: true };
+    if (cmd === 'ask_ai_preview') {
+      requests.push((args as { request: unknown }).request);
+      return { system: 's', user: 'Table: orders', body: '{"model":"m"}' };
+    }
+  });
+  render(Indexes, { onshow: vi.fn() });
+  const ask = await screen.findByRole('button', { name: 'Ask AI about this index' });
+  await vi.waitFor(() => expect(ask).toHaveProperty('disabled', false));
+  await fireEvent.click(ask);
+  expect(await screen.findByText('Table: orders')).toBeTruthy();
+  expect(screen.getByText('{"model":"m"}')).toBeTruthy();
+  expect(requests).toEqual([
+    {
+      topic: {
+        kind: 'index',
+        listener: 1,
+        schema: null,
+        table: 'orders',
+        columns: ['status', 'total'],
+      },
+    },
+  ]);
+});

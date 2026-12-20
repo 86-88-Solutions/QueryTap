@@ -1,5 +1,6 @@
 <script lang="ts">
   import { api, exportExtension, type ExportFormat, type QueryFilter } from '../lib/api';
+  import ExportPassword, { passwordReady } from '../lib/ExportPassword.svelte';
 
   let {
     filter,
@@ -14,6 +15,7 @@
   let busy = $state(false);
   let saved = $state('');
   let failure = $state('');
+  let password = $state<string | null>(null);
 
   const fileName = $derived(`${base}.${exportExtension[format]}`);
 
@@ -22,7 +24,7 @@
     failure = '';
     try {
       const ids = scope === 'selected' && selectedId !== undefined ? [selectedId] : [];
-      saved = await api.exportLog(filter, ids, format, fileName);
+      saved = await api.exportLog(filter, ids, format, fileName, password);
     } catch (e) {
       failure = String(e);
     }
@@ -53,8 +55,11 @@
     <label>
       <span class="label">File name</span>
       <input bind:value={base} aria-label="File name" />
-      <span class="muted">.{exportExtension[format]}, saved in your Downloads folder</span>
+      <span class="muted">
+        .{exportExtension[format]}{password === null ? '' : '.zip'}, saved in your Downloads folder
+      </span>
     </label>
+    <ExportPassword bind:password />
     <p class="muted">
       Values masked at capture time stay masked. Exports hold the statement, parameters, row count,
       error and issues, not result rows.
@@ -63,7 +68,13 @@
     {#if failure}<p role="alert">{failure}</p>{/if}
     <div class="actions">
       <button onclick={onclose}>{saved ? 'Close' : 'Cancel'}</button>
-      <button class="primary" disabled={busy || !base.trim()} onclick={save}>Export</button>
+      <button
+        class="primary"
+        disabled={busy || !base.trim() || !passwordReady(password)}
+        onclick={save}
+      >
+        Export
+      </button>
     </div>
   </div>
 </div>

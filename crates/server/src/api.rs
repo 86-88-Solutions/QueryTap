@@ -509,6 +509,13 @@ async fn call(
             }
             let ids: Vec<i64> = arg::<Option<Vec<i64>>>(&args, "ids")?.unwrap_or_default();
             let format: querytap_store::Format = arg(&args, "format")?;
+            // With a password the export leaves the server only inside an AES-256 ZIP.
+            let password: Option<String> =
+                arg::<Option<String>>(&args, "password")?.filter(|p| !p.is_empty());
+            if let Some(password) = &password {
+                querytap_store::check_export_password(password)
+                    .map_err(|e| Error::from(e.to_string()))?;
+            }
             let names = core.defs().into_iter().map(|d| (d.id, d.name)).collect();
             let mut out = Vec::new();
             querytap_store::export_queries(&mut out, format, names, &filter, &ids, |f| {
@@ -519,7 +526,17 @@ async fn call(
                 })
             })
             .map_err(store_err)?;
-            ok(json!({ "text": String::from_utf8_lossy(&out) }))
+            match password {
+                Some(password) => {
+                    let name: Option<String> = arg(&args, "name")?;
+                    let name = name.as_deref().unwrap_or("export");
+                    let zip =
+                        querytap_store::encrypt_zip(name, &out, &password).map_err(store_err)?;
+                    use base64::Engine;
+                    ok(json!({ "zip": base64::engine::general_purpose::STANDARD.encode(zip) }))
+                }
+                None => ok(json!({ "text": String::from_utf8_lossy(&out) })),
+            }
         }
         "inline_params" => {
             let sql: String = arg(&args, "sql")?;
@@ -533,11 +550,16 @@ async fn call(
         "ask_ai_preview" | "ask_ai" => {
             let request = crate::askai::request(&args)?;
             let query = request.query_id;
-            let engines: std::collections::HashMap<u64, Engine> =
-                core.defs().into_iter().map(|d| (d.id, d.engine)).collect();
-            let context = querytap_askai::context(
-                &core.store(),
-                |l| engines.get(&l).copied().unwrap_or_default(),
+            let topic = request.topic.label();
+            // Replay results hold unmasked statements and errors, like replay_status.
+            if request.topic == querytap_askai::Topic::Replay && caller.role < Role::Operator {
+                return Err(Error(
+                    StatusCode::FORBIDDEN,
+                    "Asking about replay results needs the operator role.".into(),
+                ));
+            }
+            let prompt = querytap_askai::topic_prompt(
+                core,
                 request,
                 |q| match &mask {
                     Some(mask) => mask.record(q),
@@ -547,10 +569,12 @@ async fn call(
                     Some(mask) => mask.json(p),
                     None => p,
                 },
-            )?;
-            let prompt = querytap_askai::build_prompt(&context);
+            )
+            .await
+            .map_err(Error::from)?;
             if command == "ask_ai_preview" {
-                return ok(prompt);
+                let settings = app.ask_ai.as_ref().map(|team| team.settings());
+                return ok(querytap_askai::Preview::new(prompt, settings));
             }
             let team = app.ask_ai.as_ref().ok_or_else(|| {
                 Error(
@@ -558,7 +582,10 @@ async fn call(
                     "This server has no team key for Ask AI.".into(),
                 )
             })?;
-            let detail = format!("query {}", query.unwrap_or_default());
+            let detail = match query {
+                Some(id) if topic == "query" => format!("query {id}"),
+                _ => topic.to_owned(),
+            };
             app.audit(&caller.name, "ask_ai", &detail, Some(&peer));
             let answer = team
                 .ask(&caller.name, &prompt, querytap_core::now_ms())
