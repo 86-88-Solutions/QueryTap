@@ -1,8 +1,11 @@
 <script lang="ts">
   import App from './App.svelte';
+  import LockGate from './LockGate.svelte';
   import StoreGate from './StoreGate.svelte';
 </script>
 
 <StoreGate>
-  <App />
+  <LockGate>
+    <App />
+  </LockGate>
 </StoreGate>
