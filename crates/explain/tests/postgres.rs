@@ -554,6 +554,9 @@ mod replay {
         db.batch_execute("create index on qt_replay (a)")
             .await
             .unwrap();
+        // Sets hint bits and the visibility map, so the lookups are index-only and stay far
+        // faster than the full scans, even on a busy runner.
+        db.batch_execute("vacuum qt_replay").await.unwrap();
         let after = run(session(per_call), false).await;
         let shape = &after.shapes[0];
         assert!(
