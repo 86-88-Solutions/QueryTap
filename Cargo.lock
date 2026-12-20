@@ -4078,20 +4078,15 @@ version = "0.6.0"
 dependencies = [
  "argon2",
  "base64 0.22.1",
- "block2",
  "futures-util",
  "getrandom 0.4.4",
  "keyring",
- "objc2",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-foundation",
- "objc2-local-authentication",
  "querytap-askai",
  "querytap-ca",
  "querytap-core",
  "querytap-explain",
  "querytap-mcp",
+ "querytap-os-auth",
  "querytap-proxy",
  "querytap-server",
  "querytap-store",
@@ -4110,9 +4105,6 @@ dependencies = [
  "tokio-rustls",
  "tokio-tungstenite",
  "tracing",
- "windows",
- "windows-future",
- "zbus",
 ]
 
 [[package]]
@@ -4218,6 +4210,22 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "querytap-os-auth"
+version = "0.6.0"
+dependencies = [
+ "block2",
+ "objc2",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-foundation",
+ "objc2-local-authentication",
+ "tokio",
+ "windows",
+ "windows-future",
+ "zbus",
 ]
 
 [[package]]
