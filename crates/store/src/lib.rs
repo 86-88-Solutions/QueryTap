@@ -19,7 +19,7 @@ mod tuning;
 mod users;
 mod writer;
 
-pub use access::{AuditEntry, Token};
+pub use access::{AuditCheck, AuditEntry, Token};
 pub use autoexplain::{AutoExplain, PlanEntry};
 pub use encryption::{Key, Kind, kind, prepare, wipe};
 pub use export::{Exporter, Format, export_queries, inline_params, iso_time};
@@ -215,6 +215,11 @@ const MIGRATIONS: &[&str] = &[
         hist blob not null,
         primary key (hour, listener, fingerprint)
     ) without rowid;
+",
+    r"
+    alter table audit_log add column prev_hash text;
+    alter table audit_log add column hash text;
+    create index audit_log_action on audit_log (action);
 ",
 ];
 

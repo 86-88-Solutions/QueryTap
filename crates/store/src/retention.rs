@@ -18,6 +18,14 @@ pub struct Retention {
     /// How long hourly totals per query shape stay. `None` keeps them until deleted.
     #[serde(default = "default_stats_days")]
     pub stats_days: Option<u32>,
+    /// How long audit log entries stay, apart from captures. `None` keeps them until deleted.
+    #[serde(default = "default_audit_days")]
+    pub audit_days: Option<u32>,
+}
+
+#[allow(clippy::unnecessary_wraps)]
+fn default_audit_days() -> Option<u32> {
+    Some(365)
 }
 
 #[allow(clippy::unnecessary_wraps)]
@@ -31,6 +39,7 @@ impl Default for Retention {
             max_age_days: Some(7),
             max_bytes: Some(10 << 30),
             stats_days: default_stats_days(),
+            audit_days: default_audit_days(),
         }
     }
 }
@@ -91,7 +100,9 @@ impl Store {
                 as u64;
             self.conn
                 .execute("delete from connections where closed_at < ?", [cutoff])?;
-            self.prune_audit(cutoff)?;
+        }
+        if let Some(days) = retention.audit_days {
+            self.prune_audit(now_ms.saturating_sub(u64::from(days) * DAY_MS))?;
         }
         if let Some(days) = retention.stats_days {
             let cutoff = now_ms.saturating_sub(u64::from(days) * DAY_MS);

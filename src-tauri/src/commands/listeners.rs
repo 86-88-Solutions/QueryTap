@@ -20,6 +20,24 @@ pub async fn save_listener(
     validate(&def)?;
     let restart = def.id == 0 || state.listeners.is_running(def.id);
     let saved = state.store().save_listener(&def).map_err(err)?;
+    crate::audit::record(
+        &state,
+        if def.id == 0 {
+            "listener.add"
+        } else {
+            "listener.edit"
+        },
+        format!(
+            "{} ({:?} on {}:{} to {}:{}, capture {:?})",
+            saved.name,
+            saved.engine,
+            saved.bind_host,
+            saved.bind_port,
+            saved.upstream_host,
+            saved.upstream_port,
+            saved.capture
+        ),
+    );
     if restart {
         let _ = state.start(&saved).await;
     }
@@ -33,8 +51,14 @@ pub async fn save_listener(
 
 #[tauri::command]
 pub async fn delete_listener(app: AppHandle, state: State<'_, AppState>, id: u64) -> CmdResult<()> {
+    let name = state
+        .defs()
+        .into_iter()
+        .find(|d| d.id == id)
+        .map_or_else(|| format!("listener {id}"), |d| d.name);
     state.listeners.stop(id).await;
     state.store().delete_listener(id).map_err(err)?;
+    crate::audit::record(&state, "listener.delete", name);
     listeners_changed(&app);
     Ok(())
 }
