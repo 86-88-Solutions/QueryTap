@@ -21,11 +21,19 @@ pub struct Retention {
     /// Local time of the daily compaction, `HH:MM`. `None` turns it off.
     #[serde(default = "default_compact_at")]
     pub compact_at: Option<String>,
+    /// How long audit log entries stay, apart from captures. `None` keeps them until deleted.
+    #[serde(default = "default_audit_days")]
+    pub audit_days: Option<u32>,
 }
 
 #[allow(clippy::unnecessary_wraps)]
 fn default_compact_at() -> Option<String> {
     Some("03:00".into())
+}
+
+#[allow(clippy::unnecessary_wraps)]
+fn default_audit_days() -> Option<u32> {
+    Some(365)
 }
 
 #[allow(clippy::unnecessary_wraps)]
@@ -40,6 +48,7 @@ impl Default for Retention {
             max_bytes: Some(10 << 30),
             stats_days: default_stats_days(),
             compact_at: default_compact_at(),
+            audit_days: default_audit_days(),
         }
     }
 }
@@ -113,7 +122,9 @@ impl Store {
                 as u64;
             self.conn
                 .execute("delete from connections where closed_at < ?", [cutoff])?;
-            self.prune_audit(cutoff)?;
+        }
+        if let Some(days) = retention.audit_days {
+            self.prune_audit(now_ms.saturating_sub(u64::from(days) * DAY_MS))?;
         }
         if let Some(days) = retention.stats_days {
             let cutoff = now_ms.saturating_sub(u64::from(days) * DAY_MS);

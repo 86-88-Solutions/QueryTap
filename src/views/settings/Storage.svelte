@@ -18,6 +18,12 @@
     { label: '1 year', value: 365 },
     { label: 'Until deleted', value: null },
   ];
+  const auditAges = [
+    { label: '90 days', value: 90 },
+    { label: '1 year', value: 365 },
+    { label: '2 years', value: 730 },
+    { label: 'Until deleted', value: null },
+  ];
   const caps = [
     { label: '1 GB', value: GB },
     { label: '10 GB', value: 10 * GB },
@@ -159,6 +165,17 @@
           onchange={(e) => update({ statsDays: statsAges[e.currentTarget.selectedIndex].value })}
         >
           {#each statsAges as age (age.label)}
+            <option value={age.value}>{age.label}</option>
+          {/each}
+        </select>
+      </label>
+      <label class="field">
+        <span class="label">Keep audit log for</span>
+        <select
+          value={storage.retention.auditDays}
+          onchange={(e) => update({ auditDays: auditAges[e.currentTarget.selectedIndex].value })}
+        >
+          {#each auditAges as age (age.label)}
             <option value={age.value}>{age.label}</option>
           {/each}
         </select>

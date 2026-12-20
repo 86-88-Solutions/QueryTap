@@ -2,6 +2,7 @@
 //! here and in the handler list in `lib.rs`.
 
 pub mod askai;
+pub mod audit;
 pub mod autoexplain;
 pub mod ca;
 pub mod explain;
