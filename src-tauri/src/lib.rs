@@ -33,8 +33,6 @@ pub fn run() {
             startup::start_fresh,
             lock::lock_status,
             lock::unlock,
-            lock::unlock_with_os,
-            lock::reset_lock_with_os,
             lock::wipe_locked_app,
             lock::lock_settings,
             lock::enable_lock,
