@@ -226,6 +226,12 @@ const MIGRATIONS: &[&str] = &[
     alter table audit_log add column hash text;
     create index audit_log_action on audit_log (action);
 ",
+    r"
+    alter table tokens add column last_used_from text;
+    alter table tokens add column old_hash text;
+    alter table tokens add column old_hash_until integer;
+    create unique index tokens_old_hash on tokens (old_hash);
+",
 ];
 
 /// The migration that adds the hourly totals, filled from the queries already stored.

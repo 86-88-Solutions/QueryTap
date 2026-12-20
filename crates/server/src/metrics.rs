@@ -84,6 +84,8 @@ pub struct Snapshot<'a> {
     pub store_bytes: Option<u64>,
     pub event_clients: usize,
     pub event_lagged: u64,
+    /// API tokens that expire within a week.
+    pub tokens_expiring: usize,
 }
 
 impl Metrics {
@@ -242,6 +244,13 @@ impl Metrics {
             "Times an event stream client fell behind and was told it lagged.",
         );
         let _ = writeln!(out, "querytap_event_lagged_total {}", s.event_lagged);
+        header(
+            &mut out,
+            "querytap_token_expiring",
+            "gauge",
+            "API tokens that expire within 7 days.",
+        );
+        let _ = writeln!(out, "querytap_token_expiring {}", s.tokens_expiring);
         out
     }
 }

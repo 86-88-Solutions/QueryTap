@@ -58,6 +58,19 @@
         {view.label}
       </button>
     {/each}
+    {#if session.remote && session.role === 'admin' && remote.expiringTokens.length > 0}
+      <button
+        class="expiring"
+        onclick={() => {
+          nav.settingsSection = 'tokens';
+          current = 'settings';
+        }}
+      >
+        {remote.expiringTokens.length === 1
+          ? '1 API token expires'
+          : `${remote.expiringTokens.length} API tokens expire`} this week
+      </button>
+    {/if}
     <button
       class="mode"
       class:remote={session.remote}
@@ -196,6 +209,21 @@
     color: var(--muted);
     font-weight: 400;
     text-align: left;
+  }
+
+  .expiring {
+    height: auto;
+    margin-top: auto;
+    padding: 8px;
+    border-color: var(--amber);
+    background: var(--amber-bg);
+    color: var(--amber);
+    font-weight: 400;
+    text-align: left;
+  }
+
+  .expiring + .mode {
+    margin-top: 8px;
   }
 
   .mode.remote {

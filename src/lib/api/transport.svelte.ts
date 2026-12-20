@@ -52,6 +52,10 @@ const SERVER_COMMANDS = new Set([
   'replay_start',
   'replay_cancel',
   // Admin
+  'tokens',
+  'create_token',
+  'rotate_token',
+  'revoke_token',
   'save_listener',
   'delete_listener',
   'set_masking',

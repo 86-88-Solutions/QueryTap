@@ -34,6 +34,12 @@ mcp = true
 # action = "hash"
 # listeners = []                 # listener ids; empty means all
 
+# API token expiry and rotation.
+# [api.tokens]
+# default_days = 90              # when no expiry is given. 0 means never
+# max_days = 365                 # the longest expiry allowed. Unset means no limit
+# rotate_grace_hours = 24        # how long the old secret works after a rotation
+
 # [metrics]
 # Serve /metrics without a token.
 # public = false

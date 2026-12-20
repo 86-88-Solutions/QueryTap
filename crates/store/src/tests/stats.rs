@@ -235,6 +235,10 @@ fn fills_hourly_totals_when_upgrading() {
             .conn
             .execute_batch(
                 "drop table query_stats_hourly;
+                 drop index tokens_old_hash;
+                 alter table tokens drop column last_used_from;
+                 alter table tokens drop column old_hash;
+                 alter table tokens drop column old_hash_until;
                  drop index audit_log_action;
                  alter table audit_log drop column prev_hash;
                  alter table audit_log drop column hash;

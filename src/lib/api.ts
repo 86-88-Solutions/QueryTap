@@ -15,6 +15,7 @@ import { statsApi } from './api/stats';
 import { timelineApi } from './api/timeline';
 import { storageApi } from './api/storage';
 import { serversApi } from './api/servers';
+import { tokensApi } from './api/tokens';
 import { tuningApi } from './api/tuning';
 export * from './api/askai';
 export * from './api/audit';
@@ -34,6 +35,7 @@ export * from './api/timeline';
 export * from './api/storage';
 export * from './api/servers';
 export * from './api/transport.svelte';
+export * from './api/tokens';
 export * from './api/tuning';
 
 // One file per feature in ./api. Add a feature's types and calls there, then list it here.
@@ -57,4 +59,5 @@ export const api = {
   ...planHistoryApi,
   ...indexesApi,
   ...replayApi,
+  ...tokensApi,
 };

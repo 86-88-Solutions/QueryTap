@@ -11,8 +11,8 @@
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use axum::extract::State;
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
+use axum::extract::{ConnectInfo, State};
 use axum::response::Response;
 use querytap_core::Notify;
 use querytap_store::{QueryFilter, QueryRecord};
@@ -22,6 +22,7 @@ use tokio::sync::broadcast;
 
 use crate::App;
 use crate::auth::Role;
+use crate::tls::Peer;
 use querytap_core::mask::ViewerMask;
 
 /// Batches a client may fall behind before it is told it lagged. Each batch holds up to 1,000
@@ -38,6 +39,8 @@ pub enum Event {
     ListenersChanged,
     /// A replay's status, for operators and admins.
     Replay(Utf8Bytes),
+    /// API tokens that expire within a week, for admins.
+    TokensExpiring(Utf8Bytes),
 }
 
 /// Queries stored together. The message every unmasked client gets is built once, by the
@@ -95,6 +98,13 @@ impl Hub {
         self.lagged.load(std::sync::atomic::Ordering::Relaxed)
     }
 
+    /// Tells admins which API tokens expire soon.
+    pub fn tokens_expiring(&self, tokens: &[querytap_store::Token]) {
+        let _ = self
+            .sender
+            .send(Event::TokensExpiring(tokens_expiring_text(tokens)));
+    }
+
     /// Clients on the event stream now.
     pub fn clients(&self) -> usize {
         self.sender.receiver_count()
@@ -127,11 +137,21 @@ struct Hello {
     after: Option<i64>,
 }
 
-pub async fn upgrade(State(app): State<Arc<App>>, ws: WebSocketUpgrade) -> Response {
-    ws.on_upgrade(move |socket| serve(app, socket))
+pub async fn upgrade(
+    State(app): State<Arc<App>>,
+    ConnectInfo(Peer(peer)): ConnectInfo<Peer>,
+    ws: WebSocketUpgrade,
+) -> Response {
+    ws.on_upgrade(move |socket| serve(app, socket, peer.ip().to_string()))
 }
 
-async fn serve(app: Arc<App>, mut socket: WebSocket) {
+fn tokens_expiring_text(tokens: &[querytap_store::Token]) -> Utf8Bytes {
+    json!({ "type": "tokens-expiring", "tokens": tokens })
+        .to_string()
+        .into()
+}
+
+async fn serve(app: Arc<App>, mut socket: WebSocket, address: String) {
     let hello = match tokio::time::timeout(HELLO, socket.recv()).await {
         Ok(Some(Ok(Message::Text(text)))) => match serde_json::from_str::<Hello>(&text) {
             Ok(hello) => hello,
@@ -139,10 +159,22 @@ async fn serve(app: Arc<App>, mut socket: WebSocket) {
         },
         _ => return,
     };
-    let Some(caller) = crate::auth::check(&app.core.store(), &hello.token, querytap_core::now_ms())
+    let now = querytap_core::now_ms();
+    let Some(caller) = crate::auth::check(&app.core.store(), &hello.token, now, Some(&address))
     else {
         return close(socket, "The token is unknown, revoked or expired.").await;
     };
+    // Admins hear about expiring tokens when they connect, then hourly.
+    if caller.role == Role::Admin {
+        let expiring = crate::auth::expiring(&app.core.store(), now);
+        if !expiring.is_empty()
+            && send_text(&mut socket, tokens_expiring_text(&expiring))
+                .await
+                .is_err()
+        {
+            return;
+        }
+    }
     // Viewers only ever see masked values.
     let mut mask = match caller.role {
         Role::Viewer => match ViewerMask::new(&app.core) {
@@ -219,6 +251,14 @@ async fn serve(app: Arc<App>, mut socket: WebSocket) {
                     Ok(Event::Replay(text)) => {
                         // Replay results hold unmasked statements and errors.
                         if caller.role >= Role::Operator
+                            && send_text(&mut socket, text).await.is_err()
+                        {
+                            return;
+                        }
+                        continue;
+                    }
+                    Ok(Event::TokensExpiring(text)) => {
+                        if caller.role == Role::Admin
                             && send_text(&mut socket, text).await.is_err()
                         {
                             return;

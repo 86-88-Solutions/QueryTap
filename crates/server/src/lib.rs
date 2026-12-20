@@ -52,6 +52,8 @@ pub(crate) struct App {
     pub mcp: bool,
     /// `/metrics` without a token.
     pub metrics_public: bool,
+    /// `[api.tokens]`: expiry and rotation.
+    pub tokens: config::TokenPolicy,
 }
 
 impl Server {
@@ -93,7 +95,12 @@ impl Server {
                 .map_err(|e| e.to_string())?;
         }
         let from_config = sync_listeners(&core, &config)?;
-        if let Some(path) = auth::bootstrap(&core.store(), dir, querytap_core::now_ms())? {
+        if let Some(path) = auth::bootstrap(
+            &core.store(),
+            &config.api.tokens,
+            dir,
+            querytap_core::now_ms(),
+        )? {
             info!("Wrote the first admin token to {path}. Keep it safe, then delete the file.");
         }
         let acceptor = match &config.api.tls {
@@ -120,6 +127,7 @@ impl Server {
             ask_ai,
             mcp: config.api.mcp,
             metrics_public: config.metrics.public,
+            tokens: config.api.tokens.clone(),
         });
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
         let service = api::router(state.clone()).into_make_service_with_connect_info::<tls::Peer>();
@@ -181,6 +189,10 @@ async fn housekeeping(app: Arc<App>) {
             Err(e) => warn!("Could not apply retention: {e}"),
         }
         let _ = store.prune_sessions(now);
+        let expiring = auth::expiring(&store, now);
+        if !expiring.is_empty() {
+            app.hub.tokens_expiring(&expiring);
+        }
     }
 }
 
