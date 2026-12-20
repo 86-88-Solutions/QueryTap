@@ -16,6 +16,8 @@ mcp = true
 # key = "/etc/querytap/api.key"
 # self_signed = true
 # names = ["querytap.internal"]
+# client_auth = "required"       # ask the app and scripts for a client certificate: off, optional or required
+# client_ca = "/etc/querytap/clients-ca.pem"  # unset: the server's own CA, used by `querytapd cert issue`
 
 # The capture store is encrypted. Its key is 64 hex digits in a file only the server user can read.
 # On first start querytapd writes one to store.key in data_dir. Back it up apart from store backups.

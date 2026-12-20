@@ -2,6 +2,7 @@
 
 mod access;
 mod autoexplain;
+mod certs;
 mod delete;
 mod encryption;
 mod export;
@@ -23,6 +24,7 @@ mod zipped;
 
 pub use access::{AuditCheck, AuditEntry, Token};
 pub use autoexplain::{AutoExplain, PlanEntry};
+pub use certs::ClientCertRecord;
 pub use delete::{DeleteScope, Deleted};
 pub use encryption::{Key, Kind, kind, prepare, wipe};
 pub use export::{Exporter, Format, export_queries, inline_params, iso_time};
@@ -233,6 +235,15 @@ const MIGRATIONS: &[&str] = &[
     alter table tokens add column old_hash text;
     alter table tokens add column old_hash_until integer;
     create unique index tokens_old_hash on tokens (old_hash);
+",
+    r"
+    create table client_certs (
+        serial text primary key,
+        name text not null,
+        issued_at integer,
+        expires_at integer,
+        revoked_at integer
+    );
 ",
 ];
 

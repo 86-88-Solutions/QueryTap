@@ -77,6 +77,11 @@ fn generate() -> Result<String, String> {
 
 /// `prefix` plus 32 random bytes in base62.
 pub fn random(prefix: &str) -> Result<String, String> {
+    Ok(format!("{prefix}{}", base62()?))
+}
+
+/// 32 random bytes in base62.
+pub fn base62() -> Result<String, String> {
     const ALPHABET: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
@@ -93,7 +98,7 @@ pub fn random(prefix: &str) -> Result<String, String> {
         digits.push(ALPHABET[rem as usize]);
     }
     digits.reverse();
-    Ok(format!("{prefix}{}", String::from_utf8_lossy(&digits)))
+    Ok(String::from_utf8_lossy(&digits).into_owned())
 }
 
 const DAY_MS: u64 = 24 * 60 * 60 * 1000;
@@ -201,26 +206,9 @@ pub fn bootstrap(
     // It follows the expiry policy too. `querytapd token create` makes a new one if it lapses.
     let (token, _) = create(store, policy, INITIAL_NAME, Role::Admin, None, now_ms)?;
     let path = data_dir.join(INITIAL_FILE);
-    write_private(&path, &token).map_err(|e| format!("Could not write {}: {e}", path.display()))?;
+    crate::write_private(&path, format!("{token}\n").as_bytes())
+        .map_err(|e| format!("Could not write {}: {e}", path.display()))?;
     Ok(Some(path.display().to_string()))
-}
-
-#[cfg(unix)]
-fn write_private(path: &Path, value: &str) -> std::io::Result<()> {
-    use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-    let _ = std::fs::remove_file(path);
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(path)?
-        .write_all(format!("{value}\n").as_bytes())
-}
-
-#[cfg(not(unix))]
-fn write_private(path: &Path, value: &str) -> std::io::Result<()> {
-    std::fs::write(path, format!("{value}\n"))
 }
 
 #[cfg(test)]

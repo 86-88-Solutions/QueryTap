@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import {
     api,
+    type CertificateFile,
     type ServerAuth,
     type ServerProbe,
     type ServerProfile,
@@ -21,6 +22,14 @@
   let auth = $state<ServerAuth>('token');
   let token = $state('');
   let trusted = $state(false);
+  // A client certificate, for a server with client_auth on
+  let certPath = $state('');
+  let certPassword = $state('');
+  /** The saved server whose certificate is being replaced. */
+  let editingCert = $state<number | null>(null);
+
+  const certificate = (): CertificateFile | null =>
+    certPath.trim() ? { path: certPath.trim(), password: certPassword } : null;
 
   const refresh = async () => (servers = await api.servers());
   onMount(refresh);
@@ -44,7 +53,7 @@
   async function check() {
     probe = undefined;
     await run(async () => {
-      probe = await api.probeServer(url);
+      probe = await api.probeServer(url, certificate());
       name = name || new URL(probe.url).hostname;
       auth = probe.sso ? 'sso' : 'token';
       trusted = false;
@@ -62,14 +71,28 @@
         auth,
         ca: p.ca?.der ?? null,
         caFingerprint: p.ca?.fingerprint ?? null,
+        clientCert: null,
       };
-      const saved = await api.saveServer(profile, auth === 'token' ? token : null);
+      const saved = await api.saveServer(profile, auth === 'token' ? token : null, certificate());
       if (auth === 'sso') await api.signInServer(saved.id);
       else await api.connectServer(saved.id);
       probe = undefined;
-      url = name = token = '';
+      url = name = token = certPath = certPassword = '';
     }, 'Connected.');
   }
+
+  const replaceCert = (p: ServerProfile) =>
+    run(async () => {
+      await api.saveServer(p, null, certificate());
+      editingCert = null;
+      certPath = certPassword = '';
+    }, `Saved the client certificate for ${p.name}. Connect again to use it.`);
+
+  const removeCert = (p: ServerProfile) =>
+    run(
+      () => api.saveServer({ ...p, clientCert: null }, null),
+      `Removed the client certificate for ${p.name}.`,
+    );
 
   const connect = (p: ServerProfile) =>
     run(
@@ -120,12 +143,48 @@
             {#if p.caFingerprint}
               <div class="muted fp">Pinned CA {p.caFingerprint}</div>
             {/if}
+            {#if p.clientCert}
+              <div class="muted">
+                Client certificate {p.clientCert.name}, serial
+                <code>{p.clientCert.serial}</code>, expires
+                {new Date(p.clientCert.expiresAtMs).toLocaleDateString()}
+              </div>
+            {/if}
+            {#if editingCert === p.id}
+              <div class="cert">
+                {@render certFields()}
+                <div class="actions">
+                  <button
+                    class="primary"
+                    disabled={busy || !certPath.trim()}
+                    onclick={() => replaceCert(p)}
+                  >
+                    Save certificate
+                  </button>
+                  <button disabled={busy} onclick={() => (editingCert = null)}>Cancel</button>
+                </div>
+              </div>
+            {/if}
           </div>
           <div class="actions">
             {#if remote.connected?.id !== p.id}
               <button disabled={busy} onclick={() => connect(p)}>
                 {p.auth === 'sso' ? 'Sign in' : 'Connect'}
               </button>
+            {/if}
+            {#if editingCert !== p.id}
+              <button
+                disabled={busy}
+                onclick={() => {
+                  editingCert = p.id;
+                  certPath = certPassword = '';
+                }}
+              >
+                {p.clientCert ? 'Replace certificate' : 'Add certificate'}
+              </button>
+            {/if}
+            {#if p.clientCert}
+              <button disabled={busy} onclick={() => removeCert(p)}>Remove certificate</button>
             {/if}
             <button
               class="danger"
@@ -150,6 +209,12 @@
     </label>
     <button disabled={busy || !url.trim()} onclick={check}>Check</button>
   </div>
+  {#if editingCert === null}
+    <details class="cert" open={!!certPath}>
+      <summary>Client certificate (only if the server asks for one)</summary>
+      {@render certFields()}
+    </details>
+  {/if}
   {#if probe}
     <p>QueryTap server {probe.version} answered at <code>{probe.url}</code>.</p>
     {#if probe.ca}
@@ -190,10 +255,32 @@
   {/if}
 </section>
 
+{#snippet certFields()}
+  <label class="field">
+    <span class="label">Certificate file (.p12)</span>
+    <input bind:value={certPath} placeholder="/path/to/laptop.p12" />
+  </label>
+  <label class="field">
+    <span class="label">File password</span>
+    <input type="password" bind:value={certPassword} autocomplete="off" />
+  </label>
+  <p class="muted">
+    From <code>querytapd cert issue</code>. The key goes to the OS keychain. A certificate never
+    replaces the token or sign-in.
+  </p>
+{/snippet}
+
 {#if status}<p role="status" class="muted">{status}</p>{/if}
 {#if error}<p role="alert" class="error">{error}</p>{/if}
 
 <style>
+  .cert {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 8px;
+  }
+
   section {
     display: flex;
     flex-direction: column;

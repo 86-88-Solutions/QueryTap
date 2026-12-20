@@ -335,3 +335,47 @@ async fn refuses_a_redirect_off_this_computer() {
     assert!(res.text().await.unwrap().contains("loopback"));
     server.shutdown().await;
 }
+
+#[tokio::test]
+async fn browser_routes_skip_a_required_client_certificate() {
+    let port = free_port();
+    let dir = std::env::temp_dir().join(format!("querytapd-sso-mtls-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let config = Config::parse(&format!(
+        "data_dir = {:?}\n[api]\nbind = \"127.0.0.1:{port}\"\n\
+         [api.tls]\nself_signed = true\nclient_auth = \"required\"\n[sso]\npreset = \"keycloak\"\n\
+         url = \"https://id.example.com/realms/x\"\npublic_url = \"https://127.0.0.1:{port}\"\n\
+         client_id = \"qt\"\nclient_secret = \"{}\"\ndefault_role = \"viewer\"",
+        dir.display().to_string(),
+        b64(&Sha256::digest(dir.display().to_string().as_bytes())),
+    ))
+    .unwrap();
+    let server = Server::start(config).await.unwrap();
+    let ca = std::fs::read(server.data_dir().join("local-ca.pem")).unwrap();
+    // A browser: the server CA, no client certificate.
+    let browser = reqwest::Client::builder()
+        .add_root_certificate(reqwest::Certificate::from_pem(&ca).unwrap())
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap();
+    let res = browser
+        .post(format!("https://127.0.0.1:{port}/v1/listeners"))
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status().as_u16(), 403);
+    assert!(res.text().await.unwrap().contains("client certificate"));
+    let challenge = b64(&Sha256::digest(b"v"));
+    let res = browser
+        .get(format!(
+            "https://127.0.0.1:{port}/v1/sso/start?redirect=http://evil.example/cb&state=s&challenge={challenge}"
+        ))
+        .send()
+        .await
+        .unwrap();
+    // The sign-in route answers itself: here it refuses the redirect, not the missing cert.
+    assert_eq!(res.status().as_u16(), 400);
+    assert!(res.text().await.unwrap().contains("loopback"));
+    server.shutdown().await;
+}

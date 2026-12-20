@@ -46,7 +46,34 @@ pub fn router(app: Arc<App>) -> Router {
     } else {
         router
     };
-    router.with_state(app)
+    router
+        .layer(axum::middleware::from_fn_with_state(
+            app.clone(),
+            needs_client_cert,
+        ))
+        .with_state(app)
+}
+
+/// The routes a browser opens during sign-in. A browser has no client certificate.
+const BROWSER_ROUTES: [&str; 2] = ["/v1/sso/start", "/v1/sso/callback"];
+
+/// With `client_auth = "required"` and sign-in on, the handshake lets clients without a
+/// certificate in for the browser routes. Everything else needs one.
+async fn needs_client_cert(
+    State(app): State<Arc<App>>,
+    ConnectInfo(peer): ConnectInfo<Peer>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    if app.cert_per_route && peer.cert.is_none() && !BROWSER_ROUTES.contains(&request.uri().path())
+    {
+        return Error(
+            StatusCode::FORBIDDEN,
+            "This server needs a client certificate.".into(),
+        )
+        .into_response();
+    }
+    next.run(request).await
 }
 
 pub struct Error(StatusCode, String);
@@ -85,7 +112,7 @@ async fn ready(State(app): State<Arc<App>>) -> Response {
 /// The server version. With a valid token it also says who the caller is.
 async fn info(
     State(app): State<Arc<App>>,
-    ConnectInfo(Peer(peer)): ConnectInfo<Peer>,
+    ConnectInfo(peer): ConnectInfo<Peer>,
     headers: HeaderMap,
 ) -> Json<Value> {
     let mut info = json!({
@@ -93,7 +120,7 @@ async fn info(
         "apiVersion": API_VERSION,
         "engines": [Engine::Postgres, Engine::MySql],
     });
-    if let Ok(caller) = authenticate(&app, &headers, peer) {
+    if let Ok(caller) = authenticate(&app, &headers, peer.addr) {
         info["caller"] = json!({ "name": caller.name, "role": caller.role });
     }
     Json(info)
@@ -102,11 +129,11 @@ async fn info(
 /// Prometheus metrics. Any token may read them, or anyone when `[metrics] public = true`.
 async fn metrics(
     State(app): State<Arc<App>>,
-    ConnectInfo(Peer(peer)): ConnectInfo<Peer>,
+    ConnectInfo(peer): ConnectInfo<Peer>,
     headers: HeaderMap,
 ) -> Response {
     if !app.metrics_public
-        && let Err(e) = authenticate(&app, &headers, peer)
+        && let Err(e) = authenticate(&app, &headers, peer.addr)
     {
         return e.into_response();
     }
@@ -193,7 +220,7 @@ struct Callback {
 /// The provider sends the browser here, and it goes on to the app.
 async fn sso_callback(
     State(app): State<Arc<App>>,
-    ConnectInfo(Peer(peer)): ConnectInfo<Peer>,
+    ConnectInfo(peer): ConnectInfo<Peer>,
     Query(back): Query<Callback>,
 ) -> Response {
     let sso = match sso(&app) {
@@ -213,10 +240,10 @@ async fn sso_callback(
         Ok(finished) => {
             if let Some(user) = &finished.user {
                 let detail = format!("{} as {}", sso.label(), user.role);
-                app.audit(&user.email, "sso.sign_in", &detail, Some(peer));
+                app.audit(&user.email, "sso.sign_in", &detail, Some(&peer));
             }
             if let Some((who, why)) = &finished.denied {
-                app.audit(who, "sso.denied", why, Some(peer));
+                app.audit(who, "sso.denied", why, Some(&peer));
             }
             Redirect::to(finished.redirect.as_str()).into_response()
         }
@@ -282,12 +309,12 @@ fn arg<T: DeserializeOwned>(args: &Map<String, Value>, name: &str) -> Result<T, 
 
 async fn call(
     State(app): State<Arc<App>>,
-    ConnectInfo(Peer(peer)): ConnectInfo<Peer>,
+    ConnectInfo(peer): ConnectInfo<Peer>,
     Path(command): Path<String>,
     headers: HeaderMap,
     body: Option<Json<Map<String, Value>>>,
 ) -> Reply {
-    let caller = authenticate(&app, &headers, peer)?;
+    let caller = authenticate(&app, &headers, peer.addr)?;
     if caller.role < auth::needed(&command) {
         return Err(Error(
             StatusCode::FORBIDDEN,
@@ -304,7 +331,7 @@ async fn call(
             crate::write::audit_detail(&crate::write::audit_args(&app.core, &command, &args));
         match result {
             Ok(value) => {
-                app.audit(&caller.name, &command, &detail, Some(peer));
+                app.audit(&caller.name, &command, &detail, Some(&peer));
                 return Ok(Json(value));
             }
             Err(e) => return Err(Error::from(e)),
@@ -559,7 +586,7 @@ async fn call(
                 Some(id) if topic == "query" => format!("query {id}"),
                 _ => topic.to_owned(),
             };
-            app.audit(&caller.name, "ask_ai", &detail, Some(peer));
+            app.audit(&caller.name, "ask_ai", &detail, Some(&peer));
             let answer = team
                 .ask(&caller.name, &prompt, querytap_core::now_ms())
                 .await
@@ -587,7 +614,7 @@ async fn call(
                 &caller.name,
                 "user.remove",
                 &format!("user {id}"),
-                Some(peer),
+                Some(&peer),
             );
             ok(json!({}))
         }
@@ -615,7 +642,7 @@ async fn call(
                 querytap_core::now_ms(),
             )?;
             let detail = format!("{} ({})", record.name, record.role);
-            app.audit(&caller.name, "token.create", &detail, Some(peer));
+            app.audit(&caller.name, "token.create", &detail, Some(&peer));
             ok(json!({ "token": token, "record": record }))
         }
         "rotate_token" => {
@@ -623,7 +650,7 @@ async fn call(
             let (token, record) =
                 auth::rotate(&core.store(), &app.tokens, id, querytap_core::now_ms())?;
             let detail = format!("token {id} ({})", record.name);
-            app.audit(&caller.name, "token.rotate", &detail, Some(peer));
+            app.audit(&caller.name, "token.rotate", &detail, Some(&peer));
             ok(json!({ "token": token, "record": record }))
         }
         "revoke_token" => {
@@ -638,7 +665,7 @@ async fn call(
                 &caller.name,
                 "token.revoke",
                 &format!("token {id}"),
-                Some(peer),
+                Some(&peer),
             );
             ok(json!({}))
         }

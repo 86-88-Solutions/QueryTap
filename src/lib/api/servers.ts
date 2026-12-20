@@ -11,7 +11,14 @@ export type ServerProfile = {
   /** The pinned server CA, base64 DER, when its certificate isn't publicly trusted. */
   ca: string | null;
   caFingerprint: string | null;
+  /** The client certificate shown to the server. Its key stays in the OS keychain. */
+  clientCert?: ClientCertInfo | null;
 };
+
+export type ClientCertInfo = { name: string; serial: string; expiresAtMs: number };
+
+/** A PKCS#12 (.p12) file from `querytapd cert issue`, with its password. */
+export type CertificateFile = { path: string; password: string };
 
 export type PresentedCa = { fingerprint: string; der: string };
 
@@ -44,9 +51,14 @@ export const SERVER_EVENT = 'server-changed';
 // These always run in the app: they manage the connection itself.
 export const serversApi = {
   servers: () => invoke<Servers>('servers'),
-  probeServer: (url: string) => invoke<ServerProbe>('probe_server', { url }),
-  saveServer: (profile: ServerProfile, token: string | null) =>
-    invoke<ServerProfile>('save_server', { profile, token }),
+  probeServer: (url: string, certificate: CertificateFile | null = null) =>
+    invoke<ServerProbe>('probe_server', { url, certificate }),
+  /** Without `profile.clientCert` and `certificate`, the server's certificate is removed. */
+  saveServer: (
+    profile: ServerProfile,
+    token: string | null,
+    certificate: CertificateFile | null = null,
+  ) => invoke<ServerProfile>('save_server', { profile, token, certificate }),
   deleteServer: (id: number) => invoke<void>('delete_server', { id }),
   connectServer: (id: number) => invoke<ConnectedServer>('connect_server', { id }),
   disconnectServer: () => invoke<void>('disconnect_server'),
