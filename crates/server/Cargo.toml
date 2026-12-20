@@ -12,6 +12,10 @@ publish = false
 name = "querytapd"
 path = "src/main.rs"
 
+[features]
+# Benchmarks only (bench/run.sh): a querytapd whose capture store is not encrypted.
+bench-plain-store = ["querytap-store/bench-plain"]
+
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
 base64 = "0.22"
