@@ -24,7 +24,9 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             id @ (START_ALL | STOP_ALL) => {
                 let (app, start) = (app.clone(), id == START_ALL);
                 tauri::async_runtime::spawn(async move {
-                    let state = app.state::<AppState>();
+                    let Some(state) = app.try_state::<AppState>() else {
+                        return;
+                    };
                     if start {
                         state.start_all(false).await;
                     } else {
@@ -58,7 +60,10 @@ pub fn refresh(app: &AppHandle) {
     let Some(tray) = app.tray_by_id(TRAY_ID) else {
         return;
     };
-    let statuses = app.state::<AppState>().statuses();
+    let Some(state) = app.try_state::<AppState>() else {
+        return;
+    };
+    let statuses = state.statuses();
     let running = statuses
         .iter()
         .filter(|s| s.state == State::Running)

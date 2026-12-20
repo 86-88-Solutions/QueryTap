@@ -11,13 +11,19 @@ function backend() {
   mockIPC((cmd, args) => {
     calls.push({ cmd, args });
     if (cmd === 'storage') {
-      return { path: '/data/app.querytap', retention, usage: { bytes: 2 * GB, queries: 1234 } };
+      return {
+        path: '/data/app.querytap',
+        retention,
+        usage: { bytes: 2 * GB, queries: 1234 },
+        encrypted: true,
+      };
     }
     if (cmd === 'set_retention') {
       retention = (args as { retention: typeof retention }).retention;
       return { queries: 5 };
     }
     if (cmd === 'prune_captures') return { queries: 0 };
+    if (cmd === 'change_store_key') return null;
   });
   return calls;
 }
@@ -60,4 +66,26 @@ test('asks before deleting all captures', async () => {
   await fireEvent.click(screen.getByText('Delete all captures'));
   await screen.findByText('Deleted all captures.');
   expect(calls.some((c) => c.cmd === 'clear_captures')).toBe(true);
+});
+
+test('shows encryption and changes the key after a confirm', async () => {
+  const { session } = await import('../../lib/api');
+  session.remote = false;
+  const calls = backend();
+  render(Storage);
+  expect(await screen.findByText('Yes, AES-256')).toBeTruthy();
+  await fireEvent.click(screen.getByRole('button', { name: 'Change key…' }));
+  expect(calls.some((c) => c.cmd === 'change_store_key')).toBe(false);
+  await fireEvent.click(screen.getByRole('button', { name: 'Re-encrypt with a new key' }));
+  await screen.findByText('Re-encrypted the store with a new key.');
+  expect(calls.some((c) => c.cmd === 'change_store_key')).toBe(true);
+});
+
+test('points to the server command in Remote mode', async () => {
+  const { session } = await import('../../lib/api');
+  session.remote = true;
+  backend();
+  render(Storage);
+  expect(await screen.findByText('querytapd store rekey')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Change key…' })).toBeNull();
 });

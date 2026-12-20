@@ -4,11 +4,12 @@ export type Retention = {
   maxAgeDays: number | null;
   maxBytes: number | null;
   statsDays: number | null;
+  auditDays: number | null;
 };
 
 export type Usage = { bytes: number; queries: number };
 
-export type Storage = { path: string; retention: Retention; usage: Usage };
+export type Storage = { path: string; retention: Retention; usage: Usage; encrypted: boolean };
 
 export type Pruned = { queries: number };
 

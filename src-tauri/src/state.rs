@@ -1,10 +1,6 @@
-use std::sync::Arc;
-
 use querytap_core::{Core, Notify};
 use querytap_store::QueryRecord;
-use tauri::{AppHandle, Emitter, Manager};
-
-use crate::keychain::Keychain;
+use tauri::{AppHandle, Emitter};
 
 pub use querytap_core::now_ms;
 
@@ -15,15 +11,8 @@ pub const REPLAY_EVENT: &str = "replay";
 
 pub type AppState = Core;
 
-/// Opens the engine in the app data folder, with secrets in the OS keychain.
-pub fn create(app: &AppHandle) -> Result<AppState, Box<dyn std::error::Error>> {
-    let dir = app.path().app_data_dir()?;
-    let notify = Arc::new(Window(app.clone()));
-    let rt = tauri::async_runtime::handle().inner().clone();
-    Core::new(&dir, Arc::new(Keychain), notify, rt)
-}
-
-struct Window(AppHandle);
+/// Tells the window about new queries, listener changes and replays.
+pub struct Window(pub AppHandle);
 
 impl Notify for Window {
     fn queries(&self, records: Vec<QueryRecord>) {

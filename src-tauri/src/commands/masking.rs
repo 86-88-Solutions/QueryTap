@@ -18,6 +18,7 @@ pub async fn set_masking(
 ) -> CmdResult<()> {
     masking.validate()?;
     state.store().set_masking(&masking).map_err(err)?;
+    crate::audit::record(&state, "masking.change", masking_detail(&masking));
     for def in state.defs() {
         if state.listeners.is_running(def.id) {
             let _ = state.start(&def).await;
@@ -47,15 +48,15 @@ pub async fn apply_masking(state: State<'_, AppState>) -> CmdResult<querytap_sto
         "checked {}, changed {}, dropped {}",
         done.checked, done.changed, done.dropped
     );
-    state
-        .store()
-        .audit(
-            crate::state::now_ms(),
-            "app",
-            "masking.apply",
-            &detail,
-            None,
-        )
-        .map_err(err)?;
+    crate::audit::record(&state, "masking.apply", detail);
     Ok(done)
+}
+
+/// The mode and how many rules. The rules themselves can name sensitive columns.
+fn masking_detail(masking: &MaskConfig) -> String {
+    let mode = serde_json::to_value(masking.mode)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_default();
+    format!("mode {mode}, {} rules", masking.rules.len())
 }

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api, type Retention, type Storage } from '../../lib/api';
+  import { api, session, type Retention, type Storage } from '../../lib/api';
+  import { storeApi } from '../../lib/store-api';
   import { formatBytes, formatCount } from '../../lib/format';
 
   const GB = 1024 ** 3;
@@ -16,6 +17,12 @@
     { label: '1 year', value: 365 },
     { label: 'Until deleted', value: null },
   ];
+  const auditAges = [
+    { label: '90 days', value: 90 },
+    { label: '1 year', value: 365 },
+    { label: '2 years', value: 730 },
+    { label: 'Until deleted', value: null },
+  ];
   const caps = [
     { label: '1 GB', value: GB },
     { label: '10 GB', value: 10 * GB },
@@ -26,6 +33,9 @@
   let storage = $state<Storage>();
   let confirming = $state(false);
   let status = $state('');
+  let rekeying = $state(false);
+  let changing = $state(false);
+  let keyStatus = $state('');
 
   const refresh = async () => (storage = await api.storage());
   onMount(refresh);
@@ -48,6 +58,20 @@
     confirming = false;
     status = 'Deleted all captures.';
     await refresh();
+  }
+
+  async function changeKey() {
+    keyStatus = '';
+    changing = true;
+    try {
+      await storeApi.changeKey();
+      keyStatus = 'Re-encrypted the store with a new key.';
+    } catch (e) {
+      keyStatus = `Could not change the key: ${e}`;
+    } finally {
+      changing = false;
+      rekeying = false;
+    }
   }
 
   const used = $derived(
@@ -73,6 +97,32 @@
   </section>
 
   <section class="panel">
+    <h2>Encryption</h2>
+    <div class="field">
+      <span class="label">Encrypted</span>
+      <span>{storage.encrypted ? 'Yes, AES-256' : 'No'}</span>
+    </div>
+    {#if session.remote}
+      <p class="muted">
+        The server keeps its own key. Its admin changes it with <code>querytapd store rekey</code>.
+      </p>
+    {:else}
+      <p class="muted">The key lives in the OS keychain. Captures stay unreadable without it.</p>
+      <div class="actions">
+        {#if rekeying}
+          <button onclick={changeKey} disabled={changing}>
+            {changing ? 'Re-encrypting…' : 'Re-encrypt with a new key'}
+          </button>
+          <button onclick={() => (rekeying = false)} disabled={changing}>Cancel</button>
+        {:else}
+          <button onclick={() => (rekeying = true)}>Change key…</button>
+        {/if}
+      </div>
+      {#if keyStatus}<p role="status" class="muted">{keyStatus}</p>{/if}
+    {/if}
+  </section>
+
+  <section class="panel">
     <h2>Retention</h2>
     <div class="grid">
       <label class="field">
@@ -93,6 +143,17 @@
           onchange={(e) => update({ statsDays: statsAges[e.currentTarget.selectedIndex].value })}
         >
           {#each statsAges as age (age.label)}
+            <option value={age.value}>{age.label}</option>
+          {/each}
+        </select>
+      </label>
+      <label class="field">
+        <span class="label">Keep audit log for</span>
+        <select
+          value={storage.retention.auditDays}
+          onchange={(e) => update({ auditDays: auditAges[e.currentTarget.selectedIndex].value })}
+        >
+          {#each auditAges as age (age.label)}
             <option value={age.value}>{age.label}</option>
           {/each}
         </select>

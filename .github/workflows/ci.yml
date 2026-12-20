@@ -94,6 +94,11 @@ jobs:
 
       # Adds the local CA to the runner's system trust store and, except on macOS, removes it again.
       # The runner is a throwaway VM with administrator rights and no prompt.
+      # Builds first, so the timeout below only covers the trust store. Testing one package
+      # unifies features differently, which rebuilds the vendored OpenSSL (slow on Windows).
+      - name: Build the trust store test
+        run: cargo test -p querytap-core --lib --locked --no-run
+
       - name: Trust and untrust the local CA
         timeout-minutes: 3
         run: cargo test -p querytap-core --lib --locked -- --ignored trusts_and_untrusts

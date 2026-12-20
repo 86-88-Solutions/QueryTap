@@ -7,6 +7,7 @@ use querytap_proxy::{Capture, ConnectionInfo, DbError, Event, Protocol, QueryEve
 use super::*;
 
 mod autoexplain;
+mod encryption;
 mod export;
 mod issues;
 mod listeners;
@@ -81,4 +82,8 @@ pub(super) fn issue_rules(store: &Store) -> Vec<Rule> {
         .iter()
         .flat_map(|q| q.issues.iter().map(|i| i.rule))
         .collect()
+}
+
+pub(super) fn test_key() -> Key {
+    Key::from_hex(&"ab".repeat(32)).unwrap()
 }

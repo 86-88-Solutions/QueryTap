@@ -53,8 +53,8 @@ pub fn needed(command: &str) -> Role {
     }
     match command {
         // The test box hashes any value with the server's key.
-        "tokens" | "create_token" | "revoke_token" | "audit_log" | "users" | "remove_user"
-        | "test_masking" => Role::Admin,
+        "tokens" | "create_token" | "revoke_token" | "audit_log" | "audit_actions"
+        | "verify_audit" | "users" | "remove_user" | "test_masking" => Role::Admin,
         // Replays hold unmasked statements and errors.
         "replay_preview" | "replay_status" => Role::Operator,
         _ => Role::Viewer,
@@ -193,6 +193,7 @@ mod tests {
         assert_eq!(Role::parse("operator").unwrap(), Role::Operator);
         assert!(Role::parse("root").is_err());
         assert_eq!(needed("audit_log"), Role::Admin);
+        assert_eq!(needed("verify_audit"), Role::Admin);
         assert_eq!(needed("queries"), Role::Viewer);
     }
 

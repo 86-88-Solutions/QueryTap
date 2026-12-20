@@ -93,7 +93,15 @@ impl Host for LocalHost {
                 .zip(self.token_hash.bytes())
                 .fold(0u8, |acc, (a, b)| acc | (a ^ b))
                 == 0;
+        if !same {
+            crate::audit::record(self.core(), "mcp.denied", "a call with a wrong token");
+        }
         same.then(|| "local".into())
+    }
+
+    /// Each tool call sends captured data to an AI assistant, so it goes in the audit log.
+    fn called(&self, _caller: &str, tool: &str) {
+        crate::audit::record(self.core(), "mcp.call", tool);
     }
 }
 
@@ -193,6 +201,7 @@ pub async fn new_mcp_token(app: AppHandle, state: State<'_, AppState>) -> Result
         .store()
         .set_setting(SETTINGS_KEY, &saved)
         .map_err(|e| e.to_string())?;
+    crate::audit::record(&state, "mcp.token_create", "the old token stopped working");
     restart(&app, &saved).await;
     Ok(token)
 }
