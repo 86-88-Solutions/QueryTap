@@ -29,6 +29,7 @@ pub use export::{Exporter, Format, export_queries, inline_params, iso_time};
 pub use issues::{IssueGroup, Rechecked};
 pub use listeners::ListenerDef;
 pub use locks::{Mapped, Wait};
+pub use masking::Rewritten;
 pub use querytap_detect::{Exclusion, Issue, Rule, Rules, RulesOverride, Tuning};
 pub use querytap_proxy::{CaptureLevel, MaskConfig, MaskMode};
 pub use retention::{Pruned, Retention, Usage};
@@ -226,6 +227,12 @@ const MIGRATIONS: &[&str] = &[
     alter table audit_log add column prev_hash text;
     alter table audit_log add column hash text;
     create index audit_log_action on audit_log (action);
+",
+    r"
+    alter table tokens add column last_used_from text;
+    alter table tokens add column old_hash text;
+    alter table tokens add column old_hash_until integer;
+    create unique index tokens_old_hash on tokens (old_hash);
 ",
 ];
 

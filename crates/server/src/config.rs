@@ -26,6 +26,9 @@ pub struct Config {
     pub metrics: Metrics,
     #[serde(default)]
     pub store: StoreConfig,
+    /// Masking rules kept in this file. They replace the saved rules on start and can't be
+    /// changed through the API.
+    pub masking: Option<querytap_proxy::MaskConfig>,
     /// Listeners kept in this file. They start with the server and can't be edited through the API.
     #[serde(default, rename = "listener")]
     pub listeners: Vec<ConfigListener>,
@@ -41,6 +44,43 @@ pub struct Api {
     /// The read-only MCP server at `/v1/mcp`. On by default. It needs a token like the rest.
     #[serde(default = "yes")]
     pub mcp: bool,
+    /// `[api.tokens]`: how long API tokens last.
+    #[serde(default)]
+    pub tokens: TokenPolicy,
+}
+
+/// `[api.tokens]`: expiry and rotation for API tokens.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TokenPolicy {
+    /// Days a new token lasts when no expiry is given. 0 means tokens never expire by default.
+    /// Capped at `max_days`.
+    #[serde(default = "default_token_days")]
+    pub default_days: u32,
+    /// The longest expiry anyone may set, in days. Unset means no limit and allows tokens that
+    /// never expire.
+    pub max_days: Option<u32>,
+    /// Hours the old secret keeps working after a rotation.
+    #[serde(default = "default_rotate_grace")]
+    pub rotate_grace_hours: u32,
+}
+
+fn default_token_days() -> u32 {
+    90
+}
+
+fn default_rotate_grace() -> u32 {
+    24
+}
+
+impl Default for TokenPolicy {
+    fn default() -> Self {
+        Self {
+            default_days: default_token_days(),
+            max_days: None,
+            rotate_grace_hours: default_rotate_grace(),
+        }
+    }
 }
 
 /// `[store]`: the encrypted capture store.
@@ -71,6 +111,7 @@ impl Default for Api {
             bind: default_api(),
             tls: None,
             mcp: true,
+            tokens: TokenPolicy::default(),
         }
     }
 }
@@ -199,6 +240,7 @@ impl Default for Config {
             ask_ai: None,
             metrics: Metrics::default(),
             store: StoreConfig::default(),
+            masking: None,
             listeners: Vec::new(),
         }
     }
@@ -356,6 +398,31 @@ mod tests {
         );
         assert_eq!(def.tls_mode, "verify");
         assert!(Config::parse("bogus = 1").is_err());
+    }
+
+    #[test]
+    fn masking_rules_parse_from_the_file() {
+        let config = Config::parse(
+            r#"
+            [masking]
+            mode = "rules"
+            [[masking.rules]]
+            name = "Emails"
+            match = { kind = "preset", value = "email" }
+            action = "hash"
+            [[masking.rules]]
+            match = { kind = "comment", value = "no-capture" }
+            action = "drop"
+            listeners = [2]
+            "#,
+        )
+        .unwrap();
+        let masking = config.masking.unwrap();
+        assert_eq!(masking.rules.len(), 2);
+        assert_eq!(masking.rules[0].action, querytap_proxy::MaskAction::Hash);
+        assert_eq!(masking.rules[1].listeners, [2]);
+        assert!(masking.rules[1].enabled);
+        masking.validate().unwrap();
     }
 
     #[test]

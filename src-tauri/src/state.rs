@@ -8,6 +8,8 @@ pub const QUERIES_EVENT: &str = "queries";
 pub const LISTENERS_EVENT: &str = "listeners-changed";
 /// A replay started, made progress or finished. The payload is its status.
 pub const REPLAY_EVENT: &str = "replay";
+/// API tokens on the connected server that expire within a week. Sent to admins.
+pub const TOKENS_EXPIRING_EVENT: &str = "tokens-expiring";
 
 pub type AppState = Core;
 

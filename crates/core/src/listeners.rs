@@ -52,7 +52,7 @@ impl Listeners {
                 engine: def.engine,
                 bind,
                 upstream: upstream_addr(def),
-                capture: Capture::new(def.capture, masking)?,
+                capture: Capture::for_listener(def.capture, masking, Some(def.id))?,
                 tls: tls_config(def)?,
                 client_tls: client_tls?,
                 waiting_after,

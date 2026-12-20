@@ -334,6 +334,108 @@ async fn tokens_roles_and_audit_log() {
 }
 
 #[tokio::test]
+async fn rotated_tokens_keep_working_for_the_grace_period() {
+    let server = Server::start(config("rotate", "")).await.unwrap();
+    let (_, made) = call(
+        &server,
+        "create_token",
+        json!({ "name": "ci", "role": "viewer" }),
+    )
+    .await;
+    let old = made["record"]["id"].clone();
+    let old_secret = made["token"].as_str().unwrap().to_owned();
+    // No expiry given: the 90 day default applies.
+    let expires = made["record"]["expiresAtMs"].as_u64().unwrap();
+    let created = made["record"]["createdAtMs"].as_u64().unwrap();
+    assert_eq!(expires - created, 90 * 86_400_000);
+
+    let (status, rotated) = call(&server, "rotate_token", json!({ "id": old })).await;
+    assert_eq!(status, 200, "{rotated}");
+    let new_secret = rotated["token"].as_str().unwrap();
+    assert_ne!(new_secret, old_secret);
+    assert!(rotated["record"]["oldSecretUntilMs"].is_u64());
+    for secret in [old_secret.as_str(), new_secret] {
+        let (status, _) = call_as(&server, Some(secret), "listeners", json!({})).await;
+        assert_eq!(status, 200);
+    }
+    let (_, tokens) = call(&server, "tokens", json!({})).await;
+    assert_eq!(tokens[1]["lastUsedFrom"], "127.0.0.1");
+    assert_eq!(
+        call(&server, "rotate_token", json!({ "id": 99 })).await.0,
+        400
+    );
+    let (_, log) = call(&server, "audit_log", json!({})).await;
+    assert_eq!(log[0]["action"], "token.rotate");
+    assert_eq!(log[0]["detail"], format!("token {old} (ci)"));
+    server.shutdown().await;
+
+    // With no grace period the old secret stops at once.
+    let server = Server::start(config("rotate-now", "[api.tokens]\nrotate_grace_hours = 0"))
+        .await
+        .unwrap();
+    let (_, made) = call(
+        &server,
+        "create_token",
+        json!({ "name": "ci", "role": "viewer", "expiresDays": 0 }),
+    )
+    .await;
+    assert!(made["record"]["expiresAtMs"].is_null(), "0 means never");
+    let old_secret = made["token"].as_str().unwrap().to_owned();
+    call(
+        &server,
+        "rotate_token",
+        json!({ "id": made["record"]["id"] }),
+    )
+    .await;
+    let (status, _) = call_as(&server, Some(&old_secret), "listeners", json!({})).await;
+    assert_eq!(status, 401);
+    server.shutdown().await;
+}
+
+#[tokio::test]
+async fn max_days_limits_token_expiry() {
+    let server = Server::start(config("max-days", "[api.tokens]\nmax_days = 30"))
+        .await
+        .unwrap();
+    for days in [json!(0), json!(31)] {
+        let (status, error) = call(
+            &server,
+            "create_token",
+            json!({ "name": "ci", "role": "viewer", "expiresDays": days }),
+        )
+        .await;
+        assert_eq!(status, 400);
+        assert_eq!(
+            error["error"],
+            "Tokens must expire within 30 days on this server."
+        );
+    }
+    let (status, _) = call(
+        &server,
+        "create_token",
+        json!({ "name": "ci", "role": "viewer", "expiresDays": 3 }),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let metrics = reqwest::Client::new()
+        .get(format!("http://{}/metrics", server.addr))
+        .bearer_auth(admin(&server))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(metrics.contains("querytap_token_expiring 1"), "{metrics}");
+    let mut socket = events(&server, json!({ "token": admin(&server) })).await;
+    let event = next(&mut socket).await;
+    assert_eq!(event["type"], "tokens-expiring");
+    assert_eq!(event["tokens"][0]["name"], "ci");
+    drop(socket);
+    server.shutdown().await;
+}
+
+#[tokio::test]
 #[ignore = "needs PostgreSQL in QUERYTAP_TEST_PG"]
 async fn captures_postgres_queries() {
     let url = std::env::var("QUERYTAP_TEST_PG").expect("set QUERYTAP_TEST_PG");

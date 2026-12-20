@@ -424,7 +424,9 @@ impl Session {
                     Some(Pending::Execute(_)) => {
                         if let Some(Pending::Execute(mut exec)) = self.pending.pop_front() {
                             exec.command = Some(tag);
-                            emit(self.finish(exec));
+                            if let Some(event) = self.finish(exec) {
+                                emit(event);
+                            }
                         }
                     }
                     Some(Pending::Query(exec)) => {
@@ -436,8 +438,9 @@ impl Session {
             (b's', _) => {
                 if let Some(Pending::Execute(_)) = self.pending.front()
                     && let Some(Pending::Execute(exec)) = self.pending.pop_front()
+                    && let Some(event) = self.finish(exec)
                 {
-                    emit(self.finish(exec));
+                    emit(event);
                 }
             }
             (b'I', _) => {
@@ -466,7 +469,9 @@ impl Session {
                 while let Some(pending) = self.pending.pop_front() {
                     match pending {
                         Pending::Query(exec) => {
-                            emit(self.finish(exec));
+                            if let Some(event) = self.finish(exec) {
+                                emit(event);
+                            }
                             break;
                         }
                         Pending::Sync | Pending::FunctionCall => break,
@@ -507,14 +512,17 @@ impl Session {
         };
         if let Some(mut exec) = exec {
             exec.error = Some(error);
-            emit(self.finish(exec));
+            if let Some(event) = self.finish(exec) {
+                emit(event);
+            }
         }
         while !matches!(self.pending.front(), None | Some(Pending::Sync)) {
             self.pending.pop_front();
         }
     }
 
-    fn finish(&self, mut exec: Exec) -> Event {
+    /// The query event, or `None` when a masking rule drops the statement.
+    fn finish(&self, mut exec: Exec) -> Option<Event> {
         let rows = exec
             .command
             .as_deref()
@@ -529,8 +537,8 @@ impl Session {
                 self.capture
                     .response(names, std::mem::take(&mut exec.rows), exec.rows_truncated)
             });
-        let (sql, params) = self.capture.query(exec.sql, exec.params);
-        Event::Query(QueryEvent {
+        let (sql, params) = self.capture.query(exec.sql, exec.params)?;
+        Some(Event::Query(QueryEvent {
             listener: self.listener,
             connection: self.connection,
             started_at_ms: to_ms(exec.started_at),
@@ -547,7 +555,7 @@ impl Session {
             idle_in_txn_ms: exec.idle_in_txn_ms,
             params_hash: exec.params_hash,
             parsed: exec.parsed,
-        })
+        }))
     }
 }
 

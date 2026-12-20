@@ -92,6 +92,8 @@ pub fn run() {
             commands::ca::untrust_ca,
             commands::masking::masking,
             commands::masking::set_masking,
+            commands::masking::test_masking,
+            commands::masking::apply_masking,
             commands::explain::explain_login,
             commands::explain::explain_writes,
             commands::explain::explain_query,

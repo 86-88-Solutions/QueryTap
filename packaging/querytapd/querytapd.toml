@@ -22,6 +22,24 @@ mcp = true
 # [store]
 # key_file = "/etc/querytap/store.key"   # or QUERYTAP_STORE_KEY_FILE; QUERYTAP_STORE_KEY holds the key itself
 
+# Masking rules. When this section is here, it replaces the saved rules on start and the API
+# can't change them. Actions: mask, keep_last4, hash, drop. Matches: column_equals,
+# column_contains, column_regex, value_regex, comment, or preset (email, card, iban, jwt,
+# cloud_key, phone, us_ssn, uk_nino).
+# [masking]
+# mode = "rules"                 # rules, all or off
+# [[masking.rules]]
+# name = "Emails"
+# match = { kind = "preset", value = "email" }
+# action = "hash"
+# listeners = []                 # listener ids; empty means all
+
+# API token expiry and rotation.
+# [api.tokens]
+# default_days = 90              # when no expiry is given. 0 means never
+# max_days = 365                 # the longest expiry allowed. Unset means no limit
+# rotate_grace_hours = 24        # how long the old secret works after a rotation
+
 # [metrics]
 # Serve /metrics without a token.
 # public = false

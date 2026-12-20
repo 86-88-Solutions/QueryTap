@@ -9,7 +9,10 @@ pub mod pg;
 mod tags;
 mod tls;
 
-pub use capture::{Capture, CaptureLevel, MAX_RESPONSE_ROWS, MaskConfig, MaskMode};
+pub use capture::{
+    Action as MaskAction, Capture, CaptureLevel, MAX_RESPONSE_ROWS, MaskConfig, MaskMode, MaskRule,
+    MaskTrace, Match as MaskMatch, Preset as MaskPreset,
+};
 pub use event::{
     ConnectionInfo, DbError, Event, EventSink, Protocol, QueryEvent, Response, channel,
 };

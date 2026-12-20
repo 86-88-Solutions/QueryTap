@@ -35,6 +35,7 @@ pub const ADMIN: &[&str] = &[
     "save_listener",
     "delete_listener",
     "set_masking",
+    "apply_masking",
     "set_retention",
     "prune_captures",
     "clear_captures",
@@ -216,12 +217,16 @@ pub async fn run(app: &App, who: &str, command: &str, args: &Args) -> Result<Val
             Ok(json!(null))
         }
         "set_masking" => {
+            if app.masking_from_config {
+                return Err("Masking comes from the server's config file. Change it there.".into());
+            }
             let masking: MaskConfig = arg(args, "masking")?;
             masking.validate()?;
             core.store().set_masking(&masking).map_err(store_err)?;
             restart_running(core, |_| true).await;
             Ok(json!(null))
         }
+        "apply_masking" => to_value(querytap_core::mask::apply_to_stored(core)?),
         "set_retention" => {
             let retention: Retention = arg(args, "retention")?;
             let store = core.store();

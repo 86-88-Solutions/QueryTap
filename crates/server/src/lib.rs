@@ -44,12 +44,16 @@ pub(crate) struct App {
     pub data_dir: PathBuf,
     /// Names of the listeners that come from the config file.
     pub from_config: HashSet<String>,
+    /// The masking rules come from the config file.
+    pub masking_from_config: bool,
     pub hub: Arc<events::Hub>,
     pub sso: Option<sso::Sso>,
     pub ask_ai: Option<askai::TeamKey>,
     pub mcp: bool,
     /// `/metrics` without a token.
     pub metrics_public: bool,
+    /// `[api.tokens]`: expiry and rotation.
+    pub tokens: config::TokenPolicy,
 }
 
 impl Server {
@@ -84,8 +88,19 @@ impl Server {
             Ok(e) => store_key::open_error(*e),
             Err(e) => format!("Could not open the store in {}: {e}", dir.display()),
         })?;
+        if let Some(masking) = &config.masking {
+            masking.validate().map_err(|e| format!("[masking]: {e}"))?;
+            core.store()
+                .set_masking(masking)
+                .map_err(|e| e.to_string())?;
+        }
         let from_config = sync_listeners(&core, &config)?;
-        if let Some(path) = auth::bootstrap(&core.store(), dir, querytap_core::now_ms())? {
+        if let Some(path) = auth::bootstrap(
+            &core.store(),
+            &config.api.tokens,
+            dir,
+            querytap_core::now_ms(),
+        )? {
             info!("Wrote the first admin token to {path}. Keep it safe, then delete the file.");
         }
         let acceptor = match &config.api.tls {
@@ -106,11 +121,13 @@ impl Server {
             core,
             data_dir: dir.clone(),
             from_config,
+            masking_from_config: config.masking.is_some(),
             hub,
             sso,
             ask_ai,
             mcp: config.api.mcp,
             metrics_public: config.metrics.public,
+            tokens: config.api.tokens.clone(),
         });
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
         let service = api::router(state.clone()).into_make_service_with_connect_info::<tls::Peer>();
@@ -172,6 +189,10 @@ async fn housekeeping(app: Arc<App>) {
             Err(e) => warn!("Could not apply retention: {e}"),
         }
         let _ = store.prune_sessions(now);
+        let expiring = auth::expiring(&store, now);
+        if !expiring.is_empty() {
+            app.hub.tokens_expiring(&expiring);
+        }
     }
 }
 
