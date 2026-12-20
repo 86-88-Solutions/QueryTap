@@ -83,7 +83,8 @@ fn open(app: &AppHandle) -> Result<Core, StoreStatus> {
         .map_err(|e| failed(e.to_string(), false))?;
     std::fs::create_dir_all(&dir).map_err(|e| failed(e.to_string(), false))?;
     let path = store_path(&dir);
-    if dir.join(WIPE_MARKER).exists() {
+    let wiped = dir.join(WIPE_MARKER).exists();
+    if wiped {
         wipe(&dir).map_err(|e| failed(format!("QueryTap could not wipe its data: {e}"), false))?;
     }
     let key = store_key::get(&Keychain, &path).map_err(|e| match e {
@@ -103,7 +104,7 @@ fn open(app: &AppHandle) -> Result<Core, StoreStatus> {
     set(app, StoreStatus::Opening);
     let notify = Arc::new(Window(app.clone()));
     let rt = tauri::async_runtime::handle().inner().clone();
-    Core::new(&dir, &key, Arc::new(Keychain), notify, rt).map_err(|e| {
+    let core = Core::new(&dir, &key, Arc::new(Keychain), notify, rt).map_err(|e| {
         match e.downcast_ref::<querytap_store::Error>() {
             Some(querytap_store::Error::WrongKey) => failed(
                 "The key in the OS keychain does not open the capture store.".into(),
@@ -114,7 +115,21 @@ fn open(app: &AppHandle) -> Result<Core, StoreStatus> {
                 false,
             ),
         }
-    })
+    })?;
+    if wiped {
+        // The old log went with the store, so the fresh one starts by saying why.
+        let entry = core.store().audit(
+            crate::state::now_ms(),
+            crate::audit::ACTOR,
+            "store.wipe",
+            "Wiped all data and replaced the store key",
+            None,
+        );
+        if let Err(e) = entry {
+            tracing::warn!("Could not write the audit entry for store.wipe: {e}");
+        }
+    }
+    Ok(core)
 }
 
 /// Left in the data folder by Wipe all data, so the next start wipes before it opens.
