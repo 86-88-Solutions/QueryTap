@@ -12,6 +12,7 @@ const OPEN: &str = "open";
 const START_ALL: &str = "start-all";
 const STOP_ALL: &str = "stop-all";
 const QUIT: &str = "quit";
+const LOCK: &str = "lock";
 
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
     TrayIconBuilder::with_id(TRAY_ID)
@@ -21,10 +22,13 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(cfg!(target_os = "macos"))
         .on_menu_event(|app, event| match event.id().as_ref() {
             OPEN => crate::show_main_window(app),
-            id @ (START_ALL | STOP_ALL) => {
+            LOCK => crate::lock::lock(app, "Locked from the tray"),
+            id @ (START_ALL | STOP_ALL) if !shows_locked(app) => {
                 let (app, start) = (app.clone(), id == START_ALL);
                 tauri::async_runtime::spawn(async move {
-                    let state = app.state::<AppState>();
+                    let Some(state) = app.try_state::<AppState>() else {
+                        return;
+                    };
                     if start {
                         state.start_all(false).await;
                     } else {
@@ -58,7 +62,17 @@ pub fn refresh(app: &AppHandle) {
     let Some(tray) = app.tray_by_id(TRAY_ID) else {
         return;
     };
-    let statuses = app.state::<AppState>().statuses();
+    if shows_locked(app) {
+        let _ = tray.set_tooltip(Some("QueryTap: locked"));
+        if let Ok(menu) = locked_menu(app) {
+            let _ = tray.set_menu(Some(menu));
+        }
+        return;
+    }
+    let Some(state) = app.try_state::<AppState>() else {
+        return;
+    };
+    let statuses = state.statuses();
     let running = statuses
         .iter()
         .filter(|s| s.state == State::Running)
@@ -70,6 +84,38 @@ pub fn refresh(app: &AppHandle) {
     if let Ok(menu) = menu(app, &statuses) {
         let _ = tray.set_menu(Some(menu));
     }
+}
+
+fn shows_locked(app: &AppHandle) -> bool {
+    app.try_state::<crate::lock::Lock>()
+        .is_some_and(|lock| lock.shows_locked())
+}
+
+/// While locked the tray names no listeners and offers only the way back in.
+fn locked_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
+    let menu = Menu::new(app)?;
+    menu.append(&MenuItem::new(
+        app,
+        "QueryTap is locked",
+        false,
+        None::<&str>,
+    )?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        OPEN,
+        "Unlock…",
+        true,
+        None::<&str>,
+    )?)?;
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        QUIT,
+        "Quit QueryTap",
+        true,
+        None::<&str>,
+    )?)?;
+    Ok(menu)
 }
 
 fn menu(app: &AppHandle, statuses: &[ListenerStatus]) -> tauri::Result<Menu<Wry>> {
@@ -111,6 +157,18 @@ fn menu(app: &AppHandle, statuses: &[ListenerStatus]) -> tauri::Result<Menu<Wry>
         None::<&str>,
     )?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
+    if app
+        .try_state::<crate::lock::Lock>()
+        .is_some_and(|lock| lock.enabled())
+    {
+        menu.append(&MenuItem::with_id(
+            app,
+            LOCK,
+            "Lock QueryTap",
+            true,
+            None::<&str>,
+        )?)?;
+    }
     menu.append(&MenuItem::with_id(
         app,
         QUIT,

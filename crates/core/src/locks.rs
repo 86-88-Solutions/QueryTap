@@ -111,7 +111,7 @@ async fn lookup(
     let Some(def) = def.filter(|_| config.enabled) else {
         return Ok(());
     };
-    let capture = Capture::new(def.capture, &masking)?;
+    let capture = Capture::for_listener(def.capture, &masking, Some(def.id))?;
     let password = crate::autoexplain::password(secrets, wait.listener)?
         .ok_or("no password saved for the EXPLAIN login")?;
     let engine = def.engine;

@@ -1,5 +1,7 @@
 <script lang="ts">
+  import AppLock from './settings/AppLock.svelte';
   import AskAi from './settings/AskAi.svelte';
+  import AuditLog from './settings/AuditLog.svelte';
   import AutoExplain from './settings/AutoExplain.svelte';
   import Capture from './settings/Capture.svelte';
   import Mcp from './settings/Mcp.svelte';
@@ -14,12 +16,14 @@
 
   // `role`: what a server account needs to change the section. The app's own settings
   // (server, Ask AI, updates) need none.
+  // `hidden`: only accounts with `role` can see the section at all.
   const all: {
     id: string;
     label: string;
     role?: Role;
     local?: boolean;
     adminOnServer?: boolean;
+    hidden?: boolean;
   }[] = [
     { id: 'server', label: 'Server' },
     { id: 'storage', label: 'Storage and retention', role: 'admin' },
@@ -29,17 +33,21 @@
     // The server's API tokens. Only admins on a server may see them.
     { id: 'tokens', label: 'API tokens', adminOnServer: true },
     { id: 'askai', label: 'Ask AI' },
+    { id: 'audit', label: 'Audit log', role: 'admin', hidden: true },
     // The local CA and the OS trust store belong to this computer.
     { id: 'tls', label: 'TLS and local CA', local: true },
     // Local MCP serves this computer's captures. A server has its own at /v1/mcp.
     { id: 'mcp', label: 'MCP', local: true },
+    // The lock guards this app, whichever store it shows.
+    { id: 'lock', label: 'App lock' },
     { id: 'updates', label: 'Updates' },
   ];
   const sections = $derived(
     all.filter(
       (s) =>
         !(s.local && session.remote) &&
-        !(s.adminOnServer && !(session.remote && session.role === 'admin')),
+        !(s.adminOnServer && !(session.remote && session.role === 'admin')) &&
+        !(s.hidden && s.role && !can(s.role)),
     ),
   );
   const locked = $derived.by(() => {
@@ -87,10 +95,14 @@
         <Tokens />
       {:else if current === 'askai'}
         <AskAi />
+      {:else if current === 'audit'}
+        <AuditLog />
       {:else if current === 'tls'}
         <TlsCa />
       {:else if current === 'mcp'}
         <Mcp />
+      {:else if current === 'lock'}
+        <AppLock />
       {:else if current === 'updates'}
         <Updates />
       {/if}

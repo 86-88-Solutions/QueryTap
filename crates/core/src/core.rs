@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use querytap_proxy::EventSink;
-use querytap_store::{ListenerDef, QueryRecord, Store};
+use querytap_store::{Key, ListenerDef, QueryRecord, Store};
 use tokio::runtime::Handle;
 
 use crate::ca::CaStore;
@@ -33,15 +33,22 @@ pub struct Core {
     rt: Handle,
 }
 
+/// The capture store file in a data folder.
+pub fn store_path(dir: &Path) -> std::path::PathBuf {
+    dir.join("captures.db")
+}
+
 impl Core {
-    /// Opens the store in `dir` and starts the writer. Lookups run on `rt`.
+    /// Opens the encrypted store in `dir` with `key` and starts the writer. Lookups run on `rt`.
+    /// A plain store from before encryption needs [`querytap_store::prepare`] first.
     pub fn new(
         dir: &Path,
+        key: &Key,
         secrets: Arc<dyn Secrets>,
         notify: Arc<dyn Notify>,
         rt: Handle,
     ) -> Result<Self, Box<dyn std::error::Error>> {
-        let store = Store::open(&dir.join("captures.db"))?;
+        let store = Store::open(&store_path(dir), key)?;
         store.prune(now_ms())?;
         let store = Arc::new(Mutex::new(store));
         let (sink, events) = querytap_proxy::channel(EVENT_CAPACITY);
@@ -82,6 +89,20 @@ impl Core {
 
     pub fn store(&self) -> MutexGuard<'_, Store> {
         self.store.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Deletes captures and cleans up after them. A finished replay's report goes too, since
+    /// it holds captured statements.
+    pub fn delete_captures(
+        &self,
+        scope: &querytap_store::DeleteScope,
+    ) -> Result<querytap_store::Deleted, String> {
+        let deleted = self
+            .store()
+            .delete_captures(scope)
+            .map_err(|e| e.to_string())?;
+        self.forget_finished_replay();
+        Ok(deleted)
     }
 
     pub fn defs(&self) -> Vec<ListenerDef> {

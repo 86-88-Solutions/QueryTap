@@ -164,6 +164,8 @@ pub async fn ask_ai(
     if !settings.complete() && remote.is_connected().await {
         let args = serde_json::json!({ "request": request });
         let answer = crate::remote::call(&app, &state, &remote, "ask_ai", args).await?;
+        let server = remote.connected_url().await.unwrap_or_default();
+        crate::audit::record(&state, "ask_ai.send", format!("team key on {server}"));
         return Ok(answer.as_str().unwrap_or_default().to_owned());
     }
     if !settings.complete() {
@@ -175,5 +177,18 @@ pub async fn ask_ai(
         None
     };
     let prompt = prompt(&app, &state, request).await?;
+    crate::audit::record(
+        &state,
+        "ask_ai.send",
+        format!(
+            "{} at {}, model {}, {} bytes",
+            settings
+                .kind
+                .map_or_else(|| "?".into(), |k| format!("{k:?}")),
+            settings.base_url,
+            settings.model,
+            prompt.system.len() + prompt.user.len()
+        ),
+    );
     askai::ask(&settings, key.as_deref(), &prompt).await
 }
