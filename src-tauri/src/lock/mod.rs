@@ -2,7 +2,7 @@
 //! Hello unlocks it. While locked, every command but the few the lock screen needs is refused
 //! and no captures reach the window. Listeners and the local MCP server keep running.
 
-mod os;
+use querytap_os_auth as os;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;

@@ -1,5 +1,8 @@
 //! What the OS offers the app lock: its own sign-in check (Touch ID, Windows Hello) and whether
 //! the screen is locked. Linux has neither sign-in check, so the passphrase is the only way in.
+//!
+//! The macOS and Windows modules call OS APIs that Rust marks unsafe. This crate is the only
+//! place in the workspace where that is allowed, and each block says why it is sound.
 
 /// What the check is for. Unlocking uses biometrics alone, so a passphrase stays the fallback.
 /// Resetting a forgotten passphrase accepts the computer's own password too.
@@ -41,6 +44,7 @@ pub async fn screen_locked() -> bool {
 }
 
 #[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
 mod imp {
     use std::ffi::c_void;
     use std::sync::mpsc;
@@ -62,16 +66,23 @@ mod imp {
     }
 
     pub fn available(check: Check) -> bool {
+        // SAFETY: LAContext::new has no preconditions. canEvaluatePolicy takes a valid policy
+        // and only reads it.
         let context = unsafe { LAContext::new() };
+        // SAFETY: see above.
         unsafe { context.canEvaluatePolicy_error(policy(check)) }.is_ok()
     }
 
     pub fn verify(check: Check, reason: &str, _window: Option<isize>) -> Result<bool, String> {
+        // SAFETY: LAContext::new has no preconditions.
         let context = unsafe { LAContext::new() };
         let (tx, rx) = mpsc::channel();
         let reply = RcBlock::new(move |ok: Bool, _error: *mut NSError| {
             let _ = tx.send(ok.as_bool());
         });
+        // SAFETY: the reason string and the reply block are valid, reference counted objects
+        // that the framework retains for as long as it needs them. The block only sends a bool
+        // on a channel, which is safe from any thread.
         unsafe {
             context.evaluatePolicy_localizedReason_reply(
                 policy(check),
@@ -87,16 +98,21 @@ mod imp {
             return false;
         };
         let key = CFString::from_static_str("CGSSessionScreenIsLocked");
+        // SAFETY: the key is a live CFString, as CFDictionary keys must be. The returned
+        // pointer is borrowed from `session`, which outlives its use below.
         let value = unsafe { session.value((&*key as *const CFString).cast::<c_void>()) };
         if value.is_null() {
             return false;
         }
         // The key only appears while locked, and then holds true.
+        // SAFETY: the value is non-null and, for this key, always a CFBoolean owned by
+        // `session`.
         unsafe { &*value.cast::<CFBoolean>() }.as_bool()
     }
 }
 
 #[cfg(windows)]
+#[allow(unsafe_code)]
 mod imp {
     use windows::Security::Credentials::UI::{
         UserConsentVerificationResult, UserConsentVerifier, UserConsentVerifierAvailability,
@@ -125,6 +141,8 @@ mod imp {
                 let interop =
                     windows::core::factory::<UserConsentVerifier, IUserConsentVerifierInterop>()
                         .map_err(|e| e.to_string())?;
+                // SAFETY: `hwnd` is the app window's own handle, which lives while the prompt
+                // shows, and `message` is a valid HSTRING.
                 unsafe { interop.RequestVerificationForWindowAsync(HWND(hwnd as _), &message) }
                     .map_err(|e| e.to_string())?
             }
@@ -137,12 +155,16 @@ mod imp {
 
     pub async fn screen_locked() -> bool {
         // The lock screen owns the input desktop, so the app can't open or switch to it.
+        // SAFETY: plain Win32 calls with constant flags. The desktop handle is closed below
+        // and not used after that.
         let Ok(desktop) =
             (unsafe { OpenInputDesktop(DESKTOP_CONTROL_FLAGS(0), false, DESKTOP_SWITCHDESKTOP) })
         else {
             return true;
         };
+        // SAFETY: `desktop` is the open handle from OpenInputDesktop.
         let switched = unsafe { SwitchDesktop(desktop) }.is_ok();
+        // SAFETY: closes that handle once; it is not used again.
         let _ = unsafe { CloseDesktop(desktop) };
         !switched
     }
