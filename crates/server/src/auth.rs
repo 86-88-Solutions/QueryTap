@@ -77,6 +77,11 @@ fn generate() -> Result<String, String> {
 
 /// `prefix` plus 32 random bytes in base62.
 pub fn random(prefix: &str) -> Result<String, String> {
+    Ok(format!("{prefix}{}", base62()?))
+}
+
+/// 32 random bytes in base62.
+pub fn base62() -> Result<String, String> {
     const ALPHABET: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
@@ -93,7 +98,7 @@ pub fn random(prefix: &str) -> Result<String, String> {
         digits.push(ALPHABET[rem as usize]);
     }
     digits.reverse();
-    Ok(format!("{prefix}{}", String::from_utf8_lossy(&digits)))
+    Ok(String::from_utf8_lossy(&digits).into_owned())
 }
 
 const DAY_MS: u64 = 24 * 60 * 60 * 1000;

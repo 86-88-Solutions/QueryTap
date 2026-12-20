@@ -41,11 +41,13 @@ pub fn issue(
     let cert = ca
         .issue_client(name, i64::from(days))
         .map_err(|e| e.to_string())?;
-    let generated = match password {
-        Some(_) => None,
-        None => Some(crate::auth::random("")?),
+    let (password, generated) = match password {
+        Some(password) => (password, None),
+        None => {
+            let password = crate::auth::base62()?;
+            (password.clone(), Some(password))
+        }
     };
-    let password = password.or_else(|| generated.clone()).unwrap_or_default();
     if password.len() < 12 {
         return Err("Use a password of 12 characters or more.".into());
     }
