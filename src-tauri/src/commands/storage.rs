@@ -11,6 +11,7 @@ pub struct Storage {
     path: String,
     retention: Retention,
     usage: Usage,
+    encrypted: bool,
 }
 
 #[tauri::command]
@@ -25,6 +26,7 @@ pub async fn storage(app: AppHandle, state: State<'_, AppState>) -> CmdResult<St
             .to_string(),
         retention: store.retention().map_err(err)?,
         usage: store.usage().map_err(err)?,
+        encrypted: store.encrypted(),
     })
 }
 
@@ -43,4 +45,10 @@ pub async fn prune_captures(state: State<'_, AppState>) -> CmdResult<Pruned> {
 #[tauri::command]
 pub async fn clear_captures(state: State<'_, AppState>) -> CmdResult<()> {
     state.store().clear().map_err(err)
+}
+
+/// Settings > Storage > Change key: re-encrypts the store with a new key in the OS keychain.
+#[tauri::command]
+pub async fn change_store_key(state: State<'_, AppState>) -> CmdResult<()> {
+    crate::startup::change_key(&state)
 }

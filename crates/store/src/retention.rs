@@ -1,4 +1,5 @@
 use rusqlite::params;
+use rusqlite::types::Value;
 use serde::{Deserialize, Serialize};
 
 use crate::{Result, Store};
@@ -58,8 +59,14 @@ impl Store {
 
     /// Bytes the store uses on disk, without counting its queries.
     pub fn bytes(&self) -> Result<u64> {
+        // SQLCipher answers page_size with its cipher page size, as text.
         let page = |name: &str| -> Result<u64> {
-            Ok(self.conn.pragma_query_value(None, name, |r| r.get(0))?)
+            let value: Value = self.conn.pragma_query_value(None, name, |r| r.get(0))?;
+            Ok(match value {
+                Value::Integer(n) => n.max(0) as u64,
+                Value::Text(t) => t.trim().parse().unwrap_or(0),
+                _ => 0,
+            })
         };
         Ok((page("page_count")? - page("freelist_count")?) * page("page_size")?)
     }

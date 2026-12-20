@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use querytap_proxy::EventSink;
-use querytap_store::{ListenerDef, QueryRecord, Store};
+use querytap_store::{Key, ListenerDef, QueryRecord, Store};
 use tokio::runtime::Handle;
 
 use crate::ca::CaStore;
@@ -33,15 +33,22 @@ pub struct Core {
     rt: Handle,
 }
 
+/// The capture store file in a data folder.
+pub fn store_path(dir: &Path) -> std::path::PathBuf {
+    dir.join("captures.db")
+}
+
 impl Core {
-    /// Opens the store in `dir` and starts the writer. Lookups run on `rt`.
+    /// Opens the encrypted store in `dir` with `key` and starts the writer. Lookups run on `rt`.
+    /// A plain store from before encryption needs [`querytap_store::prepare`] first.
     pub fn new(
         dir: &Path,
+        key: &Key,
         secrets: Arc<dyn Secrets>,
         notify: Arc<dyn Notify>,
         rt: Handle,
     ) -> Result<Self, Box<dyn std::error::Error>> {
-        let store = Store::open(&dir.join("captures.db"))?;
+        let store = Store::open(&store_path(dir), key)?;
         store.prune(now_ms())?;
         let store = Arc::new(Mutex::new(store));
         let (sink, events) = querytap_proxy::channel(EVENT_CAPACITY);
