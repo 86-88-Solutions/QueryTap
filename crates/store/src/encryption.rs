@@ -93,6 +93,11 @@ pub fn kind(path: &Path) -> Result<Kind> {
 /// doesn't open it.
 pub(crate) fn open(path: &Path, key: &Key) -> Result<Connection> {
     let conn = Connection::open(path)?;
+    // Benchmark builds only: measures what encryption costs. Release builds never enable it.
+    if cfg!(feature = "bench-plain") {
+        tracing::warn!("This build is for benchmarks: the capture store is not encrypted.");
+        return Ok(conn);
+    }
     unlock(&conn, "main", key)?;
     Ok(conn)
 }
@@ -139,6 +144,9 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
 ///
 /// Returns true if it encrypted a plain store.
 pub fn prepare(path: &Path, key: &Key, progress: impl FnMut(u8)) -> Result<bool> {
+    if cfg!(feature = "bench-plain") {
+        return Ok(false);
+    }
     let encrypting = encrypting(path);
     if encrypting.exists() {
         // An upgrade stopped before the swap. The store is still the plain file.

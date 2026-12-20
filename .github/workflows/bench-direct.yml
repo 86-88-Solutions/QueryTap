@@ -1,0 +1,86 @@
+name: Benchmark against direct
+
+# Runs the `compare` group of bench/run.sh: QueryTap next to a direct connection, with TLS on
+# and off and the capture store encrypted and not encrypted. Start it from Actions >
+# Benchmark against direct > Run workflow. It takes about 40 minutes with 5 repeats.
+# bench/compare.py agree checks three of these runs, from different days, before any number
+# goes to bench/results.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "Runner label. Keep the same label for every run you compare."
+        required: true
+        default: ubuntu-24.04
+        type: string
+      repeat:
+        description: "Alternating runs per case"
+        required: true
+        default: "5"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    name: QueryTap against direct
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: bench-direct
+
+      # The runner's own PostgreSQL, not a container, so the TLS cases can use its
+      # certificate (Ubuntu turns ssl on with a self-signed one).
+      - name: Start PostgreSQL
+        run: |
+          sudo systemctl start postgresql.service
+          sudo -u postgres psql -qc "CREATE ROLE bench SUPERUSER LOGIN PASSWORD 'bench'"
+          sudo -u postgres createdb -O bench b10
+          sudo -u postgres psql -qtAc "SHOW ssl; SELECT version()"
+
+      - name: Build
+        run: |
+          cargo build --release --locked -p querytap-server --bin querytapd --example bench_clients
+          cargo build --release --locked -p querytap-server --bin querytapd \
+            --features bench-plain-store --target-dir target/bench-plain
+
+      - name: Create the pgbench database
+        env:
+          PGPASSWORD: bench
+        run: pgbench -h 127.0.0.1 -U bench -i -q -s 10 b10
+
+      - name: Run the benchmark
+        env:
+          GROUPS_: compare
+          REPEAT: ${{ inputs.repeat }}
+          OUT: ${{ runner.temp }}/bench
+        run: bench/run.sh
+
+      - name: Summarize
+        env:
+          OUT: ${{ runner.temp }}/bench
+        run: |
+          runner="${{ inputs.runner }}, $(nproc) vCPU, $(free -g | awk '/Mem:/ {print $2}') GB RAM, $(lsb_release -ds)"
+          {
+            echo "## QueryTap against direct"
+            echo
+            python3 bench/compare.py summary "$OUT/results.md" \
+              --json "$OUT/compare.json" --runner "$runner"
+            echo
+            echo "Download the bench-direct artifact and check three runs from different days with"
+            echo '`bench/compare.py agree run1.json run2.json run3.json`.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: bench-direct-${{ github.run_id }}
+          path: ${{ runner.temp }}/bench/

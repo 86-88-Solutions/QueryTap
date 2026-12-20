@@ -23,6 +23,8 @@ OUT=${OUT:-$ROOT/bench/out}
 export PGUSER=${PGUSER:-bench} PGPASSWORD=${PGPASSWORD:-bench}
 BIN=$ROOT/target/release/examples/bench_proxy
 SERVER=$ROOT/target/release/querytapd
+# querytapd built with the bench-plain-store feature: the same code, the store not encrypted.
+SERVER_PLAIN=$ROOT/target/bench-plain/release/querytapd
 CLIENTS=$ROOT/target/release/examples/bench_clients
 mkdir -p "$OUT"
 RESULTS=$OUT/results.md
@@ -38,15 +40,19 @@ echo "| group | workload | db | clients | variant | tps | avg ms | p50 ms | p95 
 echo "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|" >> "$RESULTS"
 
 [ -x "$BIN" ] || cargo build --release -p querytap-proxy --example bench_proxy --manifest-path "$ROOT/Cargo.toml"
-if [[ "$GROUPS_" =~ server|churn|slow|soak ]]; then
+if [[ "$GROUPS_" =~ server|churn|slow|soak|compare ]]; then
   [ -x "$SERVER" ] && [ -x "$CLIENTS" ] || cargo build --release -p querytap-server --bin querytapd --example bench_clients --manifest-path "$ROOT/Cargo.toml"
+fi
+if [[ "$GROUPS_" =~ compare ]]; then
+  [ -x "$SERVER_PLAIN" ] || cargo build --release -p querytap-server --bin querytapd --features bench-plain-store \
+    --target-dir "$ROOT/target/bench-plain" --manifest-path "$ROOT/Cargo.toml"
 fi
 
 # Starts querytapd with one listener, a fresh store and its event stream clients.
 # core: no clients, the engine the desktop app runs. server: EVENT_CLIENTS fast clients.
 # server-slow: one more client that waits SLOW_MS per message.
 start_server() {
-  local fast=$1 slow=$2 dir=$TMP/querytapd
+  local fast=$1 slow=$2 tls=${3:-off} bin=${4:-$SERVER} dir=$TMP/querytapd
   rm -rf "$dir"
   cat > "$TMP/querytapd.toml" <<EOF
 data_dir = "$dir"
@@ -56,10 +62,10 @@ bind = "127.0.0.1:$API_PORT"
 name = "bench"
 bind = "127.0.0.1:$PROXY_PORT"
 upstream = "$PGHOST_:$PGPORT_"
-tls_mode = "off"
+tls_mode = "$tls"
 capture = "parameters"
 EOF
-  QUERYTAP_LOG=warn "$SERVER" --config "$TMP/querytapd.toml" > "$TMP/server.out" 2>&1 &
+  QUERYTAP_LOG=warn "$bin" --config "$TMP/querytapd.toml" > "$TMP/server.out" 2>&1 &
   PROXY_PID=$!
   for _ in $(seq 1 50); do
     [ -s "$dir/initial-admin-token" ] && curl -fs "http://127.0.0.1:$API_PORT/readyz" > /dev/null && break
@@ -92,12 +98,17 @@ run_case() {
   case $variant in
     direct) ;;
     direct-tls) sslmode=require ;;
-    core | server | server-slow)
+    core | core-* | server | server-*)
       server=1
       port=$PROXY_PORT
+      # -tls: querytapd to the database over TLS. -plain: the store not encrypted.
       case $variant in
         core) start_server 0 0 ;;
+        core-tls) start_server 0 0 no-verify ;;
+        core-plain) start_server 0 0 off "$SERVER_PLAIN" ;;
         server) start_server "$EVENT_CLIENTS" 0 ;;
+        server-tls) start_server "$EVENT_CLIENTS" 0 no-verify ;;
+        server-plain) start_server "$EVENT_CLIENTS" 0 off "$SERVER_PLAIN" ;;
         server-slow) start_server "$EVENT_CLIENTS" 1 ;;
       esac
       ;;
@@ -225,6 +236,20 @@ if has server; then
   done
   for v in direct server; do
     DUR=$RATE_DUR run_case server select-prepared-5k b10 10 $v -S -M prepared -R 5000
+  done
+fi
+
+# QueryTap against a direct connection, for the published numbers: select-only and TPC-B like,
+# 10 and 50 clients, the database reached over TLS or not, and the store encrypted or not. Each
+# round runs every variant once, in turn, so slow spells on the machine hit them all alike.
+if has compare; then
+  for _ in $(seq 1 "$REPEAT"); do
+    for c in 10 50; do
+      for v in direct direct-tls core core-tls core-plain server server-tls server-plain; do
+        run_case compare select-only b10 $c $v -S -M prepared
+        run_case compare tpcb-like b10 $c $v -M prepared
+      done
+    done
   done
 fi
 

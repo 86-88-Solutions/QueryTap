@@ -8,6 +8,10 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
+[features]
+# Benchmarks only (bench/run.sh): keeps the store plain to measure what encryption costs.
+bench-plain = []
+
 [dependencies]
 querytap-detect = { path = "../detect" }
 querytap-proxy = { path = "../proxy" }
