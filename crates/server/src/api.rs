@@ -426,12 +426,27 @@ async fn call(
         }
         "tuning" => ok(core.store().tuning().map_err(store_err)?),
         "masking" => ok(core.store().masking().map_err(store_err)?),
+        "count_deletable" => {
+            let scope: querytap_store::DeleteScope = arg(&args, "scope")?;
+            ok(core.store().count_deletable(&scope).map_err(store_err)?)
+        }
+        "test_masking" => {
+            let masking: querytap_proxy::MaskConfig = arg(&args, "masking")?;
+            let sql: String = arg(&args, "sql")?;
+            let params: Vec<Option<String>> = arg(&args, "params")?;
+            let listener: Option<u64> = arg(&args, "listener")?;
+            ok(
+                querytap_core::mask::test(core, &masking, &sql, params, listener)
+                    .map_err(|e| Error(StatusCode::BAD_REQUEST, e))?,
+            )
+        }
         "storage" => {
             let store = core.store();
             ok(json!({
                 "path": app.data_dir.display().to_string(),
                 "retention": store.retention().map_err(store_err)?,
                 "usage": store.usage().map_err(store_err)?,
+                "encrypted": store.encrypted(),
             }))
         }
         "plan_history" => ok(core
@@ -631,8 +646,14 @@ async fn call(
             let before: Option<i64> = arg(&args, "before")?;
             let limit: Option<usize> = arg(&args, "limit")?;
             let limit = limit.unwrap_or(200).clamp(1, 1000);
-            ok(core.store().audit_log(before, limit).map_err(store_err)?)
+            let action: Option<String> = arg(&args, "action")?;
+            ok(core
+                .store()
+                .audit_log(before, limit, action.as_deref())
+                .map_err(store_err)?)
         }
+        "audit_actions" => ok(core.store().audit_actions().map_err(store_err)?),
+        "verify_audit" => ok(core.store().verify_audit().map_err(store_err)?),
         _ => Err(Error(
             StatusCode::NOT_FOUND,
             format!("{command} is not an API command."),

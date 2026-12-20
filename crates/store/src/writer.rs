@@ -56,8 +56,17 @@ pub fn spawn_writer_with(
             if last_prune.elapsed() >= PRUNE_EVERY {
                 last_prune = Instant::now();
                 let store = store.lock().unwrap_or_else(|e| e.into_inner());
-                if let Err(err) = store.prune(crate::now_ms()) {
-                    warn!(%err, "could not prune captures");
+                match store.prune(crate::now_ms()) {
+                    Ok(pruned) if pruned.queries > 0 => {
+                        if let Err(err) = store.secure_cleanup() {
+                            warn!(%err, "could not clean up after pruning");
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(err) => warn!(%err, "could not prune captures"),
+                }
+                if let Err(err) = store.compact_if_due(&jiff::Zoned::now()) {
+                    warn!(%err, "could not compact the store");
                 }
             }
         }

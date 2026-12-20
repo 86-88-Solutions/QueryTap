@@ -38,6 +38,16 @@ pub async fn export_log(
         let reply = crate::remote::call(&app, &state, &remote, "export_text", args).await?;
         let text = reply["text"].as_str().unwrap_or_default();
         std::fs::write(&path, text).map_err(err)?;
+        crate::audit::record(
+            &state,
+            "export",
+            format!(
+                "{} from {}: {}",
+                format.as_str().unwrap_or("?"),
+                remote_name(&remote).await,
+                path.display()
+            ),
+        );
         return Ok(path.display().to_string());
     }
     let filter: QueryFilter = serde_json::from_value(filter).map_err(err)?;
@@ -48,7 +58,24 @@ pub async fn export_log(
         state.store().queries(f)
     })
     .map_err(err)?;
+    let what = if ids.is_empty() {
+        "the filtered view".to_owned()
+    } else {
+        format!("{} selected queries", ids.len())
+    };
+    crate::audit::record(
+        &state,
+        "export",
+        format!("{format:?} of {what}: {}", path.display()),
+    );
     Ok(path.display().to_string())
+}
+
+async fn remote_name(remote: &crate::remote::Remote) -> String {
+    remote
+        .connected_url()
+        .await
+        .unwrap_or_else(|| "the server".into())
 }
 
 #[tauri::command]

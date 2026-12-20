@@ -1,4 +1,5 @@
 import { askAiApi } from './api/askai';
+import { auditApi } from './api/audit';
 import { autoExplainApi } from './api/autoexplain';
 import { planHistoryApi } from './api/planhistory';
 import { caApi } from './api/ca';
@@ -17,6 +18,7 @@ import { serversApi } from './api/servers';
 import { tokensApi } from './api/tokens';
 import { tuningApi } from './api/tuning';
 export * from './api/askai';
+export * from './api/audit';
 export * from './api/autoexplain';
 export * from './api/ca';
 export * from './api/explain';
@@ -40,6 +42,7 @@ export * from './api/tuning';
 
 export const api = {
   ...askAiApi,
+  ...auditApi,
   ...storageApi,
   ...listenersApi,
   ...queriesApi,

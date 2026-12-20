@@ -455,7 +455,9 @@ impl Session {
                 let mut exec = Exec::new(p.sql.clone(), Vec::new(), Protocol::Extended);
                 exec.error = Some(parse_error(&packet.data)?);
                 self.pending.pop_front();
-                emit(self.finish(exec, None));
+                if let Some(event) = self.finish(exec, None) {
+                    emit(event);
+                }
                 return Ok(());
             }
             PrepareStep::Start => {
@@ -617,7 +619,9 @@ impl Session {
             && let Some(Pending::Exec(exec)) = self.pending.pop_front()
         {
             if exec.report {
-                emit(self.finish(*exec, status));
+                if let Some(event) = self.finish(*exec, status) {
+                    emit(event);
+                }
             } else {
                 self.update_txn(status);
             }
@@ -640,7 +644,8 @@ impl Session {
         }
     }
 
-    fn finish(&mut self, mut exec: Exec, status: Option<u16>) -> Event {
+    /// The query event, or `None` when a masking rule drops the statement.
+    fn finish(&mut self, mut exec: Exec, status: Option<u16>) -> Option<Event> {
         if status.is_some_and(|s| s & STATUS_IN_TRANS != 0) {
             self.txn_started = self.txn_started.or(self.txn_candidate.take());
         }
@@ -659,8 +664,10 @@ impl Session {
             self.capture
                 .response(names, std::mem::take(&mut exec.rows), exec.rows_truncated)
         });
-        let (sql, params) = self.capture.query_as(Dialect::MySql, exec.sql, exec.params);
-        Event::Query(QueryEvent {
+        let (sql, params) = self
+            .capture
+            .query_as(Dialect::MySql, exec.sql, exec.params)?;
+        Some(Event::Query(QueryEvent {
             listener: self.listener,
             connection: self.connection,
             started_at_ms: to_ms(exec.started_at),
@@ -677,7 +684,7 @@ impl Session {
             idle_in_txn_ms: exec.idle_in_txn_ms,
             params_hash: exec.params_hash,
             parsed: exec.parsed,
-        })
+        }))
     }
 }
 

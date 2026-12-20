@@ -72,7 +72,7 @@ async fn serves_listeners_from_the_config_file() {
         ),
     );
     let dir = config.data_dir.clone();
-    let server = Server::start(config).await.unwrap();
+    let server = Server::start(config.clone()).await.unwrap();
 
     assert_eq!(get(&server, "/healthz").await, (200, "ok".into()));
     assert_eq!(get(&server, "/readyz").await.0, 200);
@@ -91,6 +91,7 @@ async fn serves_listeners_from_the_config_file() {
     let (status, storage) = call(&server, "storage", json!({})).await;
     assert_eq!(status, 200);
     assert_eq!(storage["path"], dir.display().to_string());
+    assert_eq!(storage["encrypted"], true);
     let (status, view) = call(&server, "auto_explain", json!({ "listener": 1 })).await;
     assert_eq!((status, &view["hasPassword"]), (200, &json!(false)));
 
@@ -101,8 +102,11 @@ async fn serves_listeners_from_the_config_file() {
 
     server.shutdown().await;
     let backup = dir.join("copy.db");
-    querytap_server::backup(&dir, &backup).unwrap();
-    assert!(backup.exists());
+    querytap_server::backup(&config, &backup).unwrap();
+    assert_eq!(
+        querytap_store::kind(&backup).unwrap(),
+        querytap_store::Kind::Encrypted
+    );
 }
 
 type Socket =
@@ -217,8 +221,15 @@ fn mtls_client(ca: &[u8], identity: Option<&querytap_ca::Identity>) -> reqwest::
     builder.build().unwrap()
 }
 
+/// Opens the server's store with its key, as `querytapd` commands do next to a running server.
+fn server_store(server: &Server) -> querytap_store::Store {
+    let config =
+        querytap_server::Config::parse(&format!("data_dir = {:?}", server.data_dir())).unwrap();
+    querytap_server::store_key::open(&config).unwrap()
+}
+
 fn issue_cert(server: &Server, name: &str) -> (querytap_ca::Identity, String) {
-    let store = querytap_store::Store::open(&server.data_dir().join("captures.db")).unwrap();
+    let store = server_store(server);
     let out = server.data_dir().join(format!("{name}.p12"));
     let issued = querytap_server::certs::issue(
         server.data_dir(),
@@ -312,7 +323,7 @@ async fn required_client_certs_need_a_token_too_and_can_be_revoked() {
         format!("127.0.0.1 (cert alice laptop, serial {serial})")
     );
 
-    let store = querytap_store::Store::open(&server.data_dir().join("captures.db")).unwrap();
+    let store = server_store(&server);
     querytap_server::certs::revoke(&store, &serial, 2).unwrap();
     // A new client, so no pooled connection hides the check.
     let revoked = mtls_client(&ca, Some(&identity))
@@ -359,6 +370,42 @@ async fn optional_client_certs_let_clients_without_one_in() {
         .send()
         .await;
     assert!(res.is_err());
+    server.shutdown().await;
+}
+
+#[tokio::test]
+async fn admins_delete_captures_and_it_is_audited() {
+    let server = Server::start(config("delete", "")).await.unwrap();
+    let scope = json!({ "kind": "filter", "filter": { "text": "4111", "untilMs": 1000 } });
+    let (status, count) = call(&server, "count_deletable", json!({ "scope": scope })).await;
+    assert_eq!(status, 200, "{count}");
+    assert_eq!(count, 0);
+    let (status, deleted) = call(&server, "delete_captures", json!({ "scope": scope })).await;
+    assert_eq!(status, 200, "{deleted}");
+    assert_eq!(deleted["queries"], 0);
+    let (status, _) = call(&server, "compact_store", json!({})).await;
+    assert_eq!(status, 200);
+    let (_, made) = call(
+        &server,
+        "create_token",
+        json!({ "name": "ops", "role": "operator" }),
+    )
+    .await;
+    let operator = made["token"].as_str().unwrap();
+    for command in ["count_deletable", "delete_captures", "compact_store"] {
+        let (status, _) =
+            call_as(&server, Some(operator), command, json!({ "scope": scope })).await;
+        assert_eq!(status, 403, "{command}");
+    }
+    let (_, log) = call(&server, "audit_log", json!({})).await;
+    let entries = log.as_array().unwrap();
+    let delete = entries
+        .iter()
+        .find(|e| e["action"] == "delete_captures")
+        .expect("an audit entry");
+    let detail = delete["detail"].as_str().unwrap();
+    assert!(!detail.contains("4111"), "{detail}");
+    assert!(entries.iter().any(|e| e["action"] == "compact_store"));
     server.shutdown().await;
 }
 
@@ -775,7 +822,7 @@ async fn postgres_server_with(
     );
     if masking_off {
         std::fs::create_dir_all(&config.data_dir).unwrap();
-        let store = querytap_store::Store::open(&config.data_dir.join("captures.db")).unwrap();
+        let store = querytap_server::store_key::open(&config).unwrap();
         let off = querytap_proxy::MaskConfig {
             mode: querytap_proxy::MaskMode::Off,
             ..Default::default()

@@ -258,6 +258,15 @@ impl Core {
         slot.as_ref().map(|r| r.status()).unwrap_or_default()
     }
 
+    /// Drops a finished replay's report, which holds captured statements and errors. A
+    /// replay that still runs keeps going.
+    pub fn forget_finished_replay(&self) {
+        let mut slot = self.replays.run.lock().unwrap_or_else(|e| e.into_inner());
+        if slot.as_ref().is_some_and(|r| r.finished()) {
+            *slot = None;
+        }
+    }
+
     /// Stops the running replay after the statements in flight. Its report covers what ran.
     pub fn replay_cancel(&self) {
         if let Some(run) = self

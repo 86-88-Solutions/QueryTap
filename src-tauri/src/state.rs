@@ -1,10 +1,6 @@
-use std::sync::Arc;
-
 use querytap_core::{Core, Notify};
 use querytap_store::QueryRecord;
-use tauri::{AppHandle, Emitter, Manager};
-
-use crate::keychain::Keychain;
+use tauri::{AppHandle, Emitter};
 
 pub use querytap_core::now_ms;
 
@@ -17,18 +13,15 @@ pub const TOKENS_EXPIRING_EVENT: &str = "tokens-expiring";
 
 pub type AppState = Core;
 
-/// Opens the engine in the app data folder, with secrets in the OS keychain.
-pub fn create(app: &AppHandle) -> Result<AppState, Box<dyn std::error::Error>> {
-    let dir = app.path().app_data_dir()?;
-    let notify = Arc::new(Window(app.clone()));
-    let rt = tauri::async_runtime::handle().inner().clone();
-    Core::new(&dir, Arc::new(Keychain), notify, rt)
-}
-
-struct Window(AppHandle);
+/// Tells the window about new queries, listener changes and replays.
+pub struct Window(pub AppHandle);
 
 impl Notify for Window {
     fn queries(&self, records: Vec<QueryRecord>) {
+        // A locked window gets no captures. It reloads them after the unlock.
+        if crate::lock::is_locked(&self.0) {
+            return;
+        }
         let _ = self.0.emit(QUERIES_EVENT, records);
     }
 
@@ -37,6 +30,9 @@ impl Notify for Window {
     }
 
     fn replay(&self, status: &querytap_core::replay::ReplayStatus) {
+        if crate::lock::is_locked(&self.0) {
+            return;
+        }
         // A server's status names who started it, so the window can tell the two apart.
         let _ = self.0.emit(REPLAY_EVENT, status);
     }

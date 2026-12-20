@@ -181,6 +181,7 @@ fn keeps_totals_after_queries_are_pruned() {
     store
         .set_retention(&Retention {
             stats_days: Some(7),
+            compact_at: None,
             ..Default::default()
         })
         .unwrap();
@@ -221,7 +222,7 @@ fn fills_hourly_totals_when_upgrading() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("store.querytap");
     {
-        let mut store = Store::open(&path).unwrap();
+        let mut store = Store::open(&path, &test_key()).unwrap();
         store
             .insert(&[
                 call(1, 1_000, 100, "select 1", false),
@@ -239,11 +240,14 @@ fn fills_hourly_totals_when_upgrading() {
                  alter table tokens drop column last_used_from;
                  alter table tokens drop column old_hash;
                  alter table tokens drop column old_hash_until;
+                 drop index audit_log_action;
+                 alter table audit_log drop column prev_hash;
+                 alter table audit_log drop column hash;
                  pragma user_version = 14;",
             )
             .unwrap();
     }
-    let store = Store::open(&path).unwrap();
+    let store = Store::open(&path, &test_key()).unwrap();
     let rows: u64 = store
         .conn
         .query_row("select count(*) from query_stats_hourly", [], |r| r.get(0))
@@ -269,7 +273,7 @@ fn five_million_queries() {
     let path = dir.path().join("store.querytap");
     let now = 1_000 * DAY + 30 * 60_000;
     {
-        let store = Store::open(&path).unwrap();
+        let store = Store::open(&path, &test_key()).unwrap();
         store
             .conn
             .execute_batch(&format!(
@@ -284,7 +288,7 @@ fn five_million_queries() {
             .unwrap();
     }
     let started = std::time::Instant::now();
-    let store = Store::open(&path).unwrap();
+    let store = Store::open(&path, &test_key()).unwrap();
     println!("upgrade backfill: {:?}", started.elapsed());
     for (label, from) in [
         ("all time", None),

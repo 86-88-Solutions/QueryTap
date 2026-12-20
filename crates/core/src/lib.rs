@@ -12,6 +12,7 @@ pub mod locks;
 pub mod mask;
 pub mod replay;
 pub mod secrets;
+pub mod store_key;
 
-pub use crate::core::{Core, EVENT_CAPACITY, Notify, now_ms};
+pub use crate::core::{Core, EVENT_CAPACITY, Notify, now_ms, store_path};
 pub use secrets::Secrets;

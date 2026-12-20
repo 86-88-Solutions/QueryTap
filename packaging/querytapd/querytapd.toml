@@ -19,6 +19,23 @@ mcp = true
 # client_auth = "required"       # ask the app and scripts for a client certificate: off, optional or required
 # client_ca = "/etc/querytap/clients-ca.pem"  # unset: the server's own CA, used by `querytapd cert issue`
 
+# The capture store is encrypted. Its key is 64 hex digits in a file only the server user can read.
+# On first start querytapd writes one to store.key in data_dir. Back it up apart from store backups.
+# [store]
+# key_file = "/etc/querytap/store.key"   # or QUERYTAP_STORE_KEY_FILE; QUERYTAP_STORE_KEY holds the key itself
+
+# Masking rules. When this section is here, it replaces the saved rules on start and the API
+# can't change them. Actions: mask, keep_last4, hash, drop. Matches: column_equals,
+# column_contains, column_regex, value_regex, comment, or preset (email, card, iban, jwt,
+# cloud_key, phone, us_ssn, uk_nino).
+# [masking]
+# mode = "rules"                 # rules, all or off
+# [[masking.rules]]
+# name = "Emails"
+# match = { kind = "preset", value = "email" }
+# action = "hash"
+# listeners = []                 # listener ids; empty means all
+
 # API token expiry and rotation.
 # [api.tokens]
 # default_days = 90              # when no expiry is given. 0 means never

@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+use querytap_server::store_key::{self, Rekeyed};
 use querytap_server::{Config, Server, auth};
 
 /// QueryTap as a server: runs listeners and serves what they capture over an HTTP API.
@@ -22,9 +23,25 @@ enum Command {
     /// Manage API tokens. Safe while the server runs.
     #[command(subcommand)]
     Token(TokenCommand),
+    /// Manage the encrypted capture store.
+    #[command(subcommand)]
+    Store(StoreCommand),
     /// Client certificates for `[api.tls] client_auth`. Safe while the server runs.
     #[command(subcommand)]
     Cert(CertCommand),
+}
+
+#[derive(Subcommand)]
+enum StoreCommand {
+    /// Re-encrypt the store with a new random key. Stop the server first.
+    Rekey,
+    /// Overwrite the store and its key file, so nothing captured can be read again. Settings,
+    /// listeners and tokens go too. Stop the server first.
+    Wipe {
+        /// Confirms the wipe.
+        #[arg(long)]
+        yes: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -92,11 +109,30 @@ async fn run(cli: Cli) -> Result<(), String> {
     let config = Config::load(cli.config.as_deref())?;
     match cli.command {
         Some(Command::Backup { file }) => {
-            querytap_server::backup(&config.data_dir, &file)?;
+            querytap_server::backup(&config, &file)?;
             println!("Saved a copy of the store to {}", file.display());
             return Ok(());
         }
         Some(Command::Token(command)) => return token(&config, command),
+        Some(Command::Store(StoreCommand::Rekey)) => return rekey(&config),
+        Some(Command::Store(StoreCommand::Wipe { yes })) => {
+            if !yes {
+                return Err(format!(
+                    "This deletes every capture, setting, listener and token in {}. Stop the \
+                     server, then run `querytapd store wipe --yes`.",
+                    config.data_dir.display()
+                ));
+            }
+            let env_key = querytap_server::store_key::wipe(&config)?;
+            println!("Wiped the store in {}.", config.data_dir.display());
+            if env_key {
+                eprintln!(
+                    "The key came from QUERYTAP_STORE_KEY. Set a new one before the next start, \
+                     so the old key opens nothing."
+                );
+            }
+            return Ok(());
+        }
         Some(Command::Cert(command)) => return cert(&config, command),
         None => {}
     }
@@ -120,10 +156,28 @@ async fn shutdown_signal() {
     let _ = tokio::signal::ctrl_c().await;
 }
 
+fn rekey(config: &Config) -> Result<(), String> {
+    match store_key::rekey(config)? {
+        Rekeyed::File(file) => {
+            println!(
+                "Re-encrypted the store. The new key is in {}.",
+                file.display()
+            );
+        }
+        Rekeyed::Env(key) => {
+            println!("{}", key.to_hex());
+            eprintln!(
+                "Re-encrypted the store. Put the new key above in {} before the next start.",
+                store_key::ENV
+            );
+        }
+    }
+    Ok(())
+}
+
 fn token(config: &Config, command: TokenCommand) -> Result<(), String> {
     std::fs::create_dir_all(&config.data_dir).map_err(|e| e.to_string())?;
-    let store = querytap_store::Store::open(&config.data_dir.join("captures.db"))
-        .map_err(|e| e.to_string())?;
+    let store = store_key::open(config)?;
     let now = querytap_core::now_ms();
     match command {
         TokenCommand::Create {
@@ -206,8 +260,7 @@ fn token_line(t: &querytap_store::Token, now: u64) -> String {
 fn cert(config: &Config, command: CertCommand) -> Result<(), String> {
     use querytap_server::certs;
     std::fs::create_dir_all(&config.data_dir).map_err(|e| e.to_string())?;
-    let store = querytap_store::Store::open(&config.data_dir.join("captures.db"))
-        .map_err(|e| e.to_string())?;
+    let store = store_key::open(config)?;
     let now = querytap_core::now_ms();
     match command {
         CertCommand::Issue { name, days, out } => {

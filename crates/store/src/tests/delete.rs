@@ -1,0 +1,185 @@
+use super::*;
+
+const HOUR: u64 = 60 * 60 * 1000;
+
+fn store_with(events: &[Event]) -> Store {
+    let mut store = Store::open_in_memory().unwrap();
+    store.insert(events).unwrap();
+    store
+}
+
+fn sqls(store: &Store) -> Vec<String> {
+    let mut sqls: Vec<String> = store
+        .queries(&latest(100))
+        .unwrap()
+        .into_iter()
+        .map(|q| q.sql.to_string())
+        .collect();
+    sqls.sort();
+    sqls
+}
+
+fn hourly_calls(store: &Store) -> Vec<(u64, u64)> {
+    let mut stmt = store
+        .conn
+        .prepare("select hour, sum(calls) from query_stats_hourly group by hour order by hour")
+        .unwrap();
+    stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+#[test]
+fn deletes_a_time_range_with_its_hours_and_connections() {
+    let store = store_with(&[
+        opened(1),
+        query(1, 10 * HOUR + 5, "select 'early'"),
+        closed(1, 10 * HOUR + 10),
+        opened(2),
+        query(2, 12 * HOUR + 5, "select 'middle'"),
+        query(2, 13 * HOUR + 5, "select 'late'"),
+    ]);
+    let scope = DeleteScope::Filter {
+        filter: QueryFilter {
+            since_ms: Some(0),
+            until_ms: Some(13 * HOUR),
+            ..Default::default()
+        },
+    };
+    assert_eq!(store.count_deletable(&scope).unwrap(), 2);
+    assert_eq!(store.delete_captures(&scope).unwrap().queries, 2);
+    assert_eq!(sqls(&store), ["select 'late'"]);
+    assert_eq!(hourly_calls(&store), [(13 * HOUR, 1)]);
+    let connections: u64 = store
+        .conn
+        .query_row("select count(*) from connections", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(connections, 1, "the closed, emptied connection went");
+}
+
+#[test]
+fn whole_hours_go_even_when_their_queries_were_pruned() {
+    let store = store_with(&[opened(1), query(1, 5 * HOUR + 1, "select 1")]);
+    store.conn.execute("delete from queries", []).unwrap();
+    assert_eq!(hourly_calls(&store), [(5 * HOUR, 1)]);
+    let scope = DeleteScope::Filter {
+        filter: QueryFilter {
+            until_ms: Some(6 * HOUR),
+            ..Default::default()
+        },
+    };
+    store.delete_captures(&scope).unwrap();
+    assert!(hourly_calls(&store).is_empty());
+}
+
+#[test]
+fn deleting_chosen_queries_takes_them_out_of_the_hourly_totals() {
+    let store = store_with(&[
+        opened(1),
+        query(1, HOUR + 1, "select 1"),
+        query(1, HOUR + 2, "select 2"),
+        query(1, HOUR + 3, "select 3"),
+    ]);
+    let ids: Vec<i64> = store
+        .queries(&latest(10))
+        .unwrap()
+        .iter()
+        .filter(|q| &*q.sql != "select 3")
+        .map(|q| q.id)
+        .collect();
+    let scope = DeleteScope::Queries { ids };
+    assert_eq!(store.count_deletable(&scope).unwrap(), 2);
+    store.delete_captures(&scope).unwrap();
+    assert_eq!(sqls(&store), ["select 3"]);
+    assert_eq!(hourly_calls(&store), [(HOUR, 1)]);
+    let stats = store.query_stats(&StatsFilter::default()).unwrap();
+    assert_eq!(stats[0].calls, 1);
+}
+
+#[test]
+fn a_text_filter_deletes_only_matches() {
+    let store = store_with(&[
+        opened(1),
+        query(1, HOUR + 1, "select * from cards"),
+        query(1, HOUR + 2, "select * from orders"),
+    ]);
+    let scope = DeleteScope::Filter {
+        filter: QueryFilter {
+            text: Some("cards".into()),
+            limit: 1,
+            ..Default::default()
+        },
+    };
+    assert_eq!(
+        store.delete_captures(&scope).unwrap().queries,
+        1,
+        "the limit is ignored"
+    );
+    assert_eq!(sqls(&store), ["select * from orders"]);
+    assert_eq!(hourly_calls(&store), [(HOUR, 1)]);
+}
+
+#[test]
+fn deletes_everything_but_settings() {
+    let store = store_with(&[opened(1), query(1, HOUR, "select 1")]);
+    store.set_setting("kept", &1).unwrap();
+    assert_eq!(store.delete_captures(&DeleteScope::All).unwrap().queries, 1);
+    assert!(sqls(&store).is_empty());
+    assert!(hourly_calls(&store).is_empty());
+    assert_eq!(store.setting::<i64>("kept").unwrap(), 1);
+}
+
+#[test]
+fn deleted_sql_is_gone_from_the_store_and_wal_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("plain.db");
+    // A plain store, so the file shows what secure delete leaves behind.
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.pragma_update(None, "journal_mode", "wal").unwrap();
+    let mut store = Store::init(conn, false).unwrap();
+    let secret = "select 'card 4111111111111111'";
+    let mut events = vec![opened(1)];
+    for i in 0..200 {
+        events.push(query(1, HOUR + i, secret));
+    }
+    events.push(query(1, 3 * HOUR, "select 'kept'"));
+    store.insert(&events).unwrap();
+    let raw = |name: &str| std::fs::read(dir.path().join(name)).unwrap_or_default();
+    let found = |bytes: &[u8]| bytes.windows(16).any(|w| w == b"4111111111111111");
+    assert!(found(&raw("plain.db")) || found(&raw("plain.db-wal")));
+
+    let scope = DeleteScope::Filter {
+        filter: QueryFilter {
+            text: Some("4111".into()),
+            ..Default::default()
+        },
+    };
+    assert_eq!(store.delete_captures(&scope).unwrap().queries, 200);
+    assert!(!found(&raw("plain.db")), "store file");
+    assert!(!found(&raw("plain.db-wal")), "WAL file");
+    assert_eq!(sqls(&store), ["select 'kept'"]);
+}
+
+#[test]
+fn compacts_once_a_day_after_the_set_time() {
+    let store = store_with(&[opened(1), query(1, HOUR, "select 1")]);
+    let at = |s: &str| s.parse::<jiff::Zoned>().unwrap();
+    assert!(!store.compact_if_due(&at("2026-12-20T02:59[UTC]")).unwrap());
+    assert!(store.compact_if_due(&at("2026-12-20T03:00[UTC]")).unwrap());
+    assert!(!store.compact_if_due(&at("2026-12-20T23:00[UTC]")).unwrap());
+    assert!(store.compact_if_due(&at("2026-12-21T04:00[UTC]")).unwrap());
+    let auto_vacuum: i64 = store
+        .conn
+        .pragma_query_value(None, "auto_vacuum", |r| r.get(0))
+        .unwrap();
+    // In memory has no file to shrink, but the mode is set for the deletes after.
+    assert!(auto_vacuum == 2 || auto_vacuum == 0);
+
+    let mut retention = store.retention().unwrap();
+    retention.compact_at = None;
+    store.set_retention(&retention).unwrap();
+    assert!(!store.compact_if_due(&at("2026-12-22T04:00[UTC]")).unwrap());
+    retention.compact_at = Some("25:00".into());
+    assert!(store.set_retention(&retention).is_err());
+}

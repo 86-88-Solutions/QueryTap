@@ -127,7 +127,7 @@ mod tests {
         assert_eq!(revoke(&store, &issued.serial, 6).unwrap(), "alice laptop");
         assert!(revoke(&store, &issued.serial, 7).is_err());
         let actions: Vec<_> = store
-            .audit_log(None, 10)
+            .audit_log(None, 10, None)
             .unwrap()
             .into_iter()
             .map(|e| e.action)

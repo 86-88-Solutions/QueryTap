@@ -527,6 +527,14 @@ pub async fn connect_server(
         events,
     };
     let view = conn.view();
+    crate::audit::record(
+        &core,
+        "remote.connect",
+        format!(
+            "{} as {} ({})",
+            conn.profile.url, conn.caller.name, conn.caller.role
+        ),
+    );
     if let Some(old) = remote.0.lock().await.replace(conn) {
         old.events.abort();
     }
@@ -558,6 +566,9 @@ pub async fn disconnect_server(
     core: State<'_, AppState>,
     remote: State<'_, Remote>,
 ) -> Result<(), String> {
+    if let Some(url) = remote.connected_url().await {
+        crate::audit::record(&core, "remote.disconnect", url);
+    }
     disconnect_if(&app, &remote, None).await;
     let mut saved = saved(&core)?;
     saved.active = None;
@@ -575,6 +586,7 @@ pub async fn sign_in_server(
     let profile = profile(&core, id)?;
     let http = profile_client(&core, &profile)?;
     let session = sso::sign_in(&http, &profile.url).await?;
+    crate::audit::record(&core, "remote.sign_in", &profile.url);
     core.secrets.set(
         &session_account(id),
         &serde_json::to_string(&session).map_err(|e| e.to_string())?,
@@ -605,6 +617,9 @@ pub async fn sign_out_server(
         conn.profile.id
     };
     let _ = core.secrets.set(&session_account(id), "");
+    if let Some(url) = remote.connected_url().await {
+        crate::audit::record(&core, "remote.sign_out", url);
+    }
     disconnect_server(app, core, remote).await
 }
 
@@ -630,6 +645,11 @@ pub async fn remote(
 impl Remote {
     pub async fn is_connected(&self) -> bool {
         self.0.lock().await.is_some()
+    }
+
+    /// The address of the connected server.
+    pub async fn connected_url(&self) -> Option<String> {
+        self.0.lock().await.as_ref().map(|c| c.profile.url.clone())
     }
 }
 
@@ -753,19 +773,20 @@ mod tests {
     async fn probes_a_server_that_requires_a_client_certificate() {
         let dir = std::env::temp_dir().join(format!("querytap-mtls-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let config = querytap_server::Config::parse(&format!(
+        let toml = format!(
             "data_dir = {:?}\n[api]\nbind = \"127.0.0.1:0\"\n[api.tls]\nself_signed = true\n\
              client_auth = \"required\"",
             dir.display().to_string()
-        ))
-        .unwrap();
+        );
+        let config = querytap_server::Config::parse(&toml).unwrap();
         let server = querytap_server::Server::start(config).await.unwrap();
         let url = format!("https://127.0.0.1:{}", server.addr.port());
 
         let error = probe_server(url.clone(), None).await.unwrap_err();
         assert!(error.contains("client certificate"), "{error}");
 
-        let store = querytap_store::Store::open(&dir.join("captures.db")).unwrap();
+        let config = querytap_server::Config::parse(&toml).unwrap();
+        let store = querytap_server::store_key::open(&config).unwrap();
         let file = dir.join("laptop.p12");
         querytap_server::certs::issue(
             &dir,

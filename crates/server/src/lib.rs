@@ -10,6 +10,7 @@ mod events;
 mod mcp;
 mod metrics;
 pub mod sso;
+pub mod store_key;
 mod tls;
 mod write;
 
@@ -44,6 +45,8 @@ pub(crate) struct App {
     pub data_dir: PathBuf,
     /// Names of the listeners that come from the config file.
     pub from_config: HashSet<String>,
+    /// The masking rules come from the config file.
+    pub masking_from_config: bool,
     pub hub: Arc<events::Hub>,
     pub sso: Option<sso::Sso>,
     pub ask_ai: Option<askai::TeamKey>,
@@ -77,14 +80,25 @@ impl Server {
         let dir = &config.data_dir;
         std::fs::create_dir_all(dir)
             .map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
+        let key = store_key::prepare(&config)?;
         let hub = Arc::new(events::Hub::new());
         let core = Core::new(
             dir,
+            &key,
             Arc::new(Files::new(dir.join("secrets"))),
             hub.clone(),
             tokio::runtime::Handle::current(),
         )
-        .map_err(|e| format!("Could not open the store in {}: {e}", dir.display()))?;
+        .map_err(|e| match e.downcast::<querytap_store::Error>() {
+            Ok(e) => store_key::open_error(*e),
+            Err(e) => format!("Could not open the store in {}: {e}", dir.display()),
+        })?;
+        if let Some(masking) = &config.masking {
+            masking.validate().map_err(|e| format!("[masking]: {e}"))?;
+            core.store()
+                .set_masking(masking)
+                .map_err(|e| e.to_string())?;
+        }
         let from_config = sync_listeners(&core, &config)?;
         if let Some(path) = auth::bootstrap(
             &core.store(),
@@ -112,6 +126,7 @@ impl Server {
             core,
             data_dir: dir.clone(),
             from_config,
+            masking_from_config: config.masking.is_some(),
             hub,
             sso,
             ask_ai,
@@ -225,11 +240,12 @@ fn sync_listeners(core: &Core, config: &Config) -> Result<HashSet<String>, Strin
     Ok(names)
 }
 
-/// Copies the store in `data_dir` to `to` while a server may still be using it.
-pub fn backup(data_dir: &std::path::Path, to: &std::path::Path) -> Result<(), String> {
-    let store =
-        querytap_store::Store::open(&data_dir.join("captures.db")).map_err(|e| e.to_string())?;
-    store.backup(to).map_err(|e| e.to_string())
+/// Copies the store to `to` while a server may still be using it. The copy stays encrypted with
+/// the same key.
+pub fn backup(config: &Config, to: &std::path::Path) -> Result<(), String> {
+    store_key::open(config)?
+        .backup(to)
+        .map_err(|e| e.to_string())
 }
 
 /// Writes a file only its owner can read, replacing any old one.

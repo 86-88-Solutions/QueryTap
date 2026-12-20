@@ -1,8 +1,11 @@
 mod askai;
+mod audit;
 mod commands;
 mod keychain;
+mod lock;
 mod mcp;
 mod remote;
+mod startup;
 mod state;
 mod tray;
 mod updates;
@@ -16,7 +19,7 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             show_main_window(app)
         }))
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(lock::guard(tauri::generate_handler![
             remote::probe_server,
             remote::servers,
             remote::save_server,
@@ -26,10 +29,35 @@ pub fn run() {
             remote::sign_in_server,
             remote::sign_out_server,
             remote::remote,
+            commands::audit::audit_log,
+            commands::audit::audit_actions,
+            commands::audit::verify_audit,
+            commands::audit::export_audit,
+            startup::store_status,
+            startup::start_fresh,
+            lock::lock_status,
+            lock::unlock,
+            lock::wipe_locked_app,
+            lock::lock_settings,
+            lock::enable_lock,
+            lock::set_lock_options,
+            lock::change_lock_passphrase,
+            lock::disable_lock,
+            lock::lock_now,
+            lock::lock_activity,
+            commands::audit::audit_log,
+            commands::audit::audit_actions,
+            commands::audit::verify_audit,
+            commands::audit::export_audit,
             commands::storage::storage,
+            commands::storage::change_store_key,
             commands::storage::set_retention,
             commands::storage::prune_captures,
             commands::storage::clear_captures,
+            commands::storage::count_deletable,
+            commands::storage::delete_captures,
+            commands::storage::compact_store,
+            commands::storage::wipe_all_data,
             commands::listeners::listeners,
             commands::listeners::save_listener,
             commands::listeners::delete_listener,
@@ -64,6 +92,8 @@ pub fn run() {
             commands::ca::untrust_ca,
             commands::masking::masking,
             commands::masking::set_masking,
+            commands::masking::test_masking,
+            commands::masking::apply_masking,
             commands::explain::explain_login,
             commands::explain::explain_writes,
             commands::explain::explain_query,
@@ -87,18 +117,15 @@ pub fn run() {
             mcp::mcp_settings,
             mcp::set_mcp_settings,
             mcp::new_mcp_token,
-        ])
+        ]))
         .setup(|app| {
-            app.manage(state::create(app.handle())?);
+            app.manage(startup::Startup::default());
             app.manage(remote::Remote::default());
             app.manage(mcp::LocalMcp::default());
+            app.manage(lock::Lock::default());
             tray::create(app.handle())?;
-            let handle = app.handle().clone();
-            tauri::async_runtime::spawn(async move {
-                handle.state::<state::AppState>().start_all(true).await;
-                state::listeners_changed(&handle);
-                mcp::start(&handle).await;
-            });
+            startup::begin(app.handle());
+            lock::watch(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {

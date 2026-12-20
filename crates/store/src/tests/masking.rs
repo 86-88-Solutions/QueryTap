@@ -76,15 +76,100 @@ fn capture_level_limits_what_is_stored() {
 #[test]
 fn masking_settings_default_to_rules_and_persist() {
     let store = Store::open_in_memory().unwrap();
-    assert_eq!(store.masking().unwrap(), MaskConfig::default());
-    assert_eq!(store.masking().unwrap().mode, MaskMode::Rules);
+    let first = store.masking().unwrap();
+    assert_eq!(first.rules, MaskConfig::default().rules);
+    assert_eq!(first.mode, MaskMode::Rules);
+    // The keyed-hash key is made once and kept out of the saved settings.
+    let key = first.hash_key.unwrap();
+    assert_eq!(store.masking().unwrap().hash_key, Some(key));
+
     let off = MaskConfig {
         mode: MaskMode::Off,
-        columns: vec!["pin".into()],
-        patterns: Vec::new(),
+        rules: vec![querytap_proxy::MaskRule::new(
+            querytap_proxy::MaskMatch::ColumnEquals("pin".into()),
+        )],
+        ..MaskConfig::default()
     };
     store.set_masking(&off).unwrap();
-    assert_eq!(store.masking().unwrap(), off);
+    let saved: String = store
+        .conn
+        .query_row(
+            "select value from settings where key = 'masking'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let hex: String = key.iter().map(|b| format!("{b:02x}")).collect();
+    assert!(!saved.contains(&hex) && !saved.contains("hash"), "{saved}");
+    let back = store.masking().unwrap();
+    assert_eq!((back.mode, back.rules), (off.mode, off.rules));
+    assert_eq!(back.hash_key, Some(key));
+}
+
+#[test]
+fn old_masking_settings_read_as_rules() {
+    let store = Store::open_in_memory().unwrap();
+    store
+        .conn
+        .execute(
+            "insert into settings (key, value) values ('masking', '{\"mode\":\"rules\",\"columns\":[\"pin\"],\"patterns\":[\"^sk_\"]}')",
+            [],
+        )
+        .unwrap();
+    let masking = store.masking().unwrap();
+    assert_eq!(
+        masking.rules,
+        vec![
+            querytap_proxy::MaskRule::new(querytap_proxy::MaskMatch::ColumnContains("pin".into())),
+            querytap_proxy::MaskRule::new(querytap_proxy::MaskMatch::ValueRegex("^sk_".into())),
+        ]
+    );
+    assert!(masking.columns.is_empty());
+}
+
+#[test]
+fn rewrite_masks_stored_queries_and_drops_matches() {
+    use querytap_proxy::{MaskAction, MaskMatch, MaskRule};
+    let mut store = Store::open_in_memory().unwrap();
+    let off = MaskConfig {
+        mode: MaskMode::Off,
+        ..MaskConfig::default()
+    };
+    store.set_masking(&off).unwrap();
+    store
+        .insert(&[
+            opened(1),
+            query(1, 1, "select 1 from users where nickname = 'ann'"),
+            query(1, 2, "select 1 /* secret-job */"),
+            query(1, 3, "select 2"),
+        ])
+        .unwrap();
+    let rules = MaskConfig {
+        mode: MaskMode::Rules,
+        rules: vec![
+            MaskRule::new(MaskMatch::ColumnEquals("nickname".into())),
+            MaskRule {
+                action: MaskAction::Drop,
+                ..MaskRule::new(MaskMatch::Comment("secret-job".into()))
+            },
+        ],
+        ..MaskConfig::default()
+    };
+    let capture = Capture::for_listener(CaptureLevel::Parameters, &rules, Some(1)).unwrap();
+    let done = store
+        .rewrite_masked(|_| capture.clone(), &Default::default())
+        .unwrap();
+    assert_eq!((done.checked, done.changed, done.dropped), (3, 1, 1));
+    let sqls: Vec<String> = store
+        .queries(&latest(10))
+        .unwrap()
+        .into_iter()
+        .map(|q| q.sql.to_string())
+        .collect();
+    assert_eq!(
+        sqls,
+        ["select 2", "select 1 from users where nickname = '***'"]
+    );
 }
 
 fn msg(tag: u8, body: &[u8]) -> Vec<u8> {

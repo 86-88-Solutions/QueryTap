@@ -1,0 +1,73 @@
+name: Store crypto build
+
+# The capture store is SQLCipher with a vendored OpenSSL, compiled from C for every release target.
+# This builds and tests the store crate on each target the release workflow ships, whenever the
+# store's dependencies change, so a broken C build shows up before a release does.
+
+on:
+  pull_request:
+    paths:
+      - Cargo.lock
+      - crates/store/Cargo.toml
+      - .github/workflows/store-crypto.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: store-crypto-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Store (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            target: aarch64-apple-darwin
+            run: true
+          # Built on Apple silicon, like the release; Rosetta runs the tests.
+          - platform: macos-latest
+            target: x86_64-apple-darwin
+            run: false
+          - platform: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            run: true
+          - platform: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+            run: true
+          - platform: windows-latest
+            target: x86_64-pc-windows-msvc
+            run: true
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: store-${{ matrix.target }}
+
+      - name: Build
+        run: cargo build --release --locked -p querytap-store --tests --target ${{ matrix.target }}
+
+      - name: Test
+        if: matrix.run
+        run: cargo test --release --locked -p querytap-store --target ${{ matrix.target }}
+
+      - name: Test under Rosetta
+        if: ${{ !matrix.run }}
+        run: |
+          if /usr/bin/pgrep -q oahd || arch -x86_64 /usr/bin/true 2>/dev/null; then
+            cargo test --release --locked -p querytap-store --target ${{ matrix.target }}
+          else
+            echo "Rosetta is not available on this runner; the build step covered this target."
+          fi

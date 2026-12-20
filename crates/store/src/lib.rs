@@ -3,6 +3,8 @@
 mod access;
 mod autoexplain;
 mod certs;
+mod delete;
+mod encryption;
 mod export;
 mod hourly;
 mod issues;
@@ -19,13 +21,16 @@ mod tuning;
 mod users;
 mod writer;
 
-pub use access::{AuditEntry, Token};
+pub use access::{AuditCheck, AuditEntry, Token};
 pub use autoexplain::{AutoExplain, PlanEntry};
 pub use certs::ClientCertRecord;
+pub use delete::{DeleteScope, Deleted};
+pub use encryption::{Key, Kind, kind, prepare, wipe};
 pub use export::{Exporter, Format, export_queries, inline_params, iso_time};
 pub use issues::{IssueGroup, Rechecked};
 pub use listeners::ListenerDef;
 pub use locks::{Mapped, Wait};
+pub use masking::Rewritten;
 pub use querytap_detect::{Exclusion, Issue, Rule, Rules, RulesOverride, Tuning};
 pub use querytap_proxy::{CaptureLevel, MaskConfig, MaskMode};
 pub use retention::{Pruned, Retention, Usage};
@@ -58,6 +63,12 @@ pub enum Error {
     Json(#[from] serde_json::Error),
     #[error(transparent)]
     Io(#[from] std::io::Error),
+    #[error("the store key does not open the capture store")]
+    WrongKey,
+    #[error("the encrypted copy of the store did not match: {0}")]
+    Copy(String),
+    #[error("{0}")]
+    Invalid(String),
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
@@ -213,6 +224,11 @@ const MIGRATIONS: &[&str] = &[
     ) without rowid;
 ",
     r"
+    alter table audit_log add column prev_hash text;
+    alter table audit_log add column hash text;
+    create index audit_log_action on audit_log (action);
+",
+    r"
     alter table tokens add column last_used_from text;
     alter table tokens add column old_hash text;
     alter table tokens add column old_hash_until integer;
@@ -295,25 +311,30 @@ pub struct Store {
     waits: Vec<Wait>,
     /// The SQL syntax of each listener, from its engine.
     dialects: std::collections::HashMap<u64, Dialect>,
+    encrypted: bool,
 }
 
 impl Store {
-    pub fn open(path: &Path) -> Result<Self> {
+    /// Opens the encrypted store at `path`, or creates it. A plain store from before
+    /// encryption needs [`prepare`] first.
+    pub fn open(path: &Path, key: &Key) -> Result<Self> {
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        let conn = Connection::open(path)?;
+        let conn = encryption::open(path, key)?;
         conn.pragma_update(None, "journal_mode", "wal")?;
         conn.pragma_update(None, "synchronous", "normal")?;
-        Self::init(conn)
+        Self::init(conn, true)
     }
 
     pub fn open_in_memory() -> Result<Self> {
-        Self::init(Connection::open_in_memory()?)
+        Self::init(Connection::open_in_memory()?, false)
     }
 
-    fn init(mut conn: Connection) -> Result<Self> {
+    fn init(mut conn: Connection, encrypted: bool) -> Result<Self> {
         conn.pragma_update(None, "foreign_keys", true)?;
+        // Deleted content is overwritten with zeros, not just marked free.
+        conn.pragma_update(None, "secure_delete", true)?;
         let version: usize = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
         for (i, sql) in MIGRATIONS.iter().enumerate().skip(version) {
             let tx = conn.transaction()?;
@@ -334,6 +355,7 @@ impl Store {
             detector: Detector::default(),
             waits: Vec::new(),
             dialects: Default::default(),
+            encrypted,
         };
         store.load_dialects()?;
         store.detector.rules = store.rules()?;
@@ -496,19 +518,12 @@ impl Store {
     }
 
     /// Matching queries, newest first.
-    pub fn queries(&self, filter: &QueryFilter) -> Result<Vec<QueryRecord>> {
-        let mut sql = String::from(
-            "select id, listener, connection, started_at, duration_us, sql, params, rows, command, error, protocol,
-               fingerprint,
-               (select json_group_array(json_object('rule', rule, 'detail', detail))
-                from issues where query_id = queries.id
-                 and fingerprint not in (select value from json_each(?))),
-               response, tags
-             from queries where id < ? and id > ?",
-        );
+    /// The `where` conditions of `filter` on `queries`, without paging limits, and their
+    /// arguments.
+    pub(crate) fn filter_sql(&self, filter: &QueryFilter) -> Result<(String, Vec<Value>)> {
+        let mut sql = String::from("id < ? and id > ?");
         let muted = serde_json::to_string(&self.tuning()?.muted)?;
         let mut args: Vec<Value> = vec![
-            muted.clone().into(),
             filter.before.unwrap_or(i64::MAX).into(),
             filter.after.unwrap_or(0).into(),
         ];
@@ -574,6 +589,24 @@ impl Store {
             sql.push_str(" and started_at < ?");
             args.push((until as i64).into());
         }
+        Ok((sql, args))
+    }
+
+    pub fn queries(&self, filter: &QueryFilter) -> Result<Vec<QueryRecord>> {
+        let mut sql = String::from(
+            "select id, listener, connection, started_at, duration_us, sql, params, rows, command, error, protocol,
+               fingerprint,
+               (select json_group_array(json_object('rule', rule, 'detail', detail))
+                from issues where query_id = queries.id
+                 and fingerprint not in (select value from json_each(?))),
+               response, tags
+             from queries where ",
+        );
+        let muted = serde_json::to_string(&self.tuning()?.muted)?;
+        let (conditions, filter_args) = self.filter_sql(filter)?;
+        sql.push_str(&conditions);
+        let mut args: Vec<Value> = vec![muted.into()];
+        args.extend(filter_args);
         sql.push_str(" order by id desc limit ?");
         args.push(
             (if filter.limit == 0 {
@@ -652,10 +685,8 @@ impl Store {
     /// Deletes every capture and its hourly totals, and returns the space to the OS. Settings
     /// are kept.
     pub fn clear(&self) -> Result<()> {
-        self.conn.execute_batch(
-            "delete from queries; delete from connections; delete from query_stats_hourly; vacuum;",
-        )?;
-        Ok(())
+        self.delete_captures(&DeleteScope::All)?;
+        self.compact()
     }
 }
 
