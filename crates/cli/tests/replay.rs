@@ -74,6 +74,9 @@ fn replay_before_and_after_a_migration_fails_on_the_slower_shape() {
          create index qt_cli_replay_a on qt_cli_replay (a);
          analyze qt_cli_replay;",
     );
+    // Sets hint bits and the visibility map, so the indexed lookups are index-only and
+    // stay far faster than the full scans after the migration, even on a busy runner.
+    psql("vacuum qt_cli_replay;");
     let lookup = "select count(*) from qt_cli_replay where a = $1";
     let mut rows: Vec<_> = (0..30)
         .map(|i| row(i * 10, 1 + i % 2, lookup, &[&(i * 7).to_string()]))
