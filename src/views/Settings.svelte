@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AppLock from './settings/AppLock.svelte';
   import AskAi from './settings/AskAi.svelte';
   import AuditLog from './settings/AuditLog.svelte';
   import AutoExplain from './settings/AutoExplain.svelte';
@@ -27,6 +28,8 @@
     { id: 'tls', label: 'TLS and local CA', local: true },
     // Local MCP serves this computer's captures. A server has its own at /v1/mcp.
     { id: 'mcp', label: 'MCP', local: true },
+    // The lock guards this app, whichever store it shows.
+    { id: 'lock', label: 'App lock' },
     { id: 'updates', label: 'Updates' },
   ];
   const sections = $derived(
@@ -81,6 +84,8 @@
         <TlsCa />
       {:else if current === 'mcp'}
         <Mcp />
+      {:else if current === 'lock'}
+        <AppLock />
       {:else if current === 'updates'}
         <Updates />
       {/if}

@@ -58,6 +58,7 @@ pub fn begin(app: &AppHandle) {
         let status = match open(&app) {
             Ok(core) => {
                 app.manage(core);
+                crate::lock::started(&app);
                 let handle = app.clone();
                 tauri::async_runtime::spawn(async move {
                     handle.state::<AppState>().start_all(true).await;
