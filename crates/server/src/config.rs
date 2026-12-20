@@ -24,6 +24,8 @@ pub struct Config {
     pub ask_ai: Option<AskAi>,
     #[serde(default)]
     pub metrics: Metrics,
+    #[serde(default)]
+    pub store: StoreConfig,
     /// Listeners kept in this file. They start with the server and can't be edited through the API.
     #[serde(default, rename = "listener")]
     pub listeners: Vec<ConfigListener>,
@@ -39,6 +41,15 @@ pub struct Api {
     /// The read-only MCP server at `/v1/mcp`. On by default. It needs a token like the rest.
     #[serde(default = "yes")]
     pub mcp: bool,
+}
+
+/// `[store]`: the encrypted capture store.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StoreConfig {
+    /// The file that holds the store key as 64 hex digits. `store.key` in the data folder if left
+    /// out. `QUERYTAP_STORE_KEY` wins over it.
+    pub key_file: Option<PathBuf>,
 }
 
 /// `[metrics]`: Prometheus metrics at `/metrics`.
@@ -187,6 +198,7 @@ impl Default for Config {
             sso: None,
             ask_ai: None,
             metrics: Metrics::default(),
+            store: StoreConfig::default(),
             listeners: Vec::new(),
         }
     }
@@ -214,6 +226,9 @@ impl Config {
     fn apply_env(&mut self, var: impl Fn(&str) -> Option<String>) -> Result<(), String> {
         if let Some(dir) = var("QUERYTAP_DATA_DIR") {
             self.data_dir = dir.into();
+        }
+        if let Some(file) = var("QUERYTAP_STORE_KEY_FILE") {
+            self.store.key_file = Some(file.into());
         }
         if let Some(bind) = var("QUERYTAP_API_BIND") {
             self.api.bind = bind
@@ -374,5 +389,18 @@ mod tests {
             ["qt.internal", "10.0.0.5"]
         );
         assert!(config.apply_env(|_| Some("nope".into())).is_err());
+    }
+
+    #[test]
+    fn store_key_file_comes_from_the_file_or_the_environment() {
+        let mut config = Config::parse("[store]\nkey_file = \"/etc/querytap/store.key\"").unwrap();
+        assert_eq!(
+            config.store.key_file,
+            Some(PathBuf::from("/etc/querytap/store.key"))
+        );
+        config
+            .apply_env(|name| (name == "QUERYTAP_STORE_KEY_FILE").then(|| "/run/key".into()))
+            .unwrap();
+        assert_eq!(config.store.key_file, Some(PathBuf::from("/run/key")));
     }
 }

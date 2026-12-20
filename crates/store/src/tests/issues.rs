@@ -70,7 +70,7 @@ fn rule_changes_apply_to_new_queries_and_persist() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("captures.db");
     {
-        let mut store = Store::open(&path).unwrap();
+        let mut store = Store::open(&path, &test_key()).unwrap();
         let rules = Rules {
             select_star: false,
             slow_query_ms: 1,
@@ -78,7 +78,7 @@ fn rule_changes_apply_to_new_queries_and_persist() {
         };
         store.set_rules(&rules).unwrap();
     }
-    let mut store = Store::open(&path).unwrap();
+    let mut store = Store::open(&path, &test_key()).unwrap();
     assert!(!store.rules().unwrap().select_star);
     let records = store.insert(&[query(1, 1, "select * from t")]).unwrap();
     let rules: Vec<Rule> = records[0].issues.iter().map(|i| i.rule).collect();

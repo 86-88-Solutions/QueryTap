@@ -43,12 +43,12 @@ fn connection_ids_continue_across_restarts() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("captures.db");
     {
-        let mut store = Store::open(&path).unwrap();
+        let mut store = Store::open(&path, &test_key()).unwrap();
         store
             .insert(&[opened(1), opened(2), query(2, 1, "a")])
             .unwrap();
     }
-    let mut store = Store::open(&path).unwrap();
+    let mut store = Store::open(&path, &test_key()).unwrap();
     let records = store.insert(&[opened(1), query(1, 2, "b")]).unwrap();
     assert_eq!(records[0].connection, 3);
     assert_eq!(store.queries(&latest(10)).unwrap()[1].connection, 2);

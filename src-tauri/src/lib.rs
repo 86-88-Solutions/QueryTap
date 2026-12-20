@@ -4,6 +4,7 @@ mod commands;
 mod keychain;
 mod mcp;
 mod remote;
+mod startup;
 mod state;
 mod tray;
 mod updates;
@@ -31,7 +32,10 @@ pub fn run() {
             commands::audit::audit_actions,
             commands::audit::verify_audit,
             commands::audit::export_audit,
+            startup::store_status,
+            startup::start_fresh,
             commands::storage::storage,
+            commands::storage::change_store_key,
             commands::storage::set_retention,
             commands::storage::prune_captures,
             commands::storage::clear_captures,
@@ -94,16 +98,11 @@ pub fn run() {
             mcp::new_mcp_token,
         ])
         .setup(|app| {
-            app.manage(state::create(app.handle())?);
+            app.manage(startup::Startup::default());
             app.manage(remote::Remote::default());
             app.manage(mcp::LocalMcp::default());
             tray::create(app.handle())?;
-            let handle = app.handle().clone();
-            tauri::async_runtime::spawn(async move {
-                handle.state::<state::AppState>().start_all(true).await;
-                state::listeners_changed(&handle);
-                mcp::start(&handle).await;
-            });
+            startup::begin(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {
