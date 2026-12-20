@@ -11,22 +11,14 @@ const children = createRawSnippet(() => ({ render: () => '<p>the app</p>' }));
 const locked: LockStatus = {
   locked: true,
   enabled: true,
-  osAuth: null,
   retryInMs: 0,
-  resetWith: null,
 };
 
 /** A backend that refuses every command but the lock screen's while locked, as the app does. */
 function backend(start: LockStatus, passphrase = 'correct horse') {
   let status = { ...start };
   const calls: { cmd: string; args: unknown }[] = [];
-  const allowed = [
-    'lock_status',
-    'unlock',
-    'unlock_with_os',
-    'reset_lock_with_os',
-    'wipe_locked_app',
-  ];
+  const allowed = ['lock_status', 'unlock', 'wipe_locked_app'];
   mockIPC(
     (cmd, args) => {
       calls.push({ cmd, args });
@@ -36,10 +28,6 @@ function backend(start: LockStatus, passphrase = 'correct horse') {
         if ((args as { passphrase: string }).passphrase !== passphrase) {
           throw 'That passphrase is wrong.';
         }
-        status = { ...status, locked: false };
-        return null;
-      }
-      if (cmd === 'unlock_with_os' || cmd === 'reset_lock_with_os') {
         status = { ...status, locked: false };
         return null;
       }
@@ -97,26 +85,7 @@ test('waits out the delay after too many wrong tries', async () => {
   expect(screen.getByRole('button', { name: 'Unlock' })).toHaveProperty('disabled', true);
 });
 
-test('offers Touch ID when it is set up', async () => {
-  const calls = backend({ ...locked, osAuth: 'Touch ID' });
-  render(LockGate, { children });
-  await fireEvent.click(await screen.findByRole('button', { name: 'Unlock with Touch ID' }));
-  expect(await screen.findByText('the app')).toBeTruthy();
-  expect(calls.map((c) => c.cmd)).toContain('unlock_with_os');
-});
-
-test('resets a forgotten passphrase with the OS sign-in', async () => {
-  const calls = backend({ ...locked, resetWith: 'Windows Hello' });
-  render(LockGate, { children });
-  await fireEvent.click(await screen.findByRole('button', { name: 'Forgot your passphrase?' }));
-  await fireEvent.click(
-    screen.getByRole('button', { name: 'Turn the lock off with Windows Hello' }),
-  );
-  expect(await screen.findByText('the app')).toBeTruthy();
-  expect(calls.map((c) => c.cmd)).toContain('reset_lock_with_os');
-});
-
-test('wipes all data for a forgotten passphrase without an OS sign-in', async () => {
+test('wipes all data for a forgotten passphrase', async () => {
   const calls = backend(locked);
   render(LockGate, { children });
   await fireEvent.click(await screen.findByRole('button', { name: 'Forgot your passphrase?' }));
