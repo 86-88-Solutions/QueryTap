@@ -9,6 +9,8 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+querytap-core = { path = "../core" }
+querytap-explain = { path = "../explain" }
 querytap-proxy = { path = "../proxy" }
 querytap-store = { path = "../store" }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }

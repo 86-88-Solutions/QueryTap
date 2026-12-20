@@ -10,8 +10,14 @@ export const exportExtension: Record<ExportFormat, string> = {
 };
 
 export const exportApi = {
-  exportLog: (filter: QueryFilter, ids: number[], format: ExportFormat, fileName: string) =>
-    call<string>('export_log', { filter, ids, format, fileName }),
+  /** With a password the file is an AES-256 ZIP named `fileName` plus `.zip`. */
+  exportLog: (
+    filter: QueryFilter,
+    ids: number[],
+    format: ExportFormat,
+    fileName: string,
+    password: string | null = null,
+  ) => call<string>('export_log', { filter, ids, format, fileName, password }),
   inlineParams: (sql: string, params: (string | null)[]) =>
     call<string>('inline_params', { sql, params }),
 };

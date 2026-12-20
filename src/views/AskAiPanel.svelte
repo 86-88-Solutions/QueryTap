@@ -14,6 +14,14 @@
   let copied = $state<number>();
 
   const blocks = $derived(parseMarkdown(answer));
+  const summary = $derived(
+    {
+      query: 'Your query, plan and findings',
+      index: 'The index, the query shapes it helps and its costs',
+      timeline: 'The window: query shapes, slow queries and lock waits',
+      replay: 'The replay: shapes that got slower or failed, with their plans',
+    }[request.topic?.kind ?? 'query'],
+  );
 
   async function send() {
     phase = 'loading';
@@ -59,16 +67,23 @@
   {#if phase === 'preview' && prompt}
     <p>
       This is exactly what will be sent to your provider. The SQL and the values are already masked
-      by your capture settings. QueryTap asks once per run of the app.
+      by your capture settings. The API key goes in a header and is not shown. QueryTap asks once
+      per run of the app.
     </p>
     <details open>
       <summary>Instructions</summary>
       <pre>{prompt.system}</pre>
     </details>
     <details open>
-      <summary>Your query, plan and findings</summary>
+      <summary>{summary}</summary>
       <pre>{prompt.user}</pre>
     </details>
+    {#if prompt.body}
+      <details>
+        <summary>Request body, byte for byte</summary>
+        <pre>{prompt.body}</pre>
+      </details>
+    {/if}
     <div class="actions">
       <button onclick={confirmAndSend}>Send</button>
       <button onclick={onclose}>Cancel</button>

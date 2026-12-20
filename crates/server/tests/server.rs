@@ -508,6 +508,32 @@ async fn captures_postgres_queries() {
             .unwrap()
             .contains("4111 1111 1111 1111")
     );
+    // With a password the export comes back as an AES-256 ZIP, never as text.
+    let zipped = json!({
+        "filter": { "text": "4111" },
+        "format": "csv",
+        "password": "correct horse battery",
+        "name": "log.csv",
+    });
+    let (status, reply) = call(&server, "export_text", zipped.clone()).await;
+    assert_eq!(status, 200, "{reply}");
+    assert!(reply.get("text").is_none(), "{reply}");
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(reply["zip"].as_str().unwrap())
+        .unwrap();
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    assert!(zip.by_index_decrypt(0, b"not the password").is_err());
+    let mut text = String::new();
+    std::io::Read::read_to_string(
+        &mut zip.by_index_decrypt(0, b"correct horse battery").unwrap(),
+        &mut text,
+    )
+    .unwrap();
+    assert!(text.contains("4111 1111 1111 1111"));
+    let mut short = zipped;
+    short["password"] = json!("too short");
+    assert_eq!(call(&server, "export_text", short).await.0, 400);
 
     // Operators run EXPLAIN with a typed login. The audit log never keeps the password.
     let upstream: tokio_postgres::Config = url.parse().unwrap();
@@ -877,13 +903,32 @@ async fn asks_ai_with_the_team_key() {
             .contains("4111 1111 1111 1111"),
         "masked for viewers"
     );
+    // A window of the timeline is masked for viewers too. Replay results need an operator.
+    let now = found["startedAtMs"].as_u64().unwrap();
+    let window = json!({ "request": { "topic": {
+        "kind": "timeline", "fromMs": now - 60_000, "untilMs": now + 60_000
+    } } });
+    let (status, about) = call_as(&server, Some(viewer), "ask_ai_preview", window).await;
+    assert_eq!(status, 200, "{about}");
+    let text = about["user"].as_str().unwrap();
+    assert!(
+        text.contains("as card") && !text.contains("4111 1111 1111 1111"),
+        "{text}"
+    );
+    let replay = json!({ "request": { "topic": { "kind": "replay" } } });
+    assert_eq!(
+        call_as(&server, Some(viewer), "ask_ai_preview", replay)
+            .await
+            .0,
+        403
+    );
+
     let (status, answer) = call_as(&server, Some(viewer), "ask_ai", request.clone()).await;
     assert_eq!((status, answer), (200, json!("Add an index.")));
-    assert!(
-        !prompts.lock().unwrap()[0]
-            .to_string()
-            .contains("4111 1111 1111 1111")
-    );
+    let sent = prompts.lock().unwrap()[0].clone();
+    assert!(!sent.to_string().contains("4111 1111 1111 1111"));
+    // The preview showed the body the provider got.
+    assert_eq!(sent.to_string(), prompt["body"].as_str().unwrap());
     let (status, limit) = call_as(&server, Some(viewer), "ask_ai", request).await;
     assert_eq!(status, 429, "{limit}");
     server.shutdown().await;

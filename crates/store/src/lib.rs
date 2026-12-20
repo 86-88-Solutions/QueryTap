@@ -19,6 +19,7 @@ mod trends;
 mod tuning;
 mod users;
 mod writer;
+mod zipped;
 
 pub use access::{AuditCheck, AuditEntry, Token};
 pub use autoexplain::{AutoExplain, PlanEntry};
@@ -39,6 +40,7 @@ pub use timeline::{
 pub use trends::{StatsChange, TagStats, Trend, TrendFilter, TrendPoint, Trends};
 pub use users::{Session, User};
 pub use writer::{spawn_writer, spawn_writer_with};
+pub use zipped::{MIN_EXPORT_PASSWORD, check_export_password, encrypt_zip, zip_name};
 
 use std::borrow::Cow;
 use std::path::Path;

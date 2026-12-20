@@ -2,11 +2,18 @@
 //! Shared by the desktop app (key in the OS keychain) and querytapd (an optional team key).
 //! Nothing is sent until someone asks.
 
+mod topics;
+
 use std::time::Duration;
 
 use querytap_proxy::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+
+pub use topics::{
+    CONTEXT_TOKENS, IndexFacts, QueryLine, ReplayFacts, ShapeLine, TimelineFacts, Topic, WaitLine,
+    index_prompt, regressions, replay_prompt, timeline_prompt, topic_prompt,
+};
 
 const TIMEOUT: Duration = Duration::from_secs(60);
 const ANTHROPIC_URL: &str = "https://api.anthropic.com/v1/messages";
@@ -64,6 +71,8 @@ pub struct Request {
     pub plan: Option<Value>,
     /// Findings of the issue the user asks about.
     pub findings: Vec<Finding>,
+    /// What the question is about. A query unless an analysis view says otherwise.
+    pub topic: Topic,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -90,6 +99,29 @@ pub struct Context {
 pub struct Prompt {
     pub system: String,
     pub user: String,
+}
+
+/// What the confirmation dialog shows: the prompt, and the request body exactly as it will be
+/// sent, when the provider is known. The API key travels in a header, never in the body.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Preview {
+    pub system: String,
+    pub user: String,
+    pub body: Option<String>,
+}
+
+impl Preview {
+    pub fn new(prompt: Prompt, settings: Option<&Settings>) -> Self {
+        let body = settings
+            .filter(|s| s.complete())
+            .map(|s| build_request(s, None, &prompt).body_text());
+        Self {
+            system: prompt.system,
+            user: prompt.user,
+            body,
+        }
+    }
 }
 
 /// Gathers what a prompt needs from the store. `view` and `view_plan` let a server mask
@@ -292,6 +324,13 @@ pub struct Built {
     pub body: Value,
 }
 
+impl Built {
+    /// The body as the bytes that go on the wire, which the preview shows too.
+    pub fn body_text(&self) -> String {
+        serde_json::to_string(&self.body).unwrap_or_default()
+    }
+}
+
 pub fn build_request(settings: &Settings, key: Option<&str>, prompt: &Prompt) -> Built {
     match settings.kind {
         Some(Kind::Anthropic) => Built {
@@ -390,7 +429,10 @@ async fn post(built: &Built) -> Result<Value, String> {
         .url
         .parse()
         .map_err(|_| format!("{} is not a valid URL.", built.url))?;
-    let mut req = client(&url)?.post(url).json(&built.body);
+    let mut req = client(&url)?
+        .post(url)
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .body(built.body_text());
     for (k, v) in &built.headers {
         req = req.header(k, v);
     }
@@ -642,6 +684,44 @@ mod tests {
         let body: Value = serde_json::from_str(raw.split_once("\r\n\r\n").unwrap().1).unwrap();
         assert_eq!(body["model"], "m1");
         assert_eq!(body["messages"][0]["role"], "system");
+    }
+
+    #[test]
+    fn query_prompt_snapshot() {
+        crate::topics::tests::snapshot("query", &build_prompt(&ctx()));
+    }
+
+    #[tokio::test]
+    async fn the_preview_body_is_what_goes_on_the_wire() {
+        let (base, got) = serve(r#"{"choices":[{"message":{"content":"ok"}}]}"#).await;
+        let s = settings(Kind::Openai, &base);
+        let prompt = build_prompt(&ctx());
+        let preview = Preview::new(prompt.clone(), Some(&s));
+        ask(&s, Some("secret-key"), &prompt).await.unwrap();
+        let raw = got.await.unwrap();
+        let (head, body) = raw.split_once("\r\n\r\n").unwrap();
+        assert_eq!(Some(body), preview.body.as_deref());
+        // The key goes in a header, so the preview never shows it.
+        assert!(head.contains("secret-key") && !body.contains("secret-key"));
+        let anthropic = Preview::new(prompt, Some(&settings(Kind::Anthropic, "")));
+        assert!(
+            anthropic
+                .body
+                .unwrap()
+                .starts_with(r#"{"max_tokens":2048,"messages":"#)
+        );
+        assert_eq!(Preview::new(build_prompt(&ctx()), None).body, None);
+    }
+
+    #[test]
+    fn requests_without_a_topic_ask_about_a_query() {
+        let r: Request = serde_json::from_value(json!({"queryId": 4})).unwrap();
+        assert_eq!(r.topic, Topic::Query);
+        let r: Request = serde_json::from_value(json!({
+            "topic": {"kind": "timeline", "fromMs": 1, "untilMs": 2, "lockWait": 9}
+        }))
+        .unwrap();
+        assert_eq!(r.topic.label(), "lock wait");
     }
 
     #[tokio::test]

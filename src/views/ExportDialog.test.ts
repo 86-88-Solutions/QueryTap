@@ -22,8 +22,33 @@ test('exports the current view in the chosen format', async () => {
   await fireEvent.click(screen.getByRole('button', { name: 'Export' }));
   await waitFor(() => expect(screen.getByRole('status').textContent).toContain('querytap-log.csv'));
   expect(calls).toEqual([
-    { filter: { status: 'error' }, ids: [], format: 'csv', fileName: 'querytap-log.csv' },
+    {
+      filter: { status: 'error' },
+      ids: [],
+      format: 'csv',
+      fileName: 'querytap-log.csv',
+      password: null,
+    },
   ]);
+});
+
+test('protects the export with a password of 12 characters or more', async () => {
+  const calls = backend();
+  render(ExportDialog, { filter: {}, onclose: () => {} });
+  await fireEvent.click(screen.getByLabelText('Protect with a password'));
+  const exportButton = screen.getByRole('button', { name: 'Export' });
+  expect(exportButton).toHaveProperty('disabled', true);
+  expect(screen.getByText(/7-Zip/)).toBeTruthy();
+  await fireEvent.input(screen.getByLabelText('Export password'), {
+    target: { value: 'eleven char' },
+  });
+  expect(exportButton).toHaveProperty('disabled', true);
+  await fireEvent.click(screen.getByRole('button', { name: 'Generate' }));
+  const generated = (screen.getByLabelText('Export password') as HTMLInputElement).value;
+  expect(generated).toHaveLength(20);
+  expect(screen.getByText(/\.json\.zip, saved/)).toBeTruthy();
+  await fireEvent.click(exportButton);
+  await waitFor(() => expect(calls[0]?.password).toBe(generated));
 });
 
 test('exports only the selected query when asked', async () => {

@@ -56,6 +56,9 @@ pub struct ReplayStatus {
     /// The target listener's name and upstream.
     pub target: String,
     pub started_at_ms: u64,
+    /// The listener the statements were captured on, and the one they were sent to.
+    pub listener: u64,
+    pub target_listener: u64,
 }
 
 /// What a request selects, before it runs.
@@ -79,6 +82,8 @@ struct Run {
     started_by: Option<String>,
     target: String,
     started_at_ms: u64,
+    listener: u64,
+    target_listener: u64,
 }
 
 impl Run {
@@ -110,6 +115,8 @@ impl Run {
             started_by: self.started_by.clone(),
             target: self.target.clone(),
             started_at_ms: self.started_at_ms,
+            listener: self.listener,
+            target_listener: self.target_listener,
         }
     }
 }
@@ -216,6 +223,7 @@ impl Core {
             );
         }
         let engine = def.engine;
+        let (listener, target_listener) = (request.listener, def.id);
         let name = format!("{} ({}:{})", def.name, def.upstream_host, def.upstream_port);
         let target = crate::explain::target(def, request.user, request.database, password)?;
         let settings = Settings {
@@ -231,6 +239,8 @@ impl Core {
             started_by,
             target: name,
             started_at_ms: crate::now_ms(),
+            listener,
+            target_listener,
         });
         let notify = self.notify.clone();
         notify.replay(&run.status());

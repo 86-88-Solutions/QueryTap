@@ -72,3 +72,32 @@ A release with server changes passes these targets, checked by `bench/gate.py` o
 | Connection churn | new connections per second reach 70% of direct |
 
 To gate a release, run **Actions > Benchmark gate > Run workflow** on main. It runs these groups on a fresh runner with PostgreSQL 17 as a service, `REPEAT=5` by default, writes the gate table to the job summary and fails when a target is missed. Pick a larger runner label when the organization has one, for steadier numbers.
+
+## QueryTap against a direct connection
+
+The `compare` group runs a direct baseline next to the desktop engine and querytapd, on the same machine, in alternating rounds:
+
+- Workloads: select-only (`-S -M prepared`) and TPC-B like (`-M prepared`), scale 10.
+- Clients: 10 and 50.
+- Variants: `direct`, `direct-tls`, `core`, `core-tls`, `core-plain`, `server`, `server-tls`, `server-plain`. The `-tls` variants connect QueryTap to the database over TLS and are compared with `direct-tls`. The `-plain` variants run a querytapd built with the `bench-plain-store` feature, the same code with the capture store not encrypted, so the cost of encryption at rest shows on its own. Every other variant uses the encrypted store, as shipped.
+
+### Repeat it
+
+```sh
+# PostgreSQL with ssl on, a superuser "bench" (password "bench") and a scale 10 database
+createdb b10 && pgbench -i -q -s 10 b10
+GROUPS_=compare REPEAT=5 bench/run.sh                   # about 40 minutes
+bench/compare.py summary bench/out/results.md --json run.json --runner "my laptop"
+```
+
+`summary` prints the medians as a table: throughput, its share of the direct baseline, p50, p99, the p99 added over direct and dropped captures. The JSON holds the same medians and every raw value. The script builds both querytapd binaries when they are missing.
+
+To get numbers from a GitHub runner, run **Actions > Benchmark against direct > Run workflow**. It uses the runner's own PostgreSQL with ssl on, `REPEAT=5`, writes the table to the job summary and uploads `results.md` and `compare.json` as an artifact.
+
+### When numbers get published
+
+Numbers go to `bench/results.md` and the website only after three runs on different days, on the same runner label, agree within 5 percent on throughput and p99 for every case:
+
+```sh
+bench/compare.py agree day1.json day2.json day3.json --within 5   # exits 1 and lists the cases that differ
+```

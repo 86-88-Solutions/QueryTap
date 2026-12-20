@@ -3,6 +3,7 @@
   import { api, type IndexAdvice, type IndexReport, type ListenerStatus } from '../lib/api';
   import { formatCount, formatDuration } from '../lib/format';
   import { openSettings } from '../lib/nav.svelte';
+  import AskAiButton from './AskAiButton.svelte';
 
   let { onshow }: { onshow: (fingerprint: string, listener: number) => void } = $props();
 
@@ -120,6 +121,20 @@
               <button class="small" onclick={() => copy(a.sql)}>
                 {copied === a.sql ? 'Copied' : 'Copy'}
               </button>
+              {#if listener !== undefined}
+                <AskAiButton
+                  label="Ask AI about this index"
+                  request={{
+                    topic: {
+                      kind: 'index',
+                      listener,
+                      schema: a.schema,
+                      table: a.table,
+                      columns: a.columns,
+                    },
+                  }}
+                />
+              {/if}
             </div>
             <p class="muted">
               Helps {a.shapes.length}

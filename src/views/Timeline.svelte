@@ -23,6 +23,7 @@
     prepare,
     zoom,
   } from '../lib/timeline';
+  import AskAiButton from './AskAiButton.svelte';
   import ExplainDialog from './ExplainDialog.svelte';
   import QueryDetail from './QueryDetail.svelte';
 
@@ -57,6 +58,17 @@
   const users = $derived([...new Set(data?.lanes.map((l) => l.user).filter(Boolean))]);
   const apps = $derived([...new Set(data?.lanes.map((l) => l.applicationName).filter(Boolean))]);
   const name = (id: number) => listeners.find((l) => l.id === id)?.name ?? `Listener ${id}`;
+  // The window on screen, zoom and pan included.
+  const windowTopic = $derived({
+    kind: 'timeline' as const,
+    listener: listener ?? null,
+    fromMs: Math.floor(view.start),
+    untilMs: Math.ceil(view.start + view.span),
+    lockWait: null,
+  });
+  const waited = $derived(
+    selected !== undefined && (data?.waits ?? []).some((w) => w.query === selected?.id),
+  );
 
   async function load() {
     loading = true;
@@ -300,6 +312,9 @@
   <button class="small" onclick={() => zoomBy(0.5)}>Zoom out</button>
   <button class="small" onclick={fit}>Fit range</button>
   <button class="small" onclick={load} disabled={loading}>Reload</button>
+  {#if data && data.queries.id.length}
+    <AskAiButton label="Ask AI about this window" request={{ topic: windowTopic }} />
+  {/if}
   <span class="legend">
     <span><i style:background="var(--phosphor)"></i>Read</span>
     <span><i style:background="var(--amber)"></i>Write</span>
@@ -347,6 +362,12 @@
   {#if selected}
     <aside>
       <div class="close">
+        {#if waited && selected}
+          <AskAiButton
+            label="Ask AI about this lock wait"
+            request={{ topic: { ...windowTopic, lockWait: selected.id } }}
+          />
+        {/if}
         <button class="small" onclick={() => (selected = undefined)}>Close</button>
       </div>
       <QueryDetail
