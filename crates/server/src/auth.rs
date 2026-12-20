@@ -52,8 +52,9 @@ pub fn needed(command: &str) -> Role {
         return Role::Operator;
     }
     match command {
+        // The test box hashes any value with the server's key.
         "tokens" | "create_token" | "revoke_token" | "audit_log" | "audit_actions"
-        | "verify_audit" | "users" | "remove_user" => Role::Admin,
+        | "verify_audit" | "users" | "remove_user" | "test_masking" => Role::Admin,
         // Replays hold unmasked statements and errors.
         "replay_preview" | "replay_status" => Role::Operator,
         _ => Role::Viewer,

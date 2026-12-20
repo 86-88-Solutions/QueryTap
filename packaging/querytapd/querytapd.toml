@@ -22,6 +22,18 @@ mcp = true
 # [store]
 # key_file = "/etc/querytap/store.key"   # or QUERYTAP_STORE_KEY_FILE; QUERYTAP_STORE_KEY holds the key itself
 
+# Masking rules. When this section is here, it replaces the saved rules on start and the API
+# can't change them. Actions: mask, keep_last4, hash, drop. Matches: column_equals,
+# column_contains, column_regex, value_regex, comment, or preset (email, card, iban, jwt,
+# cloud_key, phone, us_ssn, uk_nino).
+# [masking]
+# mode = "rules"                 # rules, all or off
+# [[masking.rules]]
+# name = "Emails"
+# match = { kind = "preset", value = "email" }
+# action = "hash"
+# listeners = []                 # listener ids; empty means all
+
 # [metrics]
 # Serve /metrics without a token.
 # public = false

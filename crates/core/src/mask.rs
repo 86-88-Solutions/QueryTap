@@ -9,6 +9,48 @@ use querytap_proxy::{Capture, CaptureLevel, Engine, MaskConfig, MaskMode, parse_
 use querytap_store::{QueryFilter, QueryRecord, TagStats};
 use serde_json::Value;
 
+/// What the saved or draft `masking` rules would store for a statement, for the test box.
+/// The statement is read with `listener`'s engine and scope.
+pub fn test(
+    core: &Core,
+    masking: &MaskConfig,
+    sql: &str,
+    params: Vec<Option<String>>,
+    listener: Option<u64>,
+) -> Result<querytap_proxy::MaskTrace, String> {
+    masking.validate()?;
+    let mut masking = masking.clone();
+    masking.hash_key = core.store().masking().map_err(|e| e.to_string())?.hash_key;
+    let engine = listener
+        .and_then(|id| core.defs().into_iter().find(|d| d.id == id))
+        .map(|d| d.engine)
+        .unwrap_or_default();
+    let capture = Capture::for_listener(CaptureLevel::Parameters, &masking, listener)?;
+    Ok(capture.trace(engine, sql, params))
+}
+
+/// Masks every stored query again with the saved rules, each with its listener's scope.
+pub fn apply_to_stored(core: &Core) -> Result<querytap_store::Rewritten, String> {
+    let masking = core.store().masking().map_err(|e| e.to_string())?;
+    let defs = core.defs();
+    let mut captures: HashMap<u64, Arc<Capture>> = HashMap::new();
+    for def in &defs {
+        captures.insert(
+            def.id,
+            Capture::for_listener(CaptureLevel::Responses, &masking, Some(def.id))?,
+        );
+    }
+    // Queries of deleted listeners get the rules for every listener.
+    let fallback = Capture::new(CaptureLevel::Responses, &masking)?;
+    let engines = defs.iter().map(|d| (d.id, d.engine)).collect();
+    core.store()
+        .rewrite_masked(
+            |listener| captures.get(&listener).unwrap_or(&fallback).clone(),
+            &engines,
+        )
+        .map_err(|e| e.to_string())
+}
+
 pub struct ViewerMask {
     capture: Arc<Capture>,
     engines: HashMap<u64, Engine>,

@@ -26,6 +26,7 @@ pub use export::{Exporter, Format, export_queries, inline_params, iso_time};
 pub use issues::{IssueGroup, Rechecked};
 pub use listeners::ListenerDef;
 pub use locks::{Mapped, Wait};
+pub use masking::Rewritten;
 pub use querytap_detect::{Exclusion, Issue, Rule, Rules, RulesOverride, Tuning};
 pub use querytap_proxy::{CaptureLevel, MaskConfig, MaskMode};
 pub use retention::{Pruned, Retention, Usage};
