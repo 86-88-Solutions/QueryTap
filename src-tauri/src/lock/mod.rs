@@ -635,7 +635,8 @@ mod tests {
                 true
             }))
             // The app's own config and capabilities, so the main window may call app commands.
-            .build(tauri::generate_context!())
+            // test = true leaves out the macOS Info.plist the app's own context already embeds.
+            .build(tauri::generate_context!(test = true))
             .unwrap();
         let webview =
             tauri::WebviewWindowBuilder::new(&app, crate::MAIN_WINDOW, Default::default())
