@@ -13,6 +13,7 @@
   } from '../lib/api';
   import { session } from '../lib/api/transport.svelte';
   import { formatCount, formatDuration, formatTime } from '../lib/format';
+  import AskAiButton from './AskAiButton.svelte';
 
   let { initial = {} }: { initial?: ReplayFrom } = $props();
 
@@ -321,6 +322,12 @@
         {#if report.cancelled}Stopped before the end.{/if}
         {#if status?.truncated}Only the latest statements were replayed.{/if}
       </p>
+      {#if !status?.running}
+        <AskAiButton
+          label="Ask AI why queries got slower or failed"
+          request={{ topic: { kind: 'replay' } }}
+        />
+      {/if}
       {#if report.shapes.length}
         <table>
           <thead>

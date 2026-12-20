@@ -22,14 +22,30 @@ export type AskAiSettingsView = AskAiSettings & {
 
 export type AskAiFinding = { rule: string; detail: string };
 
-/** What to ask about. The backend loads the stored SQL, plan and findings by `queryId`. */
+/** What an analysis view asks about. The backend gathers the facts from its own store. */
+export type AskAiTopic =
+  | { kind: 'query' }
+  | { kind: 'index'; listener: number; schema: string | null; table: string; columns: string[] }
+  | {
+      kind: 'timeline';
+      listener: number | null;
+      fromMs: number;
+      untilMs: number;
+      /** The waiting query, to ask about one lock wait. */
+      lockWait: number | null;
+    }
+  | { kind: 'replay' };
+
+/** What to ask about. For a query the backend loads the stored SQL, plan and findings by `queryId`. */
 export type AskAiRequest = {
-  queryId: number;
+  queryId?: number;
   plan?: Plan | null;
   findings?: AskAiFinding[];
+  topic?: AskAiTopic;
 };
 
-export type AskAiPrompt = { system: string; user: string };
+/** The prompt, and the request body exactly as it will be sent when the provider is known. */
+export type AskAiPrompt = { system: string; user: string; body: string | null };
 
 export const askAiApi = {
   askAiSettings: () => call<AskAiSettingsView>('ask_ai_settings'),
