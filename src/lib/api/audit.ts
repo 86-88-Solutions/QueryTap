@@ -18,6 +18,10 @@ export const auditApi = {
     call<AuditEntry[]>('audit_log', { before, limit, action }),
   auditActions: () => call<string[]>('audit_actions'),
   verifyAudit: () => call<AuditCheck>('verify_audit'),
-  exportAudit: (action: string | null, format: AuditFormat, fileName: string) =>
-    call<string>('export_audit', { action, format, fileName }),
+  exportAudit: (
+    action: string | null,
+    format: AuditFormat,
+    fileName: string,
+    password: string | null = null,
+  ) => call<string>('export_audit', { action, format, fileName, password }),
 };

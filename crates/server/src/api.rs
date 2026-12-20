@@ -454,6 +454,13 @@ async fn call(
             }
             let ids: Vec<i64> = arg::<Option<Vec<i64>>>(&args, "ids")?.unwrap_or_default();
             let format: querytap_store::Format = arg(&args, "format")?;
+            // With a password the export leaves the server only inside an AES-256 ZIP.
+            let password: Option<String> =
+                arg::<Option<String>>(&args, "password")?.filter(|p| !p.is_empty());
+            if let Some(password) = &password {
+                querytap_store::check_export_password(password)
+                    .map_err(|e| Error::from(e.to_string()))?;
+            }
             let names = core.defs().into_iter().map(|d| (d.id, d.name)).collect();
             let mut out = Vec::new();
             querytap_store::export_queries(&mut out, format, names, &filter, &ids, |f| {
@@ -464,7 +471,17 @@ async fn call(
                 })
             })
             .map_err(store_err)?;
-            ok(json!({ "text": String::from_utf8_lossy(&out) }))
+            match password {
+                Some(password) => {
+                    let name: Option<String> = arg(&args, "name")?;
+                    let name = name.as_deref().unwrap_or("export");
+                    let zip =
+                        querytap_store::encrypt_zip(name, &out, &password).map_err(store_err)?;
+                    use base64::Engine;
+                    ok(json!({ "zip": base64::engine::general_purpose::STANDARD.encode(zip) }))
+                }
+                None => ok(json!({ "text": String::from_utf8_lossy(&out) })),
+            }
         }
         "inline_params" => {
             let sql: String = arg(&args, "sql")?;

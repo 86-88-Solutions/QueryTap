@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { api, session, type AuditCheck, type AuditEntry, type AuditFormat } from '../../lib/api';
   import { formatCount } from '../../lib/format';
+  import ExportPassword, { passwordReady } from '../../lib/ExportPassword.svelte';
 
   const PAGE = 100;
 
@@ -13,6 +14,7 @@
   let verifying = $state(false);
   let format = $state<AuditFormat>('csv');
   let exporting = $state(false);
+  let password = $state<string | null>(null);
   let status = $state('');
   let error = $state('');
 
@@ -56,7 +58,12 @@
     error = '';
     try {
       const stamp = new Date().toISOString().slice(0, 10);
-      const path = await api.exportAudit(action, format, `querytap-audit-${stamp}.${format}`);
+      const path = await api.exportAudit(
+        action,
+        format,
+        `querytap-audit-${stamp}.${format}`,
+        password,
+      );
       status = `Saved to ${path}`;
     } catch (e) {
       error = String(e);
@@ -120,10 +127,11 @@
         <option value="json">JSON</option>
       </select>
     </label>
-    <button onclick={exportLog} disabled={exporting}>
+    <button onclick={exportLog} disabled={exporting || !passwordReady(password)}>
       {exporting ? 'Exporting…' : 'Export'}
     </button>
   </div>
+  <ExportPassword bind:password />
   {#if status}<p role="status" class="muted">{status}</p>{/if}
   {#if error}<p role="alert" class="bad">{error}</p>{/if}
   {#if entries.length}

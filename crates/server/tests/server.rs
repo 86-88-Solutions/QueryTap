@@ -406,6 +406,32 @@ async fn captures_postgres_queries() {
             .unwrap()
             .contains("4111 1111 1111 1111")
     );
+    // With a password the export comes back as an AES-256 ZIP, never as text.
+    let zipped = json!({
+        "filter": { "text": "4111" },
+        "format": "csv",
+        "password": "correct horse battery",
+        "name": "log.csv",
+    });
+    let (status, reply) = call(&server, "export_text", zipped.clone()).await;
+    assert_eq!(status, 200, "{reply}");
+    assert!(reply.get("text").is_none(), "{reply}");
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(reply["zip"].as_str().unwrap())
+        .unwrap();
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    assert!(zip.by_index_decrypt(0, b"not the password").is_err());
+    let mut text = String::new();
+    std::io::Read::read_to_string(
+        &mut zip.by_index_decrypt(0, b"correct horse battery").unwrap(),
+        &mut text,
+    )
+    .unwrap();
+    assert!(text.contains("4111 1111 1111 1111"));
+    let mut short = zipped;
+    short["password"] = json!("too short");
+    assert_eq!(call(&server, "export_text", short).await.0, 400);
 
     // Operators run EXPLAIN with a typed login. The audit log never keeps the password.
     let upstream: tokio_postgres::Config = url.parse().unwrap();

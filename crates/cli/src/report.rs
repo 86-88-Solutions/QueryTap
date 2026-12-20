@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
-use std::io::BufWriter;
+use std::io::{BufWriter, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use querytap_detect::{Detector, Dialect, Issue, Rule, Runtime};
 use querytap_proxy::Event;
@@ -243,23 +245,95 @@ struct Shape {
     example: String,
 }
 
-/// Writes every captured query to the query log file as it arrives.
+/// Writes every captured query to the query log file as it arrives. An encrypted log is held
+/// in memory and written once, as an AES-256 ZIP, so the plain log never touches the disk.
 pub struct QueryLog {
-    exporter: Exporter<BufWriter<File>>,
+    exporter: Exporter<Box<dyn Write + Send>>,
+    zip: Option<Zipped>,
     /// The first write error. Later queries are skipped, and the run reports it at the end.
     error: Option<String>,
 }
 
+struct Zipped {
+    buffer: Shared,
+    path: PathBuf,
+    password: String,
+}
+
+/// A buffer the exporter writes to while the log keeps a handle for the ZIP at the end.
+#[derive(Clone, Default)]
+struct Shared(Arc<Mutex<Vec<u8>>>);
+
+impl Write for Shared {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().expect("log buffer").extend_from_slice(data);
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 impl QueryLog {
-    pub fn new(file: File, format: querytap_store::Format) -> Result<Self, String> {
+    /// Creates the log file at `path`. With a password it goes to `path` plus `.zip`.
+    pub fn new(
+        path: &Path,
+        format: querytap_store::Format,
+        password: Option<&str>,
+    ) -> Result<Self, String> {
         let names = HashMap::from([(1, "ci".to_owned())]);
-        let exporter =
-            Exporter::new(BufWriter::new(file), format, names).map_err(|e| e.to_string())?;
+        let (out, zip): (Box<dyn Write + Send>, _) = match password {
+            Some(password) => {
+                let buffer = Shared::default();
+                let zip = Zipped {
+                    buffer: buffer.clone(),
+                    path: zipped_path(path),
+                    password: password.to_owned(),
+                };
+                (Box::new(buffer), Some(zip))
+            }
+            None => {
+                let file = File::create(path)
+                    .map_err(|e| format!("Cannot write {}: {e}", path.display()))?;
+                (Box::new(BufWriter::new(file)), None)
+            }
+        };
+        let exporter = Exporter::new(out, format, names).map_err(|e| e.to_string())?;
         Ok(Self {
             exporter,
+            zip,
             error: None,
         })
     }
+}
+
+/// Where an encrypted file goes: the path with `.zip` added, unless it already ends so.
+pub fn zipped_path(path: &Path) -> PathBuf {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    path.with_file_name(querytap_store::zip_name(&name))
+}
+
+/// Writes a report, inside an AES-256 ZIP when there is a password. Returns the path written.
+pub fn write_file(path: &Path, data: &[u8], password: Option<&str>) -> Result<PathBuf, String> {
+    let (path, bytes) = match password {
+        Some(password) => {
+            let path = zipped_path(path);
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let zip =
+                querytap_store::encrypt_zip(&name, data, password).map_err(|e| e.to_string())?;
+            (path, zip)
+        }
+        None => (path.to_owned(), data.to_owned()),
+    };
+    std::fs::write(&path, bytes).map_err(|e| format!("Cannot write {}: {e}", path.display()))?;
+    Ok(path)
 }
 
 impl Collector {
@@ -305,7 +379,13 @@ impl Collector {
         if let Some(e) = log.error {
             return Err(e);
         }
-        log.exporter.finish().map(drop).map_err(|e| e.to_string())
+        log.exporter.finish().map_err(|e| e.to_string())?;
+        if let Some(zip) = log.zip {
+            let data = std::mem::take(&mut *zip.buffer.0.lock().expect("log buffer"));
+            // `zip.path` already ends in .zip, so write_file keeps it.
+            write_file(&zip.path, &data, Some(&zip.password))?;
+        }
+        Ok(())
     }
 
     pub fn handle(&mut self, event: Event) {

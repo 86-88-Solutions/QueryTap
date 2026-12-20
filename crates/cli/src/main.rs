@@ -7,7 +7,6 @@ mod replay;
 mod report;
 mod run;
 
-use std::fs;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -77,6 +76,10 @@ struct ReplayArgs {
     /// Write the report to a file instead of stdout.
     #[arg(long)]
     output: Option<PathBuf>,
+    /// Write files as AES-256 ZIPs (name plus .zip). The password comes from
+    /// QUERYTAP_EXPORT_PASSWORD, 12 characters or more.
+    #[arg(long)]
+    encrypt: bool,
     /// How to connect to the database.
     #[arg(long, value_enum, default_value = "off")]
     tls: Tls,
@@ -118,6 +121,10 @@ struct CiArgs {
     /// Write the report to a file instead of stdout.
     #[arg(long)]
     output: Option<PathBuf>,
+    /// Write files as AES-256 ZIPs (name plus .zip). The password comes from
+    /// QUERYTAP_EXPORT_PASSWORD, 12 characters or more.
+    #[arg(long)]
+    encrypt: bool,
     /// Write every captured query to a file. The format follows the extension: .json, .csv or .md.
     #[arg(long)]
     query_log: Option<PathBuf>,
@@ -186,6 +193,27 @@ enum LogFormat {
     Markdown,
 }
 
+/// The password for --encrypt, from QUERYTAP_EXPORT_PASSWORD so it stays out of the command
+/// line and shell history.
+fn export_password(encrypt: bool, has_file: bool) -> Result<Option<String>, String> {
+    if !encrypt {
+        return Ok(None);
+    }
+    if !has_file {
+        return Err("--encrypt needs a file to write: use --output.".into());
+    }
+    let password = std::env::var(PASSWORD_ENV)
+        .ok()
+        .filter(|p| !p.is_empty())
+        .ok_or(format!(
+            "--encrypt reads the password from {PASSWORD_ENV}, which is not set."
+        ))?;
+    querytap_store::check_export_password(&password).map_err(|e| e.to_string())?;
+    Ok(Some(password))
+}
+
+const PASSWORD_ENV: &str = "QUERYTAP_EXPORT_PASSWORD";
+
 fn rules(names: &[String]) -> Result<Vec<Rule>, String> {
     names
         .iter()
@@ -242,6 +270,8 @@ async fn ci(args: CiArgs) -> Result<ExitCode, String> {
         None => from_file("format", file.format)?.unwrap_or(Format::Text),
     };
     let output = args.output.or(file.output);
+    let query_log = args.query_log.or(file.query_log);
+    let password = export_password(args.encrypt, output.is_some() || query_log.is_some())?;
     let fail_on = rules(&args.fail_on.or(file.fail_on).unwrap_or_default())?;
     let ignore = rules(&args.ignore.or(file.ignore).unwrap_or_default())?;
 
@@ -294,7 +324,7 @@ async fn ci(args: CiArgs) -> Result<ExitCode, String> {
     let mut collector = Collector::new(detector, fail_on, ignore)
         .with_dialect(dialect)
         .with_top_groups(top_groups);
-    if let Some(path) = args.query_log.or(file.query_log) {
+    if let Some(path) = query_log {
         let flag = match args.query_log_format {
             Some(f) => Some(f),
             None => from_file("queryLogFormat", file.query_log_format)?,
@@ -304,9 +334,7 @@ async fn ci(args: CiArgs) -> Result<ExitCode, String> {
             LogFormat::Csv => ExportFormat::Csv,
             LogFormat::Markdown => ExportFormat::Markdown,
         };
-        let out =
-            fs::File::create(&path).map_err(|e| format!("Cannot write {}: {e}", path.display()))?;
-        collector = collector.with_log(QueryLog::new(out, format)?);
+        collector = collector.with_log(QueryLog::new(&path, format, password.as_deref())?);
     }
     let run = run::Run {
         engine: match engine {
@@ -343,7 +371,7 @@ async fn ci(args: CiArgs) -> Result<ExitCode, String> {
     };
     match output {
         Some(path) => {
-            fs::write(&path, out).map_err(|e| format!("Cannot write {}: {e}", path.display()))?
+            report::write_file(&path, out.as_bytes(), password.as_deref())?;
         }
         None => print!("{out}"),
     }
@@ -374,6 +402,7 @@ fn tls_mode(tls: Tls) -> TlsMode {
 }
 
 async fn replay(args: ReplayArgs) -> Result<ExitCode, String> {
+    let zip_password = export_password(args.encrypt, args.output.is_some())?;
     let mut target = replay::parse_url(&args.target)?;
     let password = match target.password.take() {
         Some(p) => p,
@@ -416,7 +445,7 @@ async fn replay(args: ReplayArgs) -> Result<ExitCode, String> {
     };
     match args.output {
         Some(path) => {
-            fs::write(&path, out).map_err(|e| format!("Cannot write {}: {e}", path.display()))?
+            report::write_file(&path, out.as_bytes(), zip_password.as_deref())?;
         }
         None => print!("{out}"),
     }
