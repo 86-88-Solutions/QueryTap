@@ -2,7 +2,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
 use super::{CmdResult, err};
-use crate::askai::{self, Context, Prompt, Request, Settings};
+use crate::askai::{self, Preview, Prompt, Request, Settings};
 use crate::state::AppState;
 
 const KEY: &str = "ask_ai";
@@ -118,37 +118,38 @@ pub async fn test_ask_ai(settings: Settings, api_key: Option<String>) -> CmdResu
     askai::test(&settings, key.as_deref()).await
 }
 
-fn context(state: &AppState, request: Request) -> CmdResult<Context> {
-    let engines: std::collections::HashMap<u64, _> =
-        state.defs().into_iter().map(|d| (d.id, d.engine)).collect();
-    askai::context(
-        &state.store(),
-        |listener| engines.get(&listener).copied().unwrap_or_default(),
-        request,
-        |q| q,
-        |p| p,
-    )
-}
-
 /// The prompt for a request. In Remote mode the server builds it from its own store.
 async fn prompt(app: &AppHandle, state: &AppState, request: Request) -> CmdResult<Prompt> {
     let remote = app.state::<crate::remote::Remote>();
     if remote.is_connected().await {
         let args = serde_json::json!({ "request": request });
-        let prompt = crate::remote::call(app, state, &remote, "ask_ai_preview", args).await?;
-        return serde_json::from_value(prompt).map_err(err);
+        let preview = crate::remote::call(app, state, &remote, "ask_ai_preview", args).await?;
+        let preview: Preview = serde_json::from_value(preview).map_err(err)?;
+        return Ok(Prompt {
+            system: preview.system,
+            user: preview.user,
+        });
     }
-    Ok(askai::build_prompt(&context(state, request)?))
+    askai::topic_prompt(state, request, |q| q, |p| p).await
 }
 
-/// The exact prompt that `ask_ai` would send, for the confirmation dialog.
+/// The exact prompt and request body that `ask_ai` would send, for the confirmation dialog.
+/// With the server's team key, the server's preview names its own provider.
 #[tauri::command]
 pub async fn ask_ai_preview(
     app: AppHandle,
     state: State<'_, AppState>,
     request: Request,
-) -> CmdResult<Prompt> {
-    prompt(&app, &state, request).await
+) -> CmdResult<Preview> {
+    let settings: Settings = state.store().setting(KEY).map_err(err)?;
+    let remote = app.state::<crate::remote::Remote>();
+    if !settings.complete() && remote.is_connected().await {
+        let args = serde_json::json!({ "request": request });
+        let preview = crate::remote::call(&app, &state, &remote, "ask_ai_preview", args).await?;
+        return serde_json::from_value(preview).map_err(err);
+    }
+    let prompt = prompt(&app, &state, request).await?;
+    Ok(Preview::new(prompt, Some(&settings)))
 }
 
 /// Asks with the person's own provider, or in Remote mode with the server's team key when the
@@ -161,11 +162,16 @@ pub async fn ask_ai(
 ) -> CmdResult<String> {
     let settings: Settings = state.store().setting(KEY).map_err(err)?;
     let remote = app.state::<crate::remote::Remote>();
+    let topic = request.topic.label();
     if !settings.complete() && remote.is_connected().await {
         let args = serde_json::json!({ "request": request });
         let answer = crate::remote::call(&app, &state, &remote, "ask_ai", args).await?;
         let server = remote.connected_url().await.unwrap_or_default();
-        crate::audit::record(&state, "ask_ai.send", format!("team key on {server}"));
+        crate::audit::record(
+            &state,
+            "ask_ai.send",
+            format!("{topic}, team key on {server}"),
+        );
         return Ok(answer.as_str().unwrap_or_default().to_owned());
     }
     if !settings.complete() {
@@ -181,7 +187,7 @@ pub async fn ask_ai(
         &state,
         "ask_ai.send",
         format!(
-            "{} at {}, model {}, {} bytes",
+            "{topic}, {} at {}, model {}, {} bytes",
             settings
                 .kind
                 .map_or_else(|| "?".into(), |k| format!("{k:?}")),

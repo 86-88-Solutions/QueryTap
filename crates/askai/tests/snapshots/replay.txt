@@ -1,0 +1,31 @@
+--- system
+You are a database performance expert comparing a replay of captured queries against how they ran when captured, for example before and after a migration. Answer in Markdown under short headings: which queries got slower or started failing, the most likely reason for each, using the plans where given, and what to change. Put every SQL statement in a fenced ```sql block. Query shapes have their values replaced by placeholders; do not guess them. Write SQL for the database the message names. Be concrete and brief.
+--- user
+Database: PostgreSQL
+Replayed against: staging (db.internal:5432)
+Statements: 110 replayed, 10 skipped
+
+Shapes that got slower or started failing, worst first:
+
+1. 50 calls, 40.0 ms captured, 0.0 ms replayed, errors 0 then 50:
+```sql
+select id from orders where status = ?
+```
+First error: column "status" does not exist
+Plan as captured: none stored.
+Plan on the target: none stored.
+
+2. 50 calls, 50.0 ms captured, 2050.0 ms replayed, errors 0 then 0:
+```sql
+select * from orders where customer_id = ?
+```
+Plan as captured:
+```
+Index Scan on orders cost=8.3
+```
+Plan on the target:
+```
+Seq Scan on orders cost=1840
+```
+
+Explain why these queries got slower or failed, and what to change.

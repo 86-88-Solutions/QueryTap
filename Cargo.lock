@@ -4099,6 +4099,8 @@ dependencies = [
 name = "querytap-askai"
 version = "0.6.0"
 dependencies = [
+ "querytap-core",
+ "querytap-explain",
  "querytap-proxy",
  "querytap-store",
  "reqwest",

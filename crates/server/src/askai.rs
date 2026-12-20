@@ -50,6 +50,11 @@ impl TeamKey {
         })
     }
 
+    /// The provider and model, for the request body a preview shows. No key.
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
     pub fn offer(&self, who: &str, now_ms: u64) -> Offer {
         let mut used = self.used.lock().expect("usage lock");
         roll(&mut used, now_ms);

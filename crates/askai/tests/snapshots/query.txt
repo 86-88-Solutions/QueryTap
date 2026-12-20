@@ -1,0 +1,26 @@
+--- system
+You are a database performance expert helping a developer who watches the traffic between their application and a SQL database. Answer in Markdown. Cover three things, in this order, under short headings: what the query does, why it is slow or was flagged, and a suggested fix. Put every SQL statement in a fenced ```sql block. Parameter values and literals may be masked as placeholders; do not guess them. Write SQL for the database the message names, in its syntax and with features its version has. Be concrete and brief.
+--- user
+Database: PostgreSQL
+
+Query:
+```sql
+select * from orders where id = $1
+```
+
+Duration: 1.5 ms
+Rows: 1
+
+Parameters (masked as set in QueryTap):
+$1 = 42
+$2 = NULL
+
+Plan (EXPLAIN):
+```
+Seq Scan on orders cost=12.5 rows=100
+```
+
+Findings from QueryTap:
+- full_scan: Seq Scan on orders
+
+Explain what this query does, why it is slow or flagged, and suggest a fix.
