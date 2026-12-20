@@ -1,8 +1,6 @@
-//! App lock: hides the window behind a lock screen until a passphrase, Touch ID or Windows
-//! Hello unlocks it. While locked, every command but the few the lock screen needs is refused
-//! and no captures reach the window. Listeners and the local MCP server keep running.
-
-use querytap_os_auth as os;
+//! App lock: hides the window behind a lock screen until the passphrase unlocks it. While
+//! locked, every command but the few the lock screen needs is refused and no captures reach
+//! the window. Listeners and the local MCP server keep running.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
@@ -36,8 +34,6 @@ const ALLOWED_WHILE_LOCKED: &[&str] = &[
     "start_fresh",
     "lock_status",
     "unlock",
-    "unlock_with_os",
-    "reset_lock_with_os",
     "wipe_locked_app",
 ];
 
@@ -119,7 +115,6 @@ struct Settings {
     enabled: bool,
     /// Argon2id hash in PHC form.
     passphrase: Option<String>,
-    os_auth: bool,
     /// 0 never locks for idleness.
     idle_minutes: u32,
     lock_on_sleep: bool,
@@ -130,7 +125,6 @@ impl Default for Settings {
         Self {
             enabled: false,
             passphrase: None,
-            os_auth: false,
             idle_minutes: 15,
             lock_on_sleep: true,
         }
@@ -236,8 +230,7 @@ fn changed(app: &AppHandle) {
     let _ = app.emit(LOCK_EVENT, ());
 }
 
-/// Locks the app after the idle time, when the computer wakes from sleep and when the OS
-/// screen locks.
+/// Locks the app after the idle time and when the computer wakes from sleep.
 pub fn watch(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -258,24 +251,9 @@ pub fn watch(app: &AppHandle) {
                 lock(&app, "The computer woke from sleep");
             } else if idle_ms > 0 && now.saturating_sub(idle_since) > idle_ms {
                 lock(&app, "Idle");
-            } else if on_sleep && os::screen_locked().await {
-                lock(&app, "The screen locked");
             }
         }
     });
-}
-
-fn native_window(app: &AppHandle) -> Option<isize> {
-    #[cfg(windows)]
-    {
-        let window = app.get_webview_window(crate::MAIN_WINDOW)?;
-        window.hwnd().ok().map(|hwnd| hwnd.0 as isize)
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = app;
-        None
-    }
 }
 
 #[derive(Serialize, Debug)]
@@ -283,12 +261,8 @@ fn native_window(app: &AppHandle) -> Option<isize> {
 pub struct LockStatus {
     locked: bool,
     enabled: bool,
-    /// Set when the lock screen can offer Touch ID or Windows Hello.
-    os_auth: Option<&'static str>,
     /// How long until the next passphrase try may run.
     retry_in_ms: u64,
-    /// Set when a forgotten passphrase can be reset with the computer's own sign-in.
-    reset_with: Option<&'static str>,
 }
 
 #[tauri::command]
@@ -304,23 +278,10 @@ pub async fn lock_status(app: AppHandle) -> CmdResult<LockStatus> {
             store.setting::<Failures>(FAILURES_KEY).map_err(err)?,
         )
     };
-    let locked = lock.shows_locked();
-    let os_auth = if locked && settings.os_auth && os::available(os::Check::Unlock).await {
-        os::auth_name()
-    } else {
-        None
-    };
-    let reset_with = if locked && os::available(os::Check::Reset).await {
-        os::auth_name()
-    } else {
-        None
-    };
     Ok(LockStatus {
-        locked,
+        locked: lock.shows_locked(),
         enabled: settings.enabled,
-        os_auth,
         retry_in_ms: failures.wait_ms(now_ms()),
-        reset_with,
     })
 }
 
@@ -371,57 +332,7 @@ pub async fn unlock(
     })
 }
 
-#[tauri::command]
-pub async fn unlock_with_os(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
-    let name = os::auth_name().unwrap_or("OS sign-in");
-    let settings = settings(&state)?;
-    if !settings.os_auth {
-        return Err(format!("{name} is off for the app lock."));
-    }
-    let ok = os::verify(
-        os::Check::Unlock,
-        "unlock QueryTap".into(),
-        native_window(&app),
-    )
-    .await?;
-    if !ok {
-        crate::audit::record(&state, "lock.unlock_failed", format!("{name} declined"));
-        return Err(format!("{name} did not unlock QueryTap."));
-    }
-    crate::audit::record(&state, "lock.unlock", name);
-    unlocked(&app);
-    Ok(())
-}
-
-/// Forgotten passphrase: the computer's own sign-in turns the lock off.
-#[tauri::command]
-pub async fn reset_lock_with_os(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
-    let name = os::auth_name().unwrap_or("OS sign-in");
-    let ok = os::verify(
-        os::Check::Reset,
-        "turn off the QueryTap app lock".into(),
-        native_window(&app),
-    )
-    .await?;
-    if !ok {
-        crate::audit::record(&state, "lock.reset_failed", format!("{name} declined"));
-        return Err(format!("{name} did not confirm it's you."));
-    }
-    save(&app, &state, &Settings::default())?;
-    state
-        .store()
-        .set_setting(FAILURES_KEY, &Failures::default())
-        .map_err(err)?;
-    crate::audit::record(
-        &state,
-        "lock.reset",
-        format!("Forgotten passphrase, confirmed with {name}. The lock is off."),
-    );
-    unlocked(&app);
-    Ok(())
-}
-
-/// Forgotten passphrase with no OS sign-in: wipes all data, then restarts unlocked.
+/// Forgotten passphrase: wipes all data, then restarts unlocked.
 #[tauri::command]
 pub async fn wipe_locked_app(app: AppHandle) -> CmdResult<()> {
     crate::startup::request_wipe(&app)?;
@@ -432,34 +343,23 @@ pub async fn wipe_locked_app(app: AppHandle) -> CmdResult<()> {
 #[serde(rename_all = "camelCase")]
 pub struct LockSettings {
     enabled: bool,
-    os_auth: bool,
     idle_minutes: u32,
     lock_on_sleep: bool,
-    /// Touch ID or Windows Hello when this computer has it set up.
-    os_auth_name: Option<&'static str>,
 }
 
 #[tauri::command]
 pub async fn lock_settings(state: State<'_, AppState>) -> CmdResult<LockSettings> {
     let settings = settings(&state)?;
-    let os_auth_name = if os::available(os::Check::Unlock).await {
-        os::auth_name()
-    } else {
-        None
-    };
     Ok(LockSettings {
         enabled: settings.enabled,
-        os_auth: settings.os_auth,
         idle_minutes: settings.idle_minutes,
         lock_on_sleep: settings.lock_on_sleep,
-        os_auth_name,
     })
 }
 
 #[derive(Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct LockOptions {
-    os_auth: bool,
     idle_minutes: u32,
     lock_on_sleep: bool,
 }
@@ -470,20 +370,14 @@ fn options_detail(options: &LockOptions) -> String {
         n => format!("after {n} idle minutes"),
     };
     let sleep = if options.lock_on_sleep {
-        ", on sleep and screen lock"
+        ", on sleep"
     } else {
         ""
     };
-    let os = if options.os_auth {
-        format!(", {}", os::auth_name().unwrap_or("OS sign-in"))
-    } else {
-        String::new()
-    };
-    format!("Locks {idle}{sleep}{os}")
+    format!("Locks {idle}{sleep}")
 }
 
-/// Turns the lock on. The passphrase always works, so Touch ID or Windows Hello never
-/// becomes the only way in.
+/// Turns the lock on.
 #[tauri::command]
 pub async fn enable_lock(
     app: AppHandle,
@@ -494,7 +388,6 @@ pub async fn enable_lock(
     let settings = Settings {
         enabled: true,
         passphrase: Some(hash(&passphrase)?),
-        os_auth: options.os_auth,
         idle_minutes: options.idle_minutes,
         lock_on_sleep: options.lock_on_sleep,
     };
@@ -513,7 +406,6 @@ pub async fn set_lock_options(
     options: LockOptions,
 ) -> CmdResult<()> {
     let mut settings = settings(&state)?;
-    settings.os_auth = options.os_auth;
     settings.idle_minutes = options.idle_minutes;
     settings.lock_on_sleep = options.lock_on_sleep;
     save(&app, &state, &settings)?;

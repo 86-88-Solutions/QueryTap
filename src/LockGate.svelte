@@ -99,11 +99,6 @@
             <button type="submit" class="primary" disabled={busy || waitSeconds > 0 || !passphrase}>
               Unlock
             </button>
-            {#if status.osAuth}
-              <button type="button" disabled={busy} onclick={() => attempt(lockApi.unlockWithOs)}>
-                Unlock with {status.osAuth}
-              </button>
-            {/if}
           </div>
         </form>
         {#if waitSeconds > 0}
@@ -112,17 +107,6 @@
         <button class="link" onclick={() => ((forgot = true), (error = ''))}>
           Forgot your passphrase?
         </button>
-      {:else if status.resetWith}
-        <p>
-          Confirm it's you with {status.resetWith} to turn the app lock off. Your captures and settings
-          stay. Set a new passphrase in Settings afterwards.
-        </p>
-        <div class="actions">
-          <button disabled={busy} onclick={() => attempt(lockApi.resetWithOs)}>
-            Turn the lock off with {status.resetWith}
-          </button>
-          <button onclick={() => (forgot = false)}>Back</button>
-        </div>
       {:else}
         <p>
           Without the passphrase, the only way back in is to wipe all data: captures, listeners,

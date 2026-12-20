@@ -40,7 +40,6 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 sha2 = "0.11"
 base64 = "0.22"
 argon2 = "0.6"
-querytap-os-auth = { path = "../crates/os-auth" }
 
 [lints]
 workspace = true

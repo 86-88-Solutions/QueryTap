@@ -25,7 +25,6 @@
 
   const options = $derived<LockOptions | undefined>(
     settings && {
-      osAuth: settings.osAuth,
       idleMinutes: settings.idleMinutes,
       lockOnSleep: settings.lockOnSleep,
     },
@@ -71,8 +70,7 @@
     <h2>App lock</h2>
     <p class="muted">
       Hides QueryTap behind a lock screen when it starts, after you leave it idle and when this
-      computer sleeps or its screen locks. Listeners and the local MCP server keep running while
-      it's locked.
+      computer wakes from sleep. Listeners and the local MCP server keep running while it's locked.
     </p>
 
     <label class="row">
@@ -93,24 +91,13 @@
         checked={settings.lockOnSleep}
         onchange={(e) => setOption({ lockOnSleep: e.currentTarget.checked })}
       />
-      Lock when the computer sleeps or the screen locks
+      Lock when the computer sleeps
     </label>
-    {#if settings.osAuthName}
-      <label class="row">
-        <input
-          type="checkbox"
-          checked={settings.osAuth}
-          onchange={(e) => setOption({ osAuth: e.currentTarget.checked })}
-        />
-        Unlock with {settings.osAuthName}
-      </label>
-    {/if}
 
     {#if !settings.enabled}
       <p>
-        Choose a passphrase of at least {MIN_LENGTH} characters. It always unlocks QueryTap{settings.osAuthName
-          ? `, even with ${settings.osAuthName} on`
-          : ''}.
+        Choose a passphrase of at least {MIN_LENGTH} characters. If you forget it, the only way back in
+        is to wipe all data.
       </p>
       {@render newPassphrase()}
       <div class="row">
