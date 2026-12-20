@@ -16,6 +16,10 @@ pub struct Window(pub AppHandle);
 
 impl Notify for Window {
     fn queries(&self, records: Vec<QueryRecord>) {
+        // A locked window gets no captures. It reloads them after the unlock.
+        if crate::lock::is_locked(&self.0) {
+            return;
+        }
         let _ = self.0.emit(QUERIES_EVENT, records);
     }
 
@@ -24,6 +28,9 @@ impl Notify for Window {
     }
 
     fn replay(&self, status: &querytap_core::replay::ReplayStatus) {
+        if crate::lock::is_locked(&self.0) {
+            return;
+        }
         // A server's status names who started it, so the window can tell the two apart.
         let _ = self.0.emit(REPLAY_EVENT, status);
     }

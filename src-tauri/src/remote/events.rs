@@ -71,11 +71,15 @@ async fn stream(
             continue;
         };
         let event: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        if let Some(last) = event["last"].as_i64() {
+            *after = Some(last);
+        }
+        // A locked window gets no data. It refetches after the unlock.
+        if crate::lock::is_locked(app) && event["type"] != "error" {
+            continue;
+        }
         match event["type"].as_str() {
             Some("queries") => {
-                if let Some(last) = event["last"].as_i64() {
-                    *after = Some(last);
-                }
                 let _ = app.emit(QUERIES_EVENT, &event["records"]);
             }
             Some("listeners-changed") => {

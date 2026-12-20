@@ -2,6 +2,7 @@ mod askai;
 mod audit;
 mod commands;
 mod keychain;
+mod lock;
 mod mcp;
 mod remote;
 mod startup;
@@ -18,7 +19,7 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             show_main_window(app)
         }))
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(lock::guard(tauri::generate_handler![
             remote::probe_server,
             remote::servers,
             remote::save_server,
@@ -34,6 +35,20 @@ pub fn run() {
             commands::audit::export_audit,
             startup::store_status,
             startup::start_fresh,
+            lock::lock_status,
+            lock::unlock,
+            lock::wipe_locked_app,
+            lock::lock_settings,
+            lock::enable_lock,
+            lock::set_lock_options,
+            lock::change_lock_passphrase,
+            lock::disable_lock,
+            lock::lock_now,
+            lock::lock_activity,
+            commands::audit::audit_log,
+            commands::audit::audit_actions,
+            commands::audit::verify_audit,
+            commands::audit::export_audit,
             commands::storage::storage,
             commands::storage::change_store_key,
             commands::storage::set_retention,
@@ -100,13 +115,15 @@ pub fn run() {
             mcp::mcp_settings,
             mcp::set_mcp_settings,
             mcp::new_mcp_token,
-        ])
+        ]))
         .setup(|app| {
             app.manage(startup::Startup::default());
             app.manage(remote::Remote::default());
             app.manage(mcp::LocalMcp::default());
+            app.manage(lock::Lock::default());
             tray::create(app.handle())?;
             startup::begin(app.handle());
+            lock::watch(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {
