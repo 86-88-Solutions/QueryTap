@@ -7,6 +7,7 @@ use querytap_proxy::{Capture, ConnectionInfo, DbError, Event, Protocol, QueryEve
 use super::*;
 
 mod autoexplain;
+mod delete;
 mod encryption;
 mod export;
 mod issues;

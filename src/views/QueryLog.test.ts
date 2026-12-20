@@ -142,3 +142,34 @@ test('opens the export dialog from the toolbar', async () => {
   await fireEvent.click(await screen.findByRole('button', { name: 'Export' }));
   expect(screen.getByRole('dialog', { name: 'Export queries' })).toBeTruthy();
 });
+
+test('deletes the queries in the view after counting them', async () => {
+  let stored = [record(2, 'select card'), record(1, 'select other')];
+  const scopes: unknown[] = [];
+  mockIPC(
+    (cmd, args) => {
+      if (cmd === 'listeners') return [{ id: 1, name: 'orders-db' }];
+      if (cmd === 'queries') {
+        const filter = (args as { filter: QueryFilter }).filter;
+        return stored.filter((q) => !filter.text || q.sql.includes(filter.text));
+      }
+      if (cmd === 'count_deletable') return 1;
+      if (cmd === 'delete_captures') {
+        scopes.push((args as { scope: unknown }).scope);
+        stored = stored.filter((q) => !q.sql.includes('card'));
+        return { queries: 1 };
+      }
+    },
+    { shouldMockEvents: true },
+  );
+  render(QueryLog);
+  await screen.findByText('select card');
+  await fireEvent.input(screen.getByLabelText('Search SQL'), { target: { value: 'card' } });
+  await waitFor(() => expect(screen.queryByText('select other')).toBeNull());
+  await fireEvent.click(screen.getByText('Delete…'));
+  expect(await screen.findByText(/1 query matches: this view/)).toBeTruthy();
+  await fireEvent.click(screen.getByText('Delete 1'));
+  expect(await screen.findByText('Deleted 1 query.')).toBeTruthy();
+  expect(scopes[0]).toMatchObject({ kind: 'filter', filter: { text: 'card' } });
+  await waitFor(() => expect(screen.queryByText('select card')).toBeNull());
+});

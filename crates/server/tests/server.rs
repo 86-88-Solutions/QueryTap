@@ -211,6 +211,42 @@ async fn serves_https_with_the_server_ca() {
 }
 
 #[tokio::test]
+async fn admins_delete_captures_and_it_is_audited() {
+    let server = Server::start(config("delete", "")).await.unwrap();
+    let scope = json!({ "kind": "filter", "filter": { "text": "4111", "untilMs": 1000 } });
+    let (status, count) = call(&server, "count_deletable", json!({ "scope": scope })).await;
+    assert_eq!(status, 200, "{count}");
+    assert_eq!(count, 0);
+    let (status, deleted) = call(&server, "delete_captures", json!({ "scope": scope })).await;
+    assert_eq!(status, 200, "{deleted}");
+    assert_eq!(deleted["queries"], 0);
+    let (status, _) = call(&server, "compact_store", json!({})).await;
+    assert_eq!(status, 200);
+    let (_, made) = call(
+        &server,
+        "create_token",
+        json!({ "name": "ops", "role": "operator" }),
+    )
+    .await;
+    let operator = made["token"].as_str().unwrap();
+    for command in ["count_deletable", "delete_captures", "compact_store"] {
+        let (status, _) =
+            call_as(&server, Some(operator), command, json!({ "scope": scope })).await;
+        assert_eq!(status, 403, "{command}");
+    }
+    let (_, log) = call(&server, "audit_log", json!({})).await;
+    let entries = log.as_array().unwrap();
+    let delete = entries
+        .iter()
+        .find(|e| e["action"] == "delete_captures")
+        .expect("an audit entry");
+    let detail = delete["detail"].as_str().unwrap();
+    assert!(!detail.contains("4111"), "{detail}");
+    assert!(entries.iter().any(|e| e["action"] == "compact_store"));
+    server.shutdown().await;
+}
+
+#[tokio::test]
 async fn tokens_roles_and_audit_log() {
     let server = Server::start(config("tokens", "")).await.unwrap();
     assert_eq!(call_as(&server, None, "listeners", json!({})).await.0, 401);

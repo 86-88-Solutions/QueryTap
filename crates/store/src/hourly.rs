@@ -53,6 +53,18 @@ impl Histogram {
         }
     }
 
+    /// Takes `other`'s counts away, dropping buckets that reach zero.
+    fn subtract(&mut self, other: &Self) {
+        for (b, n) in &other.0 {
+            if let Some(count) = self.0.get_mut(b) {
+                *count = count.saturating_sub(*n);
+                if *count == 0 {
+                    self.0.remove(b);
+                }
+            }
+        }
+    }
+
     /// Two bytes of bucket and four of count per used bucket, little endian.
     fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.0.len() * 6);
@@ -197,6 +209,57 @@ pub(crate) fn backfill(conn: &Connection) -> Result<()> {
             .add(at, r.get(3)?, r.get(4)?, r.get(5)?);
     }
     write(conn, totals)
+}
+
+/// Takes the queries matching `conditions` out of the hourly totals, before they are deleted.
+/// Hours left with no calls go. The longest duration stays, since the others' is not kept.
+pub(crate) fn subtract(
+    conn: &Connection,
+    conditions: &str,
+    args: &[rusqlite::types::Value],
+) -> Result<()> {
+    let mut totals: HashMap<Key, Totals> = HashMap::new();
+    let mut stmt = conn.prepare(&format!(
+        "select listener, fingerprint, started_at, duration_us, coalesce(rows, 0), error is not null
+         from queries where fingerprint != '' and {conditions}"
+    ))?;
+    let mut rows = stmt.query(rusqlite::params_from_iter(args))?;
+    while let Some(r) = rows.next()? {
+        let at: u64 = r.get(2)?;
+        totals
+            .entry((r.get(0)?, r.get(1)?, hour_of(at)))
+            .or_default()
+            .add(at, r.get(3)?, r.get(4)?, r.get(5)?);
+    }
+    let mut read = conn.prepare_cached(
+        "select hist from query_stats_hourly where hour = ? and listener = ? and fingerprint = ?",
+    )?;
+    let mut update = conn.prepare_cached(
+        "update query_stats_hourly set calls = max(calls - ?4, 0), total_us = max(total_us - ?5, 0),
+           rows = max(rows - ?6, 0), errors = max(errors - ?7, 0), hist = ?8
+         where hour = ?1 and listener = ?2 and fingerprint = ?3",
+    )?;
+    for ((listener, fingerprint, hour), t) in totals {
+        let mut old = read.query(params![hour, listener, fingerprint])?;
+        let Some(row) = old.next()? else {
+            continue;
+        };
+        let mut hist = Histogram::decode(row.get_ref(0)?.as_blob()?);
+        drop(old);
+        hist.subtract(&t.hist);
+        update.execute(params![
+            hour,
+            listener,
+            fingerprint,
+            t.calls,
+            t.total_us,
+            t.rows,
+            t.errors,
+            hist.encode()
+        ])?;
+    }
+    conn.execute("delete from query_stats_hourly where calls = 0", [])?;
+    Ok(())
 }
 
 #[cfg(test)]

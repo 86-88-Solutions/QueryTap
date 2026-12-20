@@ -1,4 +1,4 @@
-use querytap_store::{Pruned, Retention, Usage};
+use querytap_store::{DeleteScope, Deleted, Pruned, Retention, Usage};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
@@ -71,14 +71,72 @@ pub async fn prune_captures(state: State<'_, AppState>) -> CmdResult<Pruned> {
 
 #[tauri::command]
 pub async fn clear_captures(state: State<'_, AppState>) -> CmdResult<()> {
-    let queries = state.store().usage().map_err(err)?.queries;
-    state.store().clear().map_err(err)?;
+    let deleted = state.delete_captures(&DeleteScope::All)?;
+    state.store().compact().map_err(err)?;
     crate::audit::record(
         &state,
         "captures.delete_all",
-        format!("removed {queries} queries"),
+        format!("removed {} queries", deleted.queries),
     );
     Ok(())
+}
+
+/// How many queries a delete would remove, for its confirm step.
+#[tauri::command]
+pub async fn count_deletable(state: State<'_, AppState>, scope: DeleteScope) -> CmdResult<u64> {
+    state.store().count_deletable(&scope).map_err(err)
+}
+
+#[tauri::command]
+pub async fn delete_captures(state: State<'_, AppState>, scope: DeleteScope) -> CmdResult<Deleted> {
+    let deleted = state.delete_captures(&scope)?;
+    let what = match &scope {
+        DeleteScope::Filter { filter } => {
+            // The search text may be the very value deleted, so it stays out of the log.
+            let mut parts = Vec::new();
+            if let Some(l) = filter.listener {
+                parts.push(format!("listener {l}"));
+            }
+            if let Some(s) = filter.since_ms {
+                parts.push(format!("from {}", querytap_store::iso_time(s)));
+            }
+            if let Some(u) = filter.until_ms {
+                parts.push(format!("until {}", querytap_store::iso_time(u)));
+            }
+            if filter.text.as_deref().is_some_and(|t| !t.is_empty()) {
+                parts.push("a search".into());
+            }
+            if parts.is_empty() {
+                "a filter".into()
+            } else {
+                parts.join(", ")
+            }
+        }
+        DeleteScope::Queries { ids } => format!("{} chosen", ids.len()),
+        DeleteScope::All => "everything".into(),
+    };
+    crate::audit::record(
+        &state,
+        "captures.delete",
+        format!("removed {} queries: {what}", deleted.queries),
+    );
+    Ok(deleted)
+}
+
+/// Rewrites the store into the least space now, as the daily compaction does.
+#[tauri::command]
+pub async fn compact_store(state: State<'_, AppState>) -> CmdResult<()> {
+    state.store().compact().map_err(err)?;
+    crate::audit::record(&state, "captures.compact", String::new());
+    Ok(())
+}
+
+/// Settings > Storage > Wipe all data: restarts the app, which then overwrites the store and
+/// makes a new key, so nothing captured before can be read.
+#[tauri::command]
+pub async fn wipe_all_data(app: AppHandle) -> CmdResult<()> {
+    crate::startup::request_wipe(&app)?;
+    app.restart();
 }
 
 /// Settings > Storage > Change key: re-encrypts the store with a new key in the OS keychain.

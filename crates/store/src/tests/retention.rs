@@ -8,6 +8,7 @@ fn settings_round_trip_with_defaults() {
         max_age_days: None,
         max_bytes: Some(1 << 20),
         stats_days: Some(90),
+        compact_at: None,
         audit_days: Some(365),
     };
     store.set_retention(&custom).unwrap();
@@ -38,6 +39,7 @@ fn prunes_by_age() {
             max_age_days: None,
             max_bytes: None,
             stats_days: Some(90),
+            compact_at: None,
             audit_days: Some(365),
         })
         .unwrap();
@@ -59,6 +61,7 @@ fn prunes_oldest_first_to_fit_the_size_cap() {
             max_age_days: None,
             max_bytes: Some(cap),
             stats_days: Some(90),
+            compact_at: None,
             audit_days: Some(365),
         })
         .unwrap();
@@ -77,6 +80,7 @@ fn clear_deletes_captures_and_keeps_settings() {
         max_age_days: Some(1),
         max_bytes: None,
         stats_days: Some(90),
+        compact_at: None,
         audit_days: Some(365),
     };
     store.set_retention(&custom).unwrap();

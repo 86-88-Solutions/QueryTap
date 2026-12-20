@@ -138,6 +138,7 @@ fn history_follows_retention() {
             max_age_days: Some(1),
             max_bytes: None,
             stats_days: Some(90),
+            compact_at: None,
             audit_days: Some(365),
         })
         .unwrap();

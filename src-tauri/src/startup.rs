@@ -58,6 +58,7 @@ pub fn begin(app: &AppHandle) {
         let status = match open(&app) {
             Ok(core) => {
                 app.manage(core);
+                crate::lock::started(&app);
                 let handle = app.clone();
                 tauri::async_runtime::spawn(async move {
                     handle.state::<AppState>().start_all(true).await;
@@ -83,6 +84,10 @@ fn open(app: &AppHandle) -> Result<Core, StoreStatus> {
         .map_err(|e| failed(e.to_string(), false))?;
     std::fs::create_dir_all(&dir).map_err(|e| failed(e.to_string(), false))?;
     let path = store_path(&dir);
+    let wiped = dir.join(WIPE_MARKER).exists();
+    if wiped {
+        wipe(&dir).map_err(|e| failed(format!("QueryTap could not wipe its data: {e}"), false))?;
+    }
     let key = store_key::get(&Keychain, &path).map_err(|e| match e {
         store_key::Error::Lost(_) => failed(e.to_string(), true),
         e => failed(e.to_string(), false),
@@ -100,7 +105,7 @@ fn open(app: &AppHandle) -> Result<Core, StoreStatus> {
     set(app, StoreStatus::Opening);
     let notify = Arc::new(Window(app.clone()));
     let rt = tauri::async_runtime::handle().inner().clone();
-    Core::new(&dir, &key, Arc::new(Keychain), notify, rt).map_err(|e| {
+    let core = Core::new(&dir, &key, Arc::new(Keychain), notify, rt).map_err(|e| {
         match e.downcast_ref::<querytap_store::Error>() {
             Some(querytap_store::Error::WrongKey) => failed(
                 "The key in the OS keychain does not open the capture store.".into(),
@@ -111,7 +116,56 @@ fn open(app: &AppHandle) -> Result<Core, StoreStatus> {
                 false,
             ),
         }
-    })
+    })?;
+    if wiped {
+        // The old log went with the store, so the fresh one starts by saying why.
+        let entry = core.store().audit(
+            crate::state::now_ms(),
+            crate::audit::ACTOR,
+            "store.wipe",
+            "Wiped all data and replaced the store key",
+            None,
+        );
+        if let Err(e) = entry {
+            tracing::warn!("Could not write the audit entry for store.wipe: {e}");
+        }
+    }
+    Ok(core)
+}
+
+/// Left in the data folder by Wipe all data, so the next start wipes before it opens.
+const WIPE_MARKER: &str = "wipe-pending";
+
+/// Asks the next start to wipe the store and its key.
+pub fn request_wipe(app: &AppHandle) -> Result<(), String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    std::fs::write(dir.join(WIPE_MARKER), b"").map_err(|e| e.to_string())
+}
+
+/// Overwrites the store, its journals and stores set aside by Start fresh, then replaces the
+/// key in the keychain. Settings and listeners go with the store.
+fn wipe(dir: &std::path::Path) -> Result<(), String> {
+    let path = store_path(dir);
+    let mut files: Vec<std::path::PathBuf> = ["", "-wal", "-shm", ".plain", ".encrypting"]
+        .iter()
+        .map(|suffix| {
+            let mut name = path.as_os_str().to_owned();
+            name.push(suffix);
+            name.into()
+        })
+        .collect();
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        files.extend(entries.flatten().map(|e| e.path()).filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("captures-unreadable-"))
+        }));
+    }
+    for file in files {
+        querytap_store::wipe(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    }
+    store_key::replace(&Keychain).map_err(|e| e.to_string())?;
+    std::fs::remove_file(dir.join(WIPE_MARKER)).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

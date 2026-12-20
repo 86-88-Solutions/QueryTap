@@ -228,6 +228,24 @@ pub fn rekey(config: &Config) -> Result<Rekeyed, String> {
     }
 }
 
+/// Overwrites the store, its journals and the key file. The server must be stopped. The next
+/// start makes a new, empty store with a new key. Returns whether the key came from the
+/// environment, where the caller must replace it.
+pub fn wipe(config: &Config) -> Result<bool, String> {
+    let path = querytap_core::store_path(&config.data_dir);
+    for suffix in ["", "-wal", "-shm", ".plain", ".encrypting"] {
+        let mut name = path.as_os_str().to_owned();
+        name.push(suffix);
+        let file = PathBuf::from(name);
+        querytap_store::wipe(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    }
+    let file = key_file(config);
+    for key in [new_file(&file), file] {
+        querytap_store::wipe(&key).map_err(|e| format!("{}: {e}", key.display()))?;
+    }
+    Ok(std::env::var(ENV).is_ok())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -305,5 +323,20 @@ mod tests {
         write_key(&new_file(&key_file(&config)), &new).unwrap();
         assert_eq!(prepare(&config).unwrap(), new);
         assert_eq!(load(&config, None).unwrap().0, new);
+    }
+
+    #[test]
+    fn wipe_removes_the_store_and_its_key_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = config(dir.path());
+        let (key, _) = load(&config, None).unwrap();
+        let path = querytap_core::store_path(dir.path());
+        Store::open(&path, &key).unwrap();
+        assert!(path.exists());
+        wipe(&config).unwrap();
+        assert!(!path.exists());
+        assert!(!dir.path().join("store.key").exists());
+        let (fresh, _) = load(&config, None).unwrap();
+        assert_ne!(fresh, key, "a new store gets a new key");
     }
 }

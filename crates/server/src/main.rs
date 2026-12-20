@@ -32,6 +32,13 @@ enum Command {
 enum StoreCommand {
     /// Re-encrypt the store with a new random key. Stop the server first.
     Rekey,
+    /// Overwrite the store and its key file, so nothing captured can be read again. Settings,
+    /// listeners and tokens go too. Stop the server first.
+    Wipe {
+        /// Confirms the wipe.
+        #[arg(long)]
+        yes: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -81,6 +88,24 @@ async fn run(cli: Cli) -> Result<(), String> {
         }
         Some(Command::Token(command)) => return token(&config, command),
         Some(Command::Store(StoreCommand::Rekey)) => return rekey(&config),
+        Some(Command::Store(StoreCommand::Wipe { yes })) => {
+            if !yes {
+                return Err(format!(
+                    "This deletes every capture, setting, listener and token in {}. Stop the \
+                     server, then run `querytapd store wipe --yes`.",
+                    config.data_dir.display()
+                ));
+            }
+            let env_key = querytap_server::store_key::wipe(&config)?;
+            println!("Wiped the store in {}.", config.data_dir.display());
+            if env_key {
+                eprintln!(
+                    "The key came from QUERYTAP_STORE_KEY. Set a new one before the next start, \
+                     so the old key opens nothing."
+                );
+            }
+            return Ok(());
+        }
         None => {}
     }
     let server = Server::start(config).await?;

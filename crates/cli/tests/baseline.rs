@@ -23,8 +23,16 @@ fn cli_pg(args: &[&str], statements: &[&str]) -> Output {
     let script = format!(
         "PGHOST=$QUERYTAP_HOST PGPORT=$QUERYTAP_PORT PGUSER={user} PGDATABASE={database} psql -q{commands}"
     );
+    // slow_query is left out because a cold CI database can take over 200 ms on the first
+    // query. These tests check the baseline, not the slow query rule.
     Command::new(env!("CARGO_BIN_EXE_querytap-cli"))
-        .args(["ci", "--upstream", addr, "--ignore", "select_star"])
+        .args([
+            "ci",
+            "--upstream",
+            addr,
+            "--ignore",
+            "select_star,slow_query",
+        ])
         .args(args)
         .args(["--", "sh", "-c", &script])
         .env("PGPASSWORD", password)
