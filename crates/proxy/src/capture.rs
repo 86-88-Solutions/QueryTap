@@ -1,12 +1,15 @@
 //! What a listener keeps of each query, and the masking that runs before anything is reported.
 
-use std::collections::HashSet;
 use std::sync::Arc;
 
-use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 use crate::event::Response;
+
+mod rules;
+
+use rules::Rules;
+pub use rules::{Action, MaskConfig, MaskRule, Match, Preset};
 
 pub const MASK: &str = "***";
 pub const MAX_RESPONSE_ROWS: usize = 100;
@@ -48,50 +51,18 @@ pub enum MaskMode {
     All,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct MaskConfig {
-    pub mode: MaskMode,
-    /// Column names. A column matches when its name contains an entry, ignoring case.
-    pub columns: Vec<String>,
-    /// Regular expressions tested against each value.
-    pub patterns: Vec<String>,
-}
-
-impl Default for MaskConfig {
-    fn default() -> Self {
-        let words = |list: &[&str]| list.iter().map(|s| (*s).to_owned()).collect();
-        Self {
-            mode: MaskMode::Rules,
-            columns: words(&[
-                "password", "passwd", "secret", "token", "api_key", "email", "ssn", "card",
-            ]),
-            patterns: words(&[r"\b(?:\d[ -]?){13,19}\b"]),
-        }
-    }
-}
-
-impl MaskConfig {
-    pub fn validate(&self) -> Result<(), String> {
-        for pattern in &self.patterns {
-            Regex::new(pattern).map_err(|e| format!("The pattern {pattern} is not valid: {e}"))?;
-        }
-        Ok(())
-    }
-}
-
-#[derive(Debug)]
-struct Masker {
-    all: bool,
-    columns: Vec<String>,
-    patterns: Vec<Regex>,
-}
-
 /// A listener's capture level and compiled masking rules.
 #[derive(Debug)]
 pub struct Capture {
     level: CaptureLevel,
     masker: Option<Masker>,
+}
+
+#[derive(Debug)]
+struct Masker {
+    /// Mask mode All: every value, whatever the rules say.
+    all: bool,
+    rules: Rules,
 }
 
 impl Default for Capture {
@@ -104,20 +75,43 @@ impl Default for Capture {
     }
 }
 
+/// What masking did to one statement, for the test box.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MaskTrace {
+    pub sql: String,
+    pub params: Vec<Option<String>>,
+    /// The statement would not be reported.
+    pub dropped: bool,
+    /// The labels of the rules that fired, in rule order.
+    pub fired: Vec<String>,
+}
+
+/// How a statement is masked: for capture, a Drop rule drops it; for readers of stored rows,
+/// it masks every value instead.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Use {
+    Capture,
+    Reread,
+}
+
 impl Capture {
+    /// Rules from every scope apply, as for readers of stored rows.
     pub fn new(level: CaptureLevel, mask: &MaskConfig) -> Result<Arc<Self>, String> {
+        Self::for_listener(level, mask, None)
+    }
+
+    /// Only the rules scoped to all listeners or to `listener` apply.
+    pub fn for_listener(
+        level: CaptureLevel,
+        mask: &MaskConfig,
+        listener: Option<u64>,
+    ) -> Result<Arc<Self>, String> {
         let masker = match mask.mode {
             MaskMode::Off => None,
             mode => Some(Masker {
                 all: mode == MaskMode::All,
-                columns: mask.columns.iter().map(|c| c.to_lowercase()).collect(),
-                patterns: mask
-                    .patterns
-                    .iter()
-                    .map(|p| {
-                        Regex::new(p).map_err(|e| format!("The pattern {p} is not valid: {e}"))
-                    })
-                    .collect::<Result<_, _>>()?,
+                rules: Rules::new(mask, listener)?,
             }),
         };
         Ok(Arc::new(Self { level, masker }))
@@ -129,7 +123,9 @@ impl Capture {
 
     /// Text the database reported, with literals masked the way captured statements are.
     pub fn mask_sql(&self, sql: &str) -> String {
-        self.query(sql.into(), Vec::new()).0.to_string()
+        self.mask(Dialect::Postgres, sql.into(), Vec::new(), Use::Reread, None)
+            .map(|(sql, _)| sql.to_string())
+            .unwrap_or_default()
     }
 
     /// A stored statement, its parameters and rows masked again, for readers who must not see
@@ -141,11 +137,9 @@ impl Capture {
         params: Vec<Option<String>>,
         response: Option<Response>,
     ) -> (String, Vec<Option<String>>, Option<Response>) {
-        let dialect = match engine {
-            crate::Engine::Postgres => Dialect::Postgres,
-            crate::Engine::MySql => Dialect::MySql,
-        };
-        let (sql, params) = self.query_as(dialect, sql.into(), params);
+        let (sql, params) = self
+            .mask(dialect(engine), sql.into(), params, Use::Reread, None)
+            .unwrap_or_default();
         let response = response.map(|r| {
             let names = (!r.columns.is_empty()).then_some(r.columns);
             self.response(names, r.rows, r.truncated)
@@ -153,12 +147,64 @@ impl Capture {
         (sql.to_string(), params, response)
     }
 
-    /// The statement and parameters to report.
+    /// A stored statement as these rules would capture it now. `None` when a Drop rule drops it.
+    pub fn rewrite(
+        &self,
+        engine: crate::Engine,
+        sql: &str,
+        params: Vec<Option<String>>,
+        response: Option<Response>,
+    ) -> Option<(String, Vec<Option<String>>, Option<Response>)> {
+        let (sql, params) = self.mask(dialect(engine), sql.into(), params, Use::Capture, None)?;
+        let response = response.map(|r| {
+            let names = (!r.columns.is_empty()).then_some(r.columns);
+            self.response(names, r.rows, r.truncated)
+        });
+        Some((sql.to_string(), params, response))
+    }
+
+    /// What capture would store for a statement, and which rules fired.
+    pub fn trace(
+        &self,
+        engine: crate::Engine,
+        sql: &str,
+        params: Vec<Option<String>>,
+    ) -> MaskTrace {
+        let mut fired = Vec::new();
+        let masked = self.mask(
+            dialect(engine),
+            sql.into(),
+            params,
+            Use::Capture,
+            Some(&mut fired),
+        );
+        fired.sort_unstable();
+        fired.dedup();
+        let fired = match &self.masker {
+            Some(m) => fired.iter().map(|&i| m.rules.label(i).to_owned()).collect(),
+            None => Vec::new(),
+        };
+        match masked {
+            Some((sql, params)) => MaskTrace {
+                sql: sql.to_string(),
+                params,
+                dropped: false,
+                fired,
+            },
+            None => MaskTrace {
+                dropped: true,
+                fired,
+                ..MaskTrace::default()
+            },
+        }
+    }
+
+    /// The statement and parameters to report, or `None` when a Drop rule drops it.
     pub(crate) fn query(
         &self,
         sql: Arc<str>,
         params: Vec<Option<String>>,
-    ) -> (Arc<str>, Vec<Option<String>>) {
+    ) -> Option<(Arc<str>, Vec<Option<String>>)> {
         self.query_as(Dialect::Postgres, sql, params)
     }
 
@@ -168,23 +214,70 @@ impl Capture {
         dialect: Dialect,
         sql: Arc<str>,
         params: Vec<Option<String>>,
-    ) -> (Arc<str>, Vec<Option<String>>) {
+    ) -> Option<(Arc<str>, Vec<Option<String>>)> {
+        self.mask(dialect, sql, params, Use::Capture, None)
+    }
+
+    fn mask(
+        &self,
+        dialect: Dialect,
+        sql: Arc<str>,
+        params: Vec<Option<String>>,
+        purpose: Use,
+        mut fired: Option<&mut Vec<usize>>,
+    ) -> Option<(Arc<str>, Vec<Option<String>>)> {
         let keep_params = self.level != CaptureLevel::Statements;
         let Some(masker) = &self.masker else {
-            return (sql, if keep_params { params } else { Vec::new() });
+            return Some((sql, if keep_params { params } else { Vec::new() }));
         };
-        let (sql, masked) = masker.sql(&sql, dialect);
-        let sql = crate::tags::mask_tags(&sql, |v| masker.all || masker.matches(v), "***");
+        let toks = tokenize(&sql, dialect);
+        // A comment rule, or mask mode All, covers every value of the statement.
+        let blanket = if masker.all {
+            Some(Action::Mask)
+        } else {
+            masker.rules.comment(comments(&sql, &toks)).map(|rule| {
+                if let Some(fired) = fired.as_deref_mut() {
+                    fired.push(rule);
+                }
+                masker.rules.action(rule)
+            })
+        };
+        let blanket = match (blanket, purpose) {
+            (Some(Action::Drop), Use::Capture) => return None,
+            (Some(Action::Drop), Use::Reread) => Some(Action::Mask),
+            (b, _) => b,
+        };
+        let mut drop = false;
+        let mut decide = |rule: usize| -> Action {
+            if let Some(fired) = fired.as_deref_mut() {
+                fired.push(rule);
+            }
+            match masker.rules.action(rule) {
+                Action::Drop => {
+                    drop = true;
+                    Action::Mask
+                }
+                action => action,
+            }
+        };
+        let (out, hidden) = masker.sql(&sql, &toks, blanket, &mut decide);
+        let out = crate::tags::mask_tags(
+            &out,
+            |v| blanket.is_some() || masker.rules.value(v).is_some(),
+            MASK,
+        );
         let params = if keep_params {
             params
                 .into_iter()
                 .enumerate()
                 .map(|(i, p)| {
                     p.map(|p| {
-                        if masker.all || masked.contains(&i) || masker.matches(&p) {
-                            MASK.into()
-                        } else {
-                            p
+                        let action = blanket
+                            .or_else(|| hidden.get(&i).copied())
+                            .or_else(|| masker.rules.value(&p).map(&mut decide));
+                        match action {
+                            Some(action) => masker.rules.apply(action, &p),
+                            None => p,
                         }
                     })
                 })
@@ -192,7 +285,10 @@ impl Capture {
         } else {
             Vec::new()
         };
-        (sql.into(), params)
+        if drop && purpose == Use::Capture {
+            return None;
+        }
+        Some((out.into(), params))
     }
 
     /// The captured rows, masked. `names` is `None` when the column names were not seen.
@@ -203,19 +299,29 @@ impl Capture {
         truncated: bool,
     ) -> Response {
         if let Some(masker) = &self.masker {
-            let by_column: Vec<bool> = match &names {
-                Some(names) => names.iter().map(|n| masker.column(n)).collect(),
+            let rules = &masker.rules;
+            let by_column: Vec<Option<Action>> = match &names {
+                Some(names) => names
+                    .iter()
+                    .map(|n| rules.column(n).map(|r| rules.action(r)))
+                    .collect(),
                 None => Vec::new(),
             };
-            let blind = names.is_none() && !masker.columns.is_empty();
+            let blind = names.is_none() && rules.has_columns();
             for row in &mut rows {
                 for (i, value) in row.iter_mut().enumerate() {
-                    let hide = masker.all
-                        || blind
-                        || by_column.get(i).copied().unwrap_or(false)
-                        || value.as_deref().is_some_and(|v| masker.matches(v));
-                    if hide && value.is_some() {
-                        *value = Some(MASK.into());
+                    let Some(v) = value.as_deref() else { continue };
+                    let action = if masker.all || blind {
+                        Some(Action::Mask)
+                    } else {
+                        by_column
+                            .get(i)
+                            .copied()
+                            .flatten()
+                            .or_else(|| rules.value(v).map(|r| rules.action(r)))
+                    };
+                    if let Some(action) = action {
+                        *value = Some(rules.apply(action, v));
                     }
                 }
             }
@@ -228,57 +334,103 @@ impl Capture {
     }
 }
 
+fn dialect(engine: crate::Engine) -> Dialect {
+    match engine {
+        crate::Engine::Postgres => Dialect::Postgres,
+        crate::Engine::MySql => Dialect::MySql,
+    }
+}
+
+/// The comments of a statement: the text between tokens that is not whitespace.
+fn comments<'a>(sql: &'a str, toks: &[Tok]) -> impl Iterator<Item = &'a str> + Clone + use<'a> {
+    let mut gaps = Vec::new();
+    let mut at = 0;
+    for tok in toks {
+        gaps.push((at, tok.start));
+        at = tok.end;
+    }
+    gaps.push((at, sql.len()));
+    gaps.into_iter()
+        .map(move |(a, b)| sql[a..b].trim())
+        .filter(|g| !g.is_empty())
+}
+
 impl Masker {
-    fn column(&self, name: &str) -> bool {
-        let name = name.to_lowercase();
-        self.columns.iter().any(|c| name.contains(c.as_str()))
-    }
-
-    fn matches(&self, value: &str) -> bool {
-        self.patterns.iter().any(|p| p.is_match(value))
-    }
-
-    /// Replaces the literals to hide and returns the zero-based parameters to hide.
-    fn sql(&self, sql: &str, dialect: Dialect) -> (String, HashSet<usize>) {
-        let toks = tokenize(sql, dialect);
-        let mut hide: HashSet<usize> = HashSet::new();
+    /// Replaces the literals to hide and returns the zero-based parameters to hide, with the
+    /// action for each. `decide` turns a rule that matched into the action to take.
+    fn sql(
+        &self,
+        sql: &str,
+        toks: &[Tok],
+        blanket: Option<Action>,
+        decide: &mut impl FnMut(usize) -> Action,
+    ) -> (String, std::collections::HashMap<usize, Action>) {
+        let mut hide: std::collections::HashMap<usize, Action> = Default::default();
         for (i, tok) in toks.iter().enumerate() {
-            let by_value = match tok.kind {
-                Kind::Str => self.matches(&sql[tok.start + 1..tok.end.max(tok.start + 2) - 1]),
-                Kind::Num => self.matches(&sql[tok.start..tok.end]),
-                _ => false,
+            if !tok.kind.is_value() {
+                continue;
+            }
+            if let Some(action) = blanket {
+                hide.insert(i, action);
+                continue;
+            }
+            let rule = match tok.kind {
+                Kind::Str => self.rules.value(literal(sql, tok)),
+                Kind::Num => self.rules.value(&sql[tok.start..tok.end]),
+                _ => None,
             };
-            if tok.kind.is_value() && (self.all || by_value) {
-                hide.insert(i);
+            if let Some(rule) = rule {
+                hide.insert(i, decide(rule));
             }
         }
-        if !self.columns.is_empty() {
-            let linked = (0..toks.len())
+        if blanket.is_none() && self.rules.has_columns() {
+            let linked: Vec<(String, usize)> = (0..toks.len())
                 .filter(|&i| toks[i].kind.is_value())
-                .filter_map(|i| column_of(&toks, i).map(|c| (c, i)))
-                .chain(in_lists(&toks))
-                .chain(insert_values(&toks));
-            hide.extend(linked.filter(|(c, _)| self.column(c)).map(|(_, i)| i));
+                .filter_map(|i| column_of(toks, i).map(|c| (c, i)))
+                .chain(in_lists(toks))
+                .chain(insert_values(toks))
+                .collect();
+            for (column, i) in linked {
+                if hide.contains_key(&i) {
+                    continue;
+                }
+                if let Some(rule) = self.rules.column(&column) {
+                    hide.insert(i, decide(rule));
+                }
+            }
         }
         let params = hide
             .iter()
-            .filter_map(|&i| match toks[i].kind {
-                Kind::Param(n) => Some(n - 1),
+            .filter_map(|(&i, &action)| match toks[i].kind {
+                Kind::Param(n) => Some((n - 1, action)),
                 _ => None,
             })
             .collect();
         let mut out = String::with_capacity(sql.len());
         let mut at = 0;
         for (i, tok) in toks.iter().enumerate() {
-            if hide.contains(&i) && !matches!(tok.kind, Kind::Param(_)) {
+            if let Some(&action) = hide.get(&i)
+                && !matches!(tok.kind, Kind::Param(_))
+            {
+                let value = match tok.kind {
+                    Kind::Str => literal(sql, tok),
+                    _ => &sql[tok.start..tok.end],
+                };
                 out.push_str(&sql[at..tok.start]);
-                out.push_str("'***'");
+                out.push('\'');
+                out.push_str(&self.rules.apply(action, value).replace('\'', "''"));
+                out.push('\'');
                 at = tok.end;
             }
         }
         out.push_str(&sql[at..]);
         (out, params)
     }
+}
+
+/// The text inside a string literal's quotes.
+fn literal<'a>(sql: &'a str, tok: &Tok) -> &'a str {
+    &sql[tok.start + 1..tok.end.max(tok.start + 2) - 1]
 }
 
 /// SQL syntax the tokenizer follows.
@@ -588,5 +740,7 @@ fn insert_values(toks: &[Tok]) -> Vec<(String, usize)> {
     out
 }
 
+#[cfg(test)]
+mod rule_tests;
 #[cfg(test)]
 mod tests;

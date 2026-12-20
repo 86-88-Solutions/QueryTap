@@ -10,8 +10,9 @@ fn capture(level: CaptureLevel, mode: MaskMode) -> Arc<Capture> {
 
 fn mask(sql: &str, params: &[&str]) -> (String, Vec<Option<String>>) {
     let params = params.iter().map(|p| Some((*p).to_owned())).collect();
-    let (sql, params) =
-        capture(CaptureLevel::Parameters, MaskMode::Rules).query(sql.into(), params);
+    let (sql, params) = capture(CaptureLevel::Parameters, MaskMode::Rules)
+        .query(sql.into(), params)
+        .unwrap();
     (sql.to_string(), params)
 }
 
@@ -90,15 +91,19 @@ fn ignores_quotes_comments_and_dollar_strings() {
 #[test]
 fn mask_all_hides_every_value_and_off_hides_none() {
     let all = capture(CaptureLevel::Parameters, MaskMode::All);
-    let (sql, params) = all.query(
-        "select * from t where a = 1 and b = $1".into(),
-        vec![Some("x".into()), None],
-    );
+    let (sql, params) = all
+        .query(
+            "select * from t where a = 1 and b = $1".into(),
+            vec![Some("x".into()), None],
+        )
+        .unwrap();
     assert_eq!(&*sql, "select * from t where a = '***' and b = $1");
     assert_eq!(params, vec![Some(MASK.into()), None]);
 
     let off = capture(CaptureLevel::Parameters, MaskMode::Off);
-    let (sql, params) = off.query("select 'password'".into(), vec![Some("x".into())]);
+    let (sql, params) = off
+        .query("select 'password'".into(), vec![Some("x".into())])
+        .unwrap();
     assert_eq!(
         (&*sql, params),
         ("select 'password'", vec![Some("x".into())])
@@ -108,7 +113,7 @@ fn mask_all_hides_every_value_and_off_hides_none() {
 #[test]
 fn statements_level_drops_parameters() {
     let c = capture(CaptureLevel::Statements, MaskMode::Off);
-    let (_, params) = c.query("select $1".into(), vec![Some("x".into())]);
+    let (_, params) = c.query("select $1".into(), vec![Some("x".into())]).unwrap();
     assert!(params.is_empty());
 }
 
@@ -155,11 +160,11 @@ fn masks_tag_values_in_comments() {
     let sql = "select 1 /*route='%2Forders',user='jo%40example.com'*/";
     let all = capture(CaptureLevel::Parameters, MaskMode::All);
     assert_eq!(
-        all.query(sql.into(), Vec::new()).0.as_ref(),
+        all.query(sql.into(), Vec::new()).unwrap().0.as_ref(),
         "select '***' /*route='***',user='***'*/"
     );
     let off = capture(CaptureLevel::Parameters, MaskMode::Off);
-    assert_eq!(off.query(sql.into(), Vec::new()).0.as_ref(), sql);
+    assert_eq!(off.query(sql.into(), Vec::new()).unwrap().0.as_ref(), sql);
 }
 
 #[test]

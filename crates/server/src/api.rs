@@ -385,6 +385,16 @@ async fn call(
             let scope: querytap_store::DeleteScope = arg(&args, "scope")?;
             ok(core.store().count_deletable(&scope).map_err(store_err)?)
         }
+        "test_masking" => {
+            let masking: querytap_proxy::MaskConfig = arg(&args, "masking")?;
+            let sql: String = arg(&args, "sql")?;
+            let params: Vec<Option<String>> = arg(&args, "params")?;
+            let listener: Option<u64> = arg(&args, "listener")?;
+            ok(
+                querytap_core::mask::test(core, &masking, &sql, params, listener)
+                    .map_err(|e| Error(StatusCode::BAD_REQUEST, e))?,
+            )
+        }
         "storage" => {
             let store = core.store();
             ok(json!({

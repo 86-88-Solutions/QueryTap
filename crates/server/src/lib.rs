@@ -44,6 +44,8 @@ pub(crate) struct App {
     pub data_dir: PathBuf,
     /// Names of the listeners that come from the config file.
     pub from_config: HashSet<String>,
+    /// The masking rules come from the config file.
+    pub masking_from_config: bool,
     pub hub: Arc<events::Hub>,
     pub sso: Option<sso::Sso>,
     pub ask_ai: Option<askai::TeamKey>,
@@ -84,6 +86,12 @@ impl Server {
             Ok(e) => store_key::open_error(*e),
             Err(e) => format!("Could not open the store in {}: {e}", dir.display()),
         })?;
+        if let Some(masking) = &config.masking {
+            masking.validate().map_err(|e| format!("[masking]: {e}"))?;
+            core.store()
+                .set_masking(masking)
+                .map_err(|e| e.to_string())?;
+        }
         let from_config = sync_listeners(&core, &config)?;
         if let Some(path) = auth::bootstrap(&core.store(), dir, querytap_core::now_ms())? {
             info!("Wrote the first admin token to {path}. Keep it safe, then delete the file.");
@@ -106,6 +114,7 @@ impl Server {
             core,
             data_dir: dir.clone(),
             from_config,
+            masking_from_config: config.masking.is_some(),
             hub,
             sso,
             ask_ai,
