@@ -272,9 +272,10 @@ impl Capture {
                 .enumerate()
                 .map(|(i, p)| {
                     p.map(|p| {
-                        let action = blanket
-                            .or_else(|| hidden.get(&i).copied())
-                            .or_else(|| masker.rules.value(&p).map(&mut decide));
+                        let action = blanket.or_else(|| {
+                            let column = hidden.get(&i).copied();
+                            rules::earliest(column, masker.rules.value(&p)).map(&mut decide)
+                        });
                         match action {
                             Some(action) => masker.rules.apply(action, &p),
                             None => p,
@@ -283,6 +284,14 @@ impl Capture {
                 })
                 .collect()
         } else {
+            // Parameters aren't kept, but a column rule that names one still fires, so a drop
+            // rule on that column drops the statement.
+            let mut rules: Vec<usize> = hidden.into_values().collect();
+            rules.sort_unstable();
+            rules.dedup();
+            for rule in rules {
+                decide(rule);
+            }
             Vec::new()
         };
         if drop && purpose == Use::Capture {
@@ -300,11 +309,8 @@ impl Capture {
     ) -> Response {
         if let Some(masker) = &self.masker {
             let rules = &masker.rules;
-            let by_column: Vec<Option<Action>> = match &names {
-                Some(names) => names
-                    .iter()
-                    .map(|n| rules.column(n).map(|r| rules.action(r)))
-                    .collect(),
+            let by_column: Vec<Option<usize>> = match &names {
+                Some(names) => names.iter().map(|n| rules.column(n)).collect(),
                 None => Vec::new(),
             };
             let blind = names.is_none() && rules.has_columns();
@@ -314,11 +320,8 @@ impl Capture {
                     let action = if masker.all || blind {
                         Some(Action::Mask)
                     } else {
-                        by_column
-                            .get(i)
-                            .copied()
-                            .flatten()
-                            .or_else(|| rules.value(v).map(|r| rules.action(r)))
+                        let column = by_column.get(i).copied().flatten();
+                        rules::earliest(column, rules.value(v)).map(|r| rules.action(r))
                     };
                     if let Some(action) = action {
                         *value = Some(rules.apply(action, v));
@@ -356,33 +359,19 @@ fn comments<'a>(sql: &'a str, toks: &[Tok]) -> impl Iterator<Item = &'a str> + C
 }
 
 impl Masker {
-    /// Replaces the literals to hide and returns the zero-based parameters to hide, with the
-    /// action for each. `decide` turns a rule that matched into the action to take.
+    /// Replaces the literals to hide and returns, for the zero-based parameters that sit in a
+    /// column a rule names, that column rule. `decide` turns the rule that wins for a literal
+    /// into the action to take: the earliest rule that matches, column or value.
     fn sql(
         &self,
         sql: &str,
         toks: &[Tok],
         blanket: Option<Action>,
         decide: &mut impl FnMut(usize) -> Action,
-    ) -> (String, std::collections::HashMap<usize, Action>) {
-        let mut hide: std::collections::HashMap<usize, Action> = Default::default();
-        for (i, tok) in toks.iter().enumerate() {
-            if !tok.kind.is_value() {
-                continue;
-            }
-            if let Some(action) = blanket {
-                hide.insert(i, action);
-                continue;
-            }
-            let rule = match tok.kind {
-                Kind::Str => self.rules.value(literal(sql, tok)),
-                Kind::Num => self.rules.value(&sql[tok.start..tok.end]),
-                _ => None,
-            };
-            if let Some(rule) = rule {
-                hide.insert(i, decide(rule));
-            }
-        }
+    ) -> (String, std::collections::HashMap<usize, usize>) {
+        use std::collections::HashMap;
+        // The column rule for each value token that belongs to a named column.
+        let mut by_column: HashMap<usize, usize> = HashMap::new();
         if blanket.is_none() && self.rules.has_columns() {
             let linked: Vec<(String, usize)> = (0..toks.len())
                 .filter(|&i| toks[i].kind.is_value())
@@ -391,21 +380,42 @@ impl Masker {
                 .chain(insert_values(toks))
                 .collect();
             for (column, i) in linked {
-                if hide.contains_key(&i) {
+                if by_column.contains_key(&i) {
                     continue;
                 }
                 if let Some(rule) = self.rules.column(&column) {
-                    hide.insert(i, decide(rule));
+                    by_column.insert(i, rule);
                 }
             }
         }
-        let params = hide
-            .iter()
-            .filter_map(|(&i, &action)| match toks[i].kind {
-                Kind::Param(n) => Some((n - 1, action)),
+        let mut hide: HashMap<usize, Action> = HashMap::new();
+        let mut params: HashMap<usize, usize> = HashMap::new();
+        for (i, tok) in toks.iter().enumerate() {
+            if !tok.kind.is_value() {
+                continue;
+            }
+            if let Some(action) = blanket {
+                hide.insert(i, action);
+                continue;
+            }
+            let column = by_column.get(&i).copied();
+            let value = match tok.kind {
+                Kind::Str => self.rules.value(literal(sql, tok)),
+                Kind::Num => self.rules.value(&sql[tok.start..tok.end]),
+                Kind::Param(n) => {
+                    // The parameter's own value is checked once it is known.
+                    if let Some(rule) = column {
+                        let at = params.entry(n - 1).or_insert(rule);
+                        *at = (*at).min(rule);
+                    }
+                    continue;
+                }
                 _ => None,
-            })
-            .collect();
+            };
+            if let Some(rule) = rules::earliest(column, value) {
+                hide.insert(i, decide(rule));
+            }
+        }
         let mut out = String::with_capacity(sql.len());
         let mut at = 0;
         for (i, tok) in toks.iter().enumerate() {
