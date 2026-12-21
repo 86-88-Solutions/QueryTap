@@ -43,7 +43,7 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["a
 tempfile = "3"
 zip = { version = "9.7", default-features = false, features = ["aes-crypto", "deflate-flate2-zlib-rs"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
-tokio-tungstenite = "0.29"
+tokio-tungstenite = "0.30"
 mysql_async = { version = "0.37", default-features = false, features = ["minimal"] }
 tokio-postgres = "0.7"
 ring = "0.17"
