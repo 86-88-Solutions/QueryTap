@@ -325,6 +325,15 @@ pub(super) struct Rules {
     key: ring::hmac::Key,
 }
 
+/// The rule listed first of two that matched, so the order of the rules decides between a
+/// column rule and a value rule, as the settings say.
+pub(super) fn earliest(a: Option<usize>, b: Option<usize>) -> Option<usize> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
+}
+
 impl Rules {
     pub(super) fn new(config: &MaskConfig, listener: Option<u64>) -> Result<Self, String> {
         let config = config.clone().normalized();

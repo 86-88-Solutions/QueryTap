@@ -210,6 +210,97 @@ async fn serves_https_with_the_server_ca() {
     server.shutdown().await;
 }
 
+/// A client that trusts the server CA and reaches `querytap.internal` at the server.
+fn named_client(server: &Server) -> (reqwest::Client, String) {
+    let ca = std::fs::read(server.data_dir().join("local-ca.pem")).unwrap();
+    let client = reqwest::Client::builder()
+        .add_root_certificate(reqwest::Certificate::from_pem(&ca).unwrap())
+        .resolve("querytap.internal", server.addr)
+        .no_proxy()
+        .build()
+        .unwrap();
+    let url = format!(
+        "https://querytap.internal:{}/v1/listeners",
+        server.addr.port()
+    );
+    (client, url)
+}
+
+fn named_tls_config(name: &str) -> Config {
+    let mut config = config(name, "");
+    config.api.tls = Some(querytap_server::config::Tls {
+        self_signed: true,
+        names: vec!["querytap.internal".into(), "10.0.0.5".into()],
+        ..Default::default()
+    });
+    config
+}
+
+#[tokio::test]
+async fn serves_https_for_its_host_names() {
+    let server = Server::start(named_tls_config("tls-names")).await.unwrap();
+    let (client, url) = named_client(&server);
+    let res = client
+        .post(&url)
+        .bearer_auth(admin(&server))
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status().as_u16(), 200);
+    server.shutdown().await;
+}
+
+#[tokio::test]
+async fn replaces_a_loopback_only_server_ca_when_names_need_it() {
+    let config = named_tls_config("tls-old-ca");
+    // The CA a server made before 0.7.0, limited to loopback like the desktop app's.
+    let old = querytap_core::ca::CaStore::new(
+        &config.data_dir,
+        std::sync::Arc::new(querytap_core::secrets::Files::new(
+            config.data_dir.join("secrets"),
+        )),
+    )
+    .regenerate()
+    .unwrap();
+    assert!(old.is_loopback_only().unwrap());
+
+    let server = Server::start(config).await.unwrap();
+    let pem = std::fs::read_to_string(server.data_dir().join("local-ca.pem")).unwrap();
+    assert_ne!(pem, old.cert_pem(), "the CA was replaced");
+    let (client, url) = named_client(&server);
+    let res = client
+        .post(&url)
+        .bearer_auth(admin(&server))
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status().as_u16(), 200);
+    server.shutdown().await;
+}
+
+#[tokio::test]
+async fn keeps_a_loopback_only_server_ca_without_other_names() {
+    let mut config = config("tls-keep-ca", "");
+    config.api.tls = Some(querytap_server::config::Tls {
+        self_signed: true,
+        ..Default::default()
+    });
+    let old = querytap_core::ca::CaStore::new(
+        &config.data_dir,
+        std::sync::Arc::new(querytap_core::secrets::Files::new(
+            config.data_dir.join("secrets"),
+        )),
+    )
+    .regenerate()
+    .unwrap();
+    let server = Server::start(config).await.unwrap();
+    let pem = std::fs::read_to_string(server.data_dir().join("local-ca.pem")).unwrap();
+    assert_eq!(pem, old.cert_pem(), "pinned clients keep working");
+    server.shutdown().await;
+}
+
 /// A client with the server CA as its root and, optionally, a client certificate.
 fn mtls_client(ca: &[u8], identity: Option<&querytap_ca::Identity>) -> reqwest::Client {
     let mut builder = reqwest::Client::builder()

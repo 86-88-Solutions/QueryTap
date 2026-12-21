@@ -82,7 +82,7 @@ impl Server {
             .map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
         let key = store_key::prepare(&config)?;
         let hub = Arc::new(events::Hub::new());
-        let core = Core::new(
+        let mut core = Core::new(
             dir,
             &key,
             Arc::new(Files::new(dir.join("secrets"))),
@@ -93,6 +93,7 @@ impl Server {
             Ok(e) => store_key::open_error(*e),
             Err(e) => format!("Could not open the store in {}: {e}", dir.display()),
         })?;
+        core.ca = Arc::new(certs::ca(dir));
         if let Some(masking) = &config.masking {
             masking.validate().map_err(|e| format!("[masking]: {e}"))?;
             core.store()

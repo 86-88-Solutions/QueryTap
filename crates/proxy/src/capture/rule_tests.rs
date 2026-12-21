@@ -312,3 +312,49 @@ fn validate_reports_bad_rules() {
     );
     assert!(MaskConfig::default().validate().is_ok());
 }
+
+#[test]
+fn the_rule_listed_first_wins_between_column_and_value_rules() {
+    let digits = || {
+        rule(
+            Match::ValueRegex(r"\b(?:\d[ -]?){13,19}\b".into()),
+            Action::Mask,
+        )
+    };
+    let card = || rule(Match::ColumnContains("card".into()), Action::KeepLast4);
+    let sql = "update customers set card = '4242424242424242' where id = 2";
+    let param_sql = "update customers set card = $1 where id = 2";
+    let value = || vec![Some("4242424242424242".to_owned())];
+
+    // Column rule first: the card keeps its last four, as a literal, a parameter and a result.
+    let capture =
+        Capture::new(CaptureLevel::Responses, &with_rules(vec![card(), digits()])).unwrap();
+    let trace = capture.trace(Engine::Postgres, sql, Vec::new());
+    assert!(trace.sql.contains("card = '***4242'"), "{}", trace.sql);
+    let trace = capture.trace(Engine::Postgres, param_sql, value());
+    assert_eq!(trace.params[0].as_deref(), Some("***4242"));
+    let rows = capture.response(Some(vec!["card".into()]), vec![value()], false);
+    assert_eq!(rows.rows[0][0].as_deref(), Some("***4242"));
+
+    // Value rule first: it masks the card fully everywhere.
+    let capture =
+        Capture::new(CaptureLevel::Responses, &with_rules(vec![digits(), card()])).unwrap();
+    let trace = capture.trace(Engine::Postgres, sql, Vec::new());
+    assert!(trace.sql.contains("card = '***'"), "{}", trace.sql);
+    let trace = capture.trace(Engine::Postgres, param_sql, value());
+    assert_eq!(trace.params[0].as_deref(), Some(MASK));
+    let rows = capture.response(Some(vec!["card".into()]), vec![value()], false);
+    assert_eq!(rows.rows[0][0].as_deref(), Some(MASK));
+}
+
+#[test]
+fn a_column_drop_rule_drops_a_statement_whose_parameters_are_not_kept() {
+    let config = with_rules(vec![rule(Match::ColumnEquals("pin".into()), Action::Drop)]);
+    let capture = Capture::new(CaptureLevel::Statements, &config).unwrap();
+    let trace = capture.trace(
+        Engine::Postgres,
+        "update cards set pin = $1 where id = 2",
+        vec![Some("1234".into())],
+    );
+    assert!(trace.dropped);
+}

@@ -315,6 +315,12 @@
     flex: 1;
   }
 
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
   .actions {
     display: flex;
     gap: 8px;
