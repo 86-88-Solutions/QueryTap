@@ -219,7 +219,9 @@
     background: var(--amber-bg);
     color: var(--amber);
     font-weight: 400;
+    line-height: 1.4;
     text-align: left;
+    white-space: normal;
   }
 
   .expiring + .mode {
