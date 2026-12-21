@@ -19,7 +19,7 @@ use tokio_rustls::rustls::server::WebPkiClientVerifier;
 use tokio_rustls::rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
 use tokio_rustls::rustls::{DigitallySignedStruct, DistinguishedName, SignatureScheme};
 use tokio_rustls::server::TlsStream;
-use tracing::{debug, info};
+use tracing::{debug, info, warn};
 
 use crate::config::{ClientAuth, Tls};
 
@@ -43,9 +43,19 @@ pub fn acceptor(
             ClientTls::from_pem(ClientTlsMode::Require, &read(cert)?, &read(key)?)
         }
         (None, None, true) => {
-            let ca = core.ca.ensure()?;
+            let mut ca = core.ca.ensure()?;
             let mut names = tls.names.clone();
             names.push(bind.ip().to_string());
+            if names.iter().any(|n| beyond_loopback(n)) && ca.is_loopback_only().unwrap_or(false) {
+                // Servers before 0.7.0 made their CA like the desktop app's, limited to
+                // loopback, so clients refused a certificate for any other name.
+                ca = core.ca.regenerate()?;
+                warn!(
+                    "Replaced the server CA, which could only sign loopback names. Its \
+                     fingerprint changed: trust it again in the desktop app, and issue client \
+                     certificates again."
+                );
+            }
             let leaf = ca.issue_for_names(&names).map_err(|e| e.to_string())?;
             if let Ok(info) = ca.info() {
                 info!(
@@ -302,5 +312,13 @@ impl axum::extract::connect_info::Connected<axum::serve::IncomingStream<'_, List
             addr: *stream.remote_addr(),
             cert,
         }
+    }
+}
+
+/// A host name or address the loopback-only CA can't sign for.
+fn beyond_loopback(name: &str) -> bool {
+    match name.parse::<std::net::IpAddr>() {
+        Ok(ip) => !ip.is_loopback() && !ip.is_unspecified(),
+        Err(_) => !name.eq_ignore_ascii_case("localhost"),
     }
 }

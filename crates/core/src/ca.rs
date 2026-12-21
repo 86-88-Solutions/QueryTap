@@ -45,6 +45,9 @@ pub struct CaStore {
     cert_path: PathBuf,
     secrets: Arc<dyn Secrets>,
     cached: Mutex<Option<Ca>>,
+    /// A server's CA signs its API certificate for any host name. The desktop app's CA is
+    /// trusted system wide, so it stays limited to loopback.
+    server: bool,
 }
 
 impl CaStore {
@@ -53,7 +56,15 @@ impl CaStore {
             cert_path: dir.join("local-ca.pem"),
             secrets,
             cached: Mutex::default(),
+            server: false,
         }
+    }
+
+    /// The same store for a server: new CAs it makes may sign any host name.
+    #[must_use]
+    pub fn for_server(mut self) -> Self {
+        self.server = true;
+        self
     }
 
     fn load(&self) -> Result<Option<Ca>, String> {
@@ -75,7 +86,12 @@ impl CaStore {
 
     /// Replaces the CA. Certificates signed by the old one stop working.
     pub fn regenerate(&self) -> Result<Ca, String> {
-        let ca = Ca::generate().map_err(|e| e.to_string())?;
+        let ca = if self.server {
+            Ca::generate_unconstrained()
+        } else {
+            Ca::generate()
+        }
+        .map_err(|e| e.to_string())?;
         self.secrets.set(ACCOUNT, ca.key_pem())?;
         if let Some(dir) = self.cert_path.parent() {
             fs::create_dir_all(dir).map_err(|e| e.to_string())?;

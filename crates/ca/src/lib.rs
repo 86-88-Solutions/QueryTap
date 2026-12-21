@@ -81,6 +81,17 @@ pub struct Info {
 impl Ca {
     /// Creates a new CA that may only sign `localhost`, `127.0.0.1` and `::1`.
     pub fn generate() -> Result<Self> {
+        Self::make(true)
+    }
+
+    /// Creates a new CA for a server, with no limit on the names it signs. A server's API
+    /// certificate names the hosts people reach it by, and clients pin this CA for that server
+    /// only, rather than trusting it system wide as they do the local CA.
+    pub fn generate_unconstrained() -> Result<Self> {
+        Self::make(false)
+    }
+
+    fn make(loopback_only: bool) -> Result<Self> {
         let key = KeyPair::generate()?;
         let mut params = CertificateParams::default();
         params.distinguished_name = name(CA_NAME);
@@ -89,14 +100,16 @@ impl Ca {
         params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
         params.not_before = OffsetDateTime::now_utc() - Duration::days(1);
         params.not_after = OffsetDateTime::now_utc() + Duration::days(365 * CA_YEARS);
-        params.name_constraints = Some(NameConstraints {
-            permitted_subtrees: vec![
-                GeneralSubtree::DnsName(NAMES[0].into()),
-                GeneralSubtree::IpAddress(cidr([127, 0, 0, 1], 32)),
-                GeneralSubtree::IpAddress(cidr_v6_loopback()),
-            ],
-            excluded_subtrees: Vec::new(),
-        });
+        if loopback_only {
+            params.name_constraints = Some(NameConstraints {
+                permitted_subtrees: vec![
+                    GeneralSubtree::DnsName(NAMES[0].into()),
+                    GeneralSubtree::IpAddress(cidr([127, 0, 0, 1], 32)),
+                    GeneralSubtree::IpAddress(cidr_v6_loopback()),
+                ],
+                excluded_subtrees: Vec::new(),
+            });
+        }
         let cert = params.self_signed(&key)?;
         Ok(Self {
             cert_pem: cert.pem(),
@@ -183,6 +196,17 @@ impl Ca {
             cert: cert.der().to_vec(),
             key: key.serialize_der(),
         })
+    }
+
+    /// Whether the CA may only sign loopback names, as [`Self::generate`] makes it. Clients
+    /// refuse a certificate it signs for any other name.
+    pub fn is_loopback_only(&self) -> Result<bool> {
+        let der = self.cert_der()?;
+        let cert = parse(&der)?;
+        Ok(cert
+            .name_constraints()
+            .map_err(|e| Error(format!("Could not read the CA's name constraints: {e}")))?
+            .is_some())
     }
 
     pub fn cert_der(&self) -> Result<Vec<u8>> {
@@ -375,6 +399,15 @@ mod tests {
         let leaf = ca.issue_for_names(&names).unwrap();
         let pem = pem_of(&leaf.cert);
         assert!(check_server_cert(&pem, Some("10.0.0.5".parse().unwrap())).is_ok());
+    }
+
+    #[test]
+    fn only_the_local_ca_is_limited_to_loopback() {
+        assert!(Ca::generate().unwrap().is_loopback_only().unwrap());
+        let server = Ca::generate_unconstrained().unwrap();
+        assert!(!server.is_loopback_only().unwrap());
+        let reloaded = Ca::from_pem(server.cert_pem().into(), server.key_pem().into()).unwrap();
+        assert!(!reloaded.is_loopback_only().unwrap());
     }
 
     #[test]

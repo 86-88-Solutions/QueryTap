@@ -20,7 +20,7 @@ pub struct Issued {
 
 /// The server's CA, the one `self_signed = true` and client certificates use.
 pub fn ca(data_dir: &Path) -> CaStore {
-    CaStore::new(data_dir, Arc::new(Files::new(data_dir.join("secrets"))))
+    CaStore::new(data_dir, Arc::new(Files::new(data_dir.join("secrets")))).for_server()
 }
 
 /// Signs a client certificate for `name` and writes it, its key and the CA to a PKCS#12 file
