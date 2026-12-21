@@ -16,10 +16,11 @@ QueryTap is a free, open source desktop app for Windows, macOS and Linux, with a
 - **[Explain](/docs/explain/) and [Indexes](/docs/indexes/).** Plans with self time and findings, and index suggestions checked against the indexes you have.
 - **[Replay](/docs/replay/).** Send captured statements to a database again and compare the timings.
 - **[Detection rules](/docs/detection-rules/).** Flags for slow queries, N+1 patterns, risky query shapes, long transactions and more, grouped by query shape in **Issues**. Tune rules per listener, mute queries and exclude tables.
-- **[Capture and masking](/docs/settings/#capture-and-masking).** Choose what each listener keeps and mask sensitive values before anything is stored.
-- **[Local storage](/docs/settings/).** Captures stay on your computer, with a retention period and size cap you set.
+- **[Capture and masking](/docs/settings/#capture-and-masking).** Choose what each listener keeps, and mask, hash or drop sensitive values with ordered rules and presets before anything is stored.
+- **[Encrypted local storage](/docs/data-protection/).** Captures stay on your computer in an AES-256 encrypted store, with a retention period and size cap you set. Deletes overwrite the data, and one step wipes it all.
+- **[App lock](/docs/app-lock/) and [audit log](/docs/audit-log/).** Lock the app behind a passphrase, and keep a hash-chained record of exports, deletes, setting changes and AI requests.
 - **Tray app.** Runs in the background from the system tray or menu bar.
-- **[Server](/docs/server/) and [Remote mode](/docs/remote-mode/).** Run QueryTap on a server with `querytapd` and let your team see the same captures from the desktop app, with API tokens, roles and [single sign-on](/docs/sso/).
+- **[Server](/docs/server/) and [Remote mode](/docs/remote-mode/).** Run QueryTap on a server with `querytapd` and let your team see the same captures from the desktop app, with API tokens that expire and rotate, roles, [single sign-on](/docs/sso/) and client certificates.
 - **[MCP server](/docs/mcp/).** Let AI assistants read issues, query stats, trends, plans, index suggestions and replay results, read-only and masked.
 
 ## Who it is for

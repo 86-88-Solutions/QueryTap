@@ -23,16 +23,19 @@ You point your app at a QueryTap listener instead of the database. QueryTap forw
 - **Explain a query.** Edit a captured query and run `EXPLAIN` on it, see each step's self time and buffers, compare with a past plan, or let Auto-EXPLAIN check slow queries for full scans, bad estimates, wasteful plan steps, plans that got worse and lock waits. See [Explain a query](https://querytap.app/docs/explain/).
 - **Index suggestions** per table, checked against your existing indexes, with the planner's cost for each one through HypoPG on PostgreSQL. QueryTap never creates an index. See [Indexes](https://querytap.app/docs/indexes/).
 - **Replay** captured statements against a database and compare the timings, for example before and after a migration. Reads only unless you mark the target as disposable. See [Replay](https://querytap.app/docs/replay/).
-- **Ask AI** about a query, a plan or an issue, with the provider you pick. See [Ask AI](https://querytap.app/docs/ask-ai/).
+- **Ask AI** about a query, a plan, an issue, an index suggestion, a stretch of the timeline or a replay result, with the provider you pick. The preview shows the exact request body before it is sent. See [Ask AI](https://querytap.app/docs/ask-ai/).
 - **Detection rules** for slow queries, N+1 bursts, `SELECT *` without `LIMIT`, writes without `WHERE`, leading wildcard `LIKE`, `LIMIT` without `ORDER BY`, long open transactions, unbounded results, unknown traffic, query shape, repetition, transaction, connection and error problems, grouped by query shape on the Issues screen. Tune rules per listener, mute queries and exclude tables. See [Detection rules](https://querytap.app/docs/detection-rules/).
 - **TLS to your database** with certificate checks, CA bundles and client certificates, for servers such as Amazon RDS, Supabase and Neon. See [Upstream TLS](https://querytap.app/docs/upstream-tls/).
 - **TLS from your apps** with a local certificate authority that you trust once, or your own CA or certificate. See [Client TLS](https://querytap.app/docs/tls/).
-- **Capture and masking.** Choose what each listener keeps, and mask sensitive values such as passwords, emails and card numbers before anything is stored. See [Settings](https://querytap.app/docs/settings/#capture-and-masking).
-- **Local storage** with a retention period and size cap. Passwords and sign-in messages are never stored. See [Settings](https://querytap.app/docs/settings/).
+- **Capture and masking.** Choose what each listener keeps, and mask sensitive values before anything is stored with ordered rules: match by column name, value pattern, preset (email, card number, IBAN, JWT, cloud keys, phone and national ID numbers) or request tag, then mask, keep the last 4, hash or drop the query. Test the rules and apply them to stored captures. See [Settings](https://querytap.app/docs/settings/#capture-and-masking).
+- **Encrypted local storage** with AES-256, a key in the OS keychain, a retention period and size cap. Delete captures by time range, listener or query, overwrite deleted data, compact daily and wipe everything in one step. Passwords and sign-in messages are never stored. See [Encryption and deletion](https://querytap.app/docs/data-protection/).
+- **App lock** behind a passphrase, on start, after idle time and on wake from sleep, while listeners keep running. See [App lock](https://querytap.app/docs/app-lock/).
+- **Audit log** of setting changes, exports, deletes, replays, Ask AI requests and MCP calls, hash chained so you can verify nothing was changed. See [Audit log](https://querytap.app/docs/audit-log/).
+- **Password protected exports** as AES-256 ZIPs, from the app and the CLI. See [Query log](https://querytap.app/docs/query-log/#protect-an-export-with-a-password).
 - **Update notice.** QueryTap tells you when a newer release exists. It never downloads or installs anything. See [Settings](https://querytap.app/docs/settings/#updates).
 - **CI mode.** Run QueryTap headless in CI with a `querytap.toml`, write the query log to a file, fail the build when a rule fires, list the top query groups in a Markdown job summary, compare queries and time per test and per query shape with a baseline, and replay a query log before and after a migration. See [CI mode](https://querytap.app/docs/ci-mode/).
 - **System tray / menu bar app** that keeps listeners running when the window is closed.
-- **Team server.** Run `querytapd` on a server, from a release archive, the `ghcr.io/86-88-solutions/querytapd` Docker image or the systemd unit, and connect the desktop app to it in Remote mode. API tokens, three roles, single sign-on with presets for common providers, an audit log and Prometheus metrics. See [Run a server](https://querytap.app/docs/server/), [Remote mode](https://querytap.app/docs/remote-mode/) and [Single sign-on](https://querytap.app/docs/sso/).
+- **Team server.** Run `querytapd` on a server, from a release archive, the `ghcr.io/86-88-solutions/querytapd` Docker image or the systemd unit, and connect the desktop app to it in Remote mode. An encrypted store, API tokens with expiry and rotation, client certificates (mutual TLS), three roles, single sign-on with presets for common providers, an audit log and Prometheus metrics. See [Run a server](https://querytap.app/docs/server/), [Remote mode](https://querytap.app/docs/remote-mode/) and [Single sign-on](https://querytap.app/docs/sso/).
 - **MCP server.** Let AI assistants read issues, query stats, trends, range compares, plans, index suggestions and replay results, read-only and masked, from the desktop app or a server. See [MCP server](https://querytap.app/docs/mcp/).
 
 ## Platforms
@@ -61,7 +64,7 @@ Download the installer for your platform from the [Releases page](https://github
 | `src-tauri/`    | The Tauri app: window, tray and commands                |
 | `crates/proxy`  | The PostgreSQL and MySQL proxy and wire protocol decoders |
 | `crates/ca`     | The local certificate authority for client TLS          |
-| `crates/store`  | Local storage for captures and settings (SQLite)        |
+| `crates/store`  | Encrypted storage for captures, settings and the audit log (SQLCipher) |
 | `crates/detect` | Query fingerprints and detection rules                  |
 | `crates/explain` | EXPLAIN, plan findings, index suggestions and replay   |
 | `crates/cli`    | `querytap-cli`, CI mode and replay                      |

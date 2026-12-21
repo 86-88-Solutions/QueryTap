@@ -98,10 +98,28 @@ Each query has these fields: time (UTC, ISO 8601), duration in microseconds, con
 | CSV | A header row and one line per query, quoted as in RFC 4180, so newlines and commas in SQL are safe. Parameters are a JSON array in one column. |
 | Markdown | A section per query with the SQL in a code block, the parameters as a list, and any error or issue. Fits a bug report. |
 
+### Protect an export with a password
+
+_Added in 0.7.0._
+
+Tick **Protect with a password** to save the export as an AES-256 ZIP (WinZip AES) with `.zip` added to the file name. Type a password of at least 12 characters, or choose **Generate** for a random one of 20 characters with no look-alike letters or digits. QueryTap doesn't keep the password, so store it somewhere safe before you close the dialog.
+
+![The Export queries dialog with Protect with a password ticked and a generated password](../../../assets/screenshots/query-log/export-password.png)
+
+To open the file, use an archive tool that reads AES ZIPs: 7-Zip on Windows and Linux, Keka or The Unarchiver on macOS, or `7z x queries.json.zip` on the command line. The Archive Utility built into macOS can't open it.
+
+Each export, with or without a password, writes an entry to the [audit log](/docs/audit-log/) that names the file and says whether it was encrypted. The same option is in the audit log's own export, and the CLI has [`--encrypt`](/docs/ci-mode/#encrypted-output).
+
 ## Pause and clear
 
 **Pause** stops live updates so the list holds still. Resume to load what arrived in the meantime. If you scroll down, new queries wait behind a button at the top instead of moving the list.
 
-**Clear** empties the view and keeps showing new queries. Stored captures stay on disk. To delete them, use [Settings](/docs/settings/).
+**Clear** empties the view and keeps showing new queries. Stored captures stay on disk.
+
+## Delete queries
+
+_Added in 0.7.0._
+
+**Delete…** in the toolbar deletes every stored query the current view matches, with its search and filters. **Delete this query** in the row menu deletes one. In Remote mode both are for admins only. A dialog counts the matching queries first and deletes only after you confirm. Their issues, plans and hourly stats go too, and the deleted rows are overwritten on disk. See [Encryption and deletion](/docs/data-protection/#delete-captures) for deleting by time range or listener.
 
 The log handles hundreds of thousands of queries. It renders only the rows on screen and loads older ones as you scroll.

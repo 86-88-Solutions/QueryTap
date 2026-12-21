@@ -41,6 +41,8 @@ Questions to try:
 
 The server listens on 127.0.0.1 only, so nothing outside your computer can reach it, and it refuses requests from web pages. Change the port in the same section if 7421 is taken. **Settings > MCP** shows in Local mode only.
 
+Since 0.7.0, each tool call, each new token and each request with a wrong token goes to the app's [audit log](/docs/audit-log/). The MCP server keeps answering while the app is [locked](/docs/app-lock/).
+
 ## On a server
 
 querytapd serves the same tools at `https://<server>:7420/v1/mcp`. Use any [API token](/docs/server/#tokens-and-roles), such as a viewer token made for the assistant:

@@ -41,6 +41,7 @@ Point your tests at that host and port instead of the database. For example, set
 | `--output <file>` | Write the report to a file instead of stdout. |
 | `--query-log <file>` | Write every captured query to a file. See [Query log](#query-log). |
 | `--query-log-format json\|csv\|markdown` | Format of the query log. Default: from the file extension, else `json`. |
+| `--encrypt` | Write the report and query log files as password protected ZIPs. See [Encrypted output](#encrypted-output). |
 | `--baseline <file>` | Compare the run with a baseline file. See [Baseline compare](#baseline-compare). |
 | `--write-baseline <file>` | Write queries and time per test to a baseline file. |
 | `--max-query-growth <percent>` | Percent more queries that fails a test. Default `20`. |
@@ -99,6 +100,19 @@ table = "users"
 ## Query log
 
 `--query-log queries.json` writes every captured query with its duration, row count, bound parameters, error and issues. The format follows the extension (`.json`, `.csv`, `.md`) and matches the export in the app. Values masked by the capture settings stay masked. Upload the file as a build artifact to look at the queries a failing run made.
+
+### Encrypted output
+
+_Added in 0.7.0._
+
+`--encrypt` writes each file as an AES-256 ZIP (WinZip AES), with `.zip` added to the name, such as `queries.json.zip`. The password comes from the `QUERYTAP_EXPORT_PASSWORD` environment variable and needs at least 12 characters, so it stays out of the command line and CI logs. `--encrypt` needs a file to write: `--output` or `--query-log` for `ci`, `--output` for `replay`. The report on stdout is never encrypted.
+
+```sh
+export QUERYTAP_EXPORT_PASSWORD="$EXPORT_PASSWORD"
+./querytap-cli ci --upstream localhost:5432 --query-log queries.json --encrypt -- npm test
+```
+
+Open the file as you would a [password protected export](/docs/query-log/#protect-an-export-with-a-password) from the app. Replay can't read an encrypted query log, so unzip it first.
 
 ## The report
 
@@ -390,6 +404,7 @@ Result: passed.
 | `--fail-on-errors` | Fail when a shape returns errors it did not return before. |
 | `--format text\|json\|markdown` | Report format. Default `text`. |
 | `--output <file>` | Write the report to a file instead of stdout. |
+| `--encrypt` | Write the report file as a password protected ZIP. See [Encrypted output](#encrypted-output). |
 | `--tls`, `--tls-ca` | How to connect to the database, as for `ci`. |
 
 The password comes from the URL or from the `QUERYTAP_TARGET_PASSWORD` environment variable. Prefer the variable, so the password stays out of your shell history and CI logs.
