@@ -4293,7 +4293,7 @@ dependencies = [
 name = "querytap-core"
 version = "0.6.0"
 dependencies = [
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "querytap-ca",
  "querytap-explain",
  "querytap-proxy",
@@ -4383,7 +4383,7 @@ dependencies = [
  "base64 0.22.1",
  "clap",
  "futures-util",
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "mysql_async",
  "openidconnect",
  "querytap-askai",
@@ -4413,7 +4413,7 @@ dependencies = [
 name = "querytap-store"
 version = "0.6.0"
 dependencies = [
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "jiff 0.2.46",
  "querytap-detect",
  "querytap-proxy",
