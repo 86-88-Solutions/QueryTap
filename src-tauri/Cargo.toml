@@ -38,7 +38,7 @@ tokio-tungstenite = { version = "0.30", default-features = false, features = ["c
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 sha2 = "0.11"
-base64 = "0.22"
+base64 = "0.23"
 argon2 = "0.6"
 
 [lints]

@@ -18,7 +18,7 @@ bench-plain-store = ["querytap-store/bench-plain"]
 
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
-base64 = "0.22"
+base64 = "0.23"
 clap = { version = "4", features = ["derive", "env"] }
 getrandom = "0.4"
 openidconnect = { version = "4.1", default-features = false }
