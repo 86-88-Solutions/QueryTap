@@ -73,7 +73,7 @@ Tags do not change how queries are grouped: two queries that differ only in thei
 
 A query sent with bound parameters shows `$1`, `$2` and so on in its SQL. **Copy with parameters** in the details, or **Copy query with parameters** in the menu you get by right-clicking a row, copies the statement with the values written in as SQL literals, so it runs as is in a SQL console.
 
-![The row menu with Copy query with parameters and Export this query](../../../assets/screenshots/query-log/copy-with-parameters.png)
+![The row menu with Copy query with parameters, Explain, Export and Delete this query](../../../assets/screenshots/query-log/copy-with-parameters.png)
 
 - `NULL` stays `NULL`. Plain numbers are written as numbers. Everything else is a string in single quotes, with quotes inside doubled (`'O''Brien'`).
 - Placeholders inside strings, quoted names, comments and dollar-quoted text are left alone.

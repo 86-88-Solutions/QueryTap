@@ -78,7 +78,7 @@ QueryTap counts queries per connection and query shape. When the same `SELECT` s
 
 On **Issues**, **Show burst** opens the query log with only the queries from the first to the last of the latest burst. A join, an `IN` list or a batch load replaces the loop with one query.
 
-![The query log showing the 14 queries of one N+1 burst, with the N+1 flag on the query that crossed the threshold](../../../assets/screenshots/detection-rules/n-plus-one-burst.png)
+![The query log showing the 12 queries of one N+1 burst, with the N+1 flag on the query that crossed the threshold](../../../assets/screenshots/detection-rules/n-plus-one-burst.png)
 
 Set **Repeats** and **Within (ms)** under **Settings** and **Detection rules**. They can differ per listener. Muting a query shape and excluding a table stop its bursts from being flagged. A re-check rebuilds bursts from stored queries.
 
