@@ -134,7 +134,7 @@ impl Store {
             )?;
         }
         if let Some(max_bytes) = retention.max_bytes {
-            while self.usage()?.bytes > max_bytes {
+            while self.bytes()? > max_bytes {
                 let deleted = self.conn.execute(
                     "delete from queries where id in (select id from queries order by id limit ?)",
                     params![CHUNK],
@@ -146,7 +146,7 @@ impl Store {
             }
             self.conn.execute(
                 "delete from connections where closed_at is not null
-                 and not exists (select 1 from queries where connection = connections.id)",
+                 and id not in (select connection from queries)",
                 [],
             )?;
         }
