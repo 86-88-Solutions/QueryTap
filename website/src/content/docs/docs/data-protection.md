@@ -55,6 +55,8 @@ Choose what to delete in one of three places:
 
 QueryTap counts the matching queries and asks you to confirm before it deletes. Issues, plans and plan history go with their queries. Hourly stats lose the deleted queries, and whole hours inside a deleted range go. Connections in the range with no queries left go too, so the [Timeline](/docs/timeline/) forgets them.
 
+A delete works through the matching queries about 1,000 at a time, so capture goes on while it runs. Queries captured after the delete starts are kept, also with **Delete all captures…**. If QueryTap closes before a delete finishes, the queries deleted so far stay deleted. Run the delete again to remove the rest.
+
 Deleted data is overwritten in place: SQLite's `secure_delete` zeroes freed content, and after each delete QueryTap checkpoints and truncates the write-ahead log. Because the store is encrypted, any copy left in a disk block is unreadable without the key.
 
 Retention, the size cap and **Delete all captures…** delete with `secure_delete` on too. Each delete you start, and each **Clean up now**, writes an entry to the [audit log](/docs/audit-log/) with the number of queries removed.
@@ -63,7 +65,7 @@ Retention, the size cap and **Delete all captures…** delete with `secure_delet
 
 Deleted captures leave free pages inside the store file. Once a day, at **Compact daily at** (03:00 by default, by this computer's clock), QueryTap returns that space to the disk. It works 1 MB at a time, so capture goes on while it runs. **Compact now** does it straight away. Pick **Off** to skip the daily run.
 
-When retention or the size cap removes captures, QueryTap returns their space straight after. Space from a delete you start goes back at the next compaction. Until then, new captures fill the free pages first.
+QueryTap also returns the space straight after each delete you start, and after retention or the size cap removes captures.
 
 ## Wipe all data
 

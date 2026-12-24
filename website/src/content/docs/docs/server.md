@@ -269,7 +269,7 @@ querytapd store wipe --yes
 
 ### Delete and compact
 
-Admins delete captures by time range, listener or query log view from the desktop app in Remote mode, as on the desktop. See [Delete captures](/docs/data-protection/#delete-captures). The server overwrites deleted rows and returns their space to the disk once a day at **Compact daily at**, 03:00 server time by default. API requests and capture go on while it runs.
+Admins delete captures by time range, listener or query log view from the desktop app in Remote mode, as on the desktop. See [Delete captures](/docs/data-protection/#delete-captures). Capture and API requests go on while a delete runs, and queries captured after it starts are kept. The server overwrites deleted rows and returns their space to the disk straight after each delete, and once a day at **Compact daily at**, 03:00 server time by default.
 
 ## Masking rules
 
