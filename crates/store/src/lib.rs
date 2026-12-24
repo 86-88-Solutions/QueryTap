@@ -15,6 +15,7 @@ mod masking;
 mod nplusone;
 mod retention;
 mod stats;
+mod sweep;
 mod timeline;
 mod trends;
 mod tuning;
@@ -41,7 +42,7 @@ pub use timeline::{
     Bars, Lane, LockWait, Marker, TIMELINE_LIMIT, Timeline, TimelineFilter, TxnSpan, statement_kind,
 };
 pub use trends::{StatsChange, TagStats, Trend, TrendFilter, TrendPoint, Trends};
-pub use upkeep::{compact, prune};
+pub use upkeep::{compact, count_deletable, delete_captures, prune};
 pub use users::{Session, User};
 pub use writer::{spawn_writer, spawn_writer_with};
 pub use zipped::{MIN_EXPORT_PASSWORD, check_export_password, encrypt_zip, zip_name};

@@ -1,4 +1,4 @@
-//! Retention and compaction in short steps. The writer needs the store to keep up with traffic,
+//! Retention, deletes and compaction in short steps. The writer needs the store to keep up with traffic,
 //! and it drops captures when it can't, so nothing here holds the store for more than one step.
 
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 
 use tracing::warn;
 
-use crate::{Pruned, Result, Store};
+use crate::sweep::{Count, Deletion};
+use crate::{DeleteScope, Deleted, Pruned, Result, Store};
 
 const EVERY: Duration = Duration::from_secs(60);
 /// Pages of 4 KB that one compaction step returns to the OS.
@@ -48,6 +49,24 @@ pub fn prune(store: &Mutex<Store>, now_ms: u64) -> Result<Pruned> {
         lock(store).truncate_wal()?;
     }
     Ok(pruned)
+}
+
+/// Deletes captures while new ones keep coming in. See [`Store::delete_captures`]. If a step
+/// fails, what the steps before it deleted stays deleted.
+pub fn delete_captures(store: &Mutex<Store>, scope: &DeleteScope) -> Result<Deleted> {
+    let mut deletion = Deletion::new(&lock(store), scope)?;
+    in_steps(store, |store| deletion.step(store))?;
+    lock(store).truncate_wal()?;
+    Ok(Deleted {
+        queries: deletion.queries,
+    })
+}
+
+/// How many queries a delete would remove, for the confirm step.
+pub fn count_deletable(store: &Mutex<Store>, scope: &DeleteScope) -> Result<u64> {
+    let mut count = Count::new(&lock(store), scope)?;
+    in_steps(store, |store| count.step(store))?;
+    Ok(count.queries)
 }
 
 /// Returns the space of deleted captures to the OS while captures keep coming in.

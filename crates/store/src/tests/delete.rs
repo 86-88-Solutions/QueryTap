@@ -231,3 +231,82 @@ fn a_store_without_incremental_vacuum_gets_it_when_opened() {
     assert_eq!(auto_vacuum(&store), 2);
     assert_eq!(sqls(&store), ["select 1"]);
 }
+
+#[test]
+fn a_large_delete_takes_many_steps_and_keeps_what_comes_in_between() {
+    // Many queries share a start time, more than one window holds.
+    let mut events = vec![opened(1), opened(2)];
+    events.extend((0..5000).map(|i| query(1, HOUR + i / 2500, "select 'old'")));
+    events.extend((0..5000).map(|i| query(2, 2 * HOUR + i, "select 'old'")));
+    events.extend([closed(1, HOUR + 5), closed(2, 3 * HOUR)]);
+    for scope in [
+        DeleteScope::All,
+        DeleteScope::Filter {
+            filter: QueryFilter {
+                since_ms: Some(0),
+                ..Default::default()
+            },
+        },
+        DeleteScope::Filter {
+            filter: QueryFilter {
+                text: Some("old".into()),
+                ..Default::default()
+            },
+        },
+    ] {
+        let mut store = store_with(&events);
+        assert_eq!(store.count_deletable(&scope).unwrap(), 10_000);
+        let mut deletion = crate::sweep::Deletion::new(&store, &scope).unwrap();
+        let mut steps = 0;
+        while deletion.step(&store).unwrap() {
+            steps += 1;
+            if steps == 3 {
+                let now = crate::now_ms();
+                store
+                    .insert(&[
+                        opened(3),
+                        query(3, 2 * HOUR, "select 'old' as same_time"),
+                        query(3, now, "select 'old' as new"),
+                    ])
+                    .unwrap();
+            }
+        }
+        assert!(steps > 5, "{steps} steps");
+        assert_eq!(deletion.queries, 10_000, "{scope:?}");
+        assert_eq!(
+            sqls(&store),
+            ["select 'old' as new", "select 'old' as same_time"]
+        );
+        let hourly: u64 = hourly_calls(&store).iter().map(|(_, calls)| calls).sum();
+        assert!(hourly >= 1, "the new capture keeps its totals");
+    }
+}
+
+#[test]
+fn a_range_delete_keeps_closed_connections_that_still_have_queries() {
+    let store = store_with(&[
+        opened(1),
+        query(1, HOUR, "select 1"),
+        query(1, 5 * HOUR, "select 2"),
+        closed(1, 6 * HOUR),
+        opened(2),
+        query(2, HOUR, "select 3"),
+        closed(2, 2 * HOUR),
+    ]);
+    let scope = DeleteScope::Filter {
+        filter: QueryFilter {
+            until_ms: Some(3 * HOUR),
+            ..Default::default()
+        },
+    };
+    assert_eq!(store.delete_captures(&scope).unwrap().queries, 2);
+    let left: Vec<i64> = store
+        .conn
+        .prepare("select id from connections")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(left, [1]);
+}
