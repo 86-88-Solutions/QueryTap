@@ -1,10 +1,9 @@
 //! Deletes you start yourself, and the clean-up that makes deleted captures hard to recover:
 //! `secure_delete` zeroes freed content, and the WAL is checkpointed and truncated.
 
-use rusqlite::types::Value;
 use serde::{Deserialize, Serialize};
 
-use crate::hourly::{HOUR_MS, hour_of};
+use crate::sweep::{Count, Deletion};
 use crate::{QueryFilter, Result, Store};
 
 const LAST_COMPACTION: &str = "last_compaction";
@@ -30,7 +29,7 @@ pub struct Deleted {
 
 /// A filter that only names a time range and maybe a listener: its whole hours of hourly
 /// totals go, also the ones from queries already pruned.
-fn range_only(f: &QueryFilter) -> bool {
+pub(crate) fn range_only(f: &QueryFilter) -> bool {
     f.text.as_deref().is_none_or(str::is_empty)
         && f.connection.is_none()
         && f.status.is_none()
@@ -45,66 +44,26 @@ fn range_only(f: &QueryFilter) -> bool {
 }
 
 impl Store {
-    fn scope_sql(&self, scope: &DeleteScope) -> Result<(String, Vec<Value>)> {
-        Ok(match scope {
-            DeleteScope::Filter { filter } => {
-                // `filter_sql` has no limit; `before` and `after` bound the Query log's view.
-                self.filter_sql(filter)?
-            }
-            DeleteScope::Queries { ids } => (
-                "id in (select value from json_each(?))".into(),
-                vec![serde_json::to_string(ids)?.into()],
-            ),
-            DeleteScope::All => ("1".into(), Vec::new()),
-        })
-    }
-
-    /// How many queries a delete would remove, for the confirm step.
+    /// How many queries a delete would remove. Holds the store until it is done.
+    /// [`crate::count_deletable`] does the same in steps, for a store that is taking captures.
     pub fn count_deletable(&self, scope: &DeleteScope) -> Result<u64> {
-        let (conditions, args) = self.scope_sql(scope)?;
-        Ok(self.conn.query_row(
-            &format!("select count(*) from queries where {conditions}"),
-            rusqlite::params_from_iter(args),
-            |r| r.get(0),
-        )?)
+        let mut count = Count::new(self, scope)?;
+        while count.step(self)? {}
+        Ok(count.queries)
     }
 
     /// Deletes the queries in `scope` with their issues, plans, plan history and hourly
     /// totals, and connections left with no queries. Then cleans up so the deleted SQL is
     /// not left in the store or WAL files. [`crate::compact`] returns the space to the OS.
+    ///
+    /// Holds the store until it is done. [`crate::delete_captures`] does the same in steps,
+    /// for a store that is taking captures.
     pub fn delete_captures(&self, scope: &DeleteScope) -> Result<Deleted> {
-        let (conditions, args) = self.scope_sql(scope)?;
-        let tx = self.conn.unchecked_transaction()?;
-        let queries = match scope {
-            DeleteScope::All => {
-                let n = tx.execute("delete from queries", [])?;
-                tx.execute_batch("delete from connections; delete from query_stats_hourly;")?;
-                n
-            }
-            DeleteScope::Filter { filter } => {
-                crate::hourly::subtract(&tx, &conditions, &args)?;
-                let n = tx.execute(
-                    &format!("delete from queries where {conditions}"),
-                    rusqlite::params_from_iter(&args),
-                )?;
-                if range_only(filter) {
-                    delete_whole_hours(&tx, filter)?;
-                    delete_idle_connections(&tx, filter)?;
-                }
-                n
-            }
-            DeleteScope::Queries { .. } => {
-                crate::hourly::subtract(&tx, &conditions, &args)?;
-                tx.execute(
-                    &format!("delete from queries where {conditions}"),
-                    rusqlite::params_from_iter(&args),
-                )?
-            }
-        };
-        tx.commit()?;
+        let mut deletion = Deletion::new(self, scope)?;
+        while deletion.step(self)? {}
         self.truncate_wal()?;
         Ok(Deleted {
-            queries: queries as u64,
+            queries: deletion.queries,
         })
     }
 
@@ -153,32 +112,4 @@ impl Store {
         self.set_setting(LAST_COMPACTION, &today)?;
         Ok(true)
     }
-}
-
-/// Hourly totals for hours wholly inside the filter's range, on its listener.
-fn delete_whole_hours(conn: &rusqlite::Connection, f: &QueryFilter) -> Result<()> {
-    // The first hour that starts at or after `since`, and the last that ends by `until`.
-    let from = f.since_ms.map_or(0, |s| hour_of(s + HOUR_MS - 1));
-    let to = f.until_ms.map_or(i64::MAX, |u| (hour_of(u)) as i64);
-    conn.execute(
-        "delete from query_stats_hourly where hour >= ?1 and hour < ?2
-           and (?3 is null or listener = ?3)",
-        rusqlite::params![from as i64, to, f.listener.map(|l| l as i64)],
-    )?;
-    Ok(())
-}
-
-/// Closed connections in the range with no queries left, so the timeline forgets them too.
-fn delete_idle_connections(conn: &rusqlite::Connection, f: &QueryFilter) -> Result<()> {
-    conn.execute(
-        "delete from connections where closed_at is not null
-           and opened_at >= ?1 and opened_at < ?2 and (?3 is null or listener = ?3)
-           and id not in (select connection from queries)",
-        rusqlite::params![
-            f.since_ms.unwrap_or(0) as i64,
-            f.until_ms.map_or(i64::MAX, |u| u as i64),
-            f.listener.map(|l| l as i64)
-        ],
-    )?;
-    Ok(())
 }

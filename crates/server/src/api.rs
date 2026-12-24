@@ -428,7 +428,7 @@ async fn call(
         "masking" => ok(core.store().masking().map_err(store_err)?),
         "count_deletable" => {
             let scope: querytap_store::DeleteScope = arg(&args, "scope")?;
-            ok(core.store().count_deletable(&scope).map_err(store_err)?)
+            ok(core.count_deletable(scope).await?)
         }
         "test_masking" => {
             let masking: querytap_proxy::MaskConfig = arg(&args, "masking")?;

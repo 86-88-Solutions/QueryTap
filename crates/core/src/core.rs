@@ -97,13 +97,19 @@ impl Core {
         &self,
         scope: &querytap_store::DeleteScope,
     ) -> Result<querytap_store::Deleted, String> {
+        let scope = scope.clone();
         let deleted = self
-            .store()
-            .delete_captures(scope)
-            .map_err(|e| e.to_string())?;
+            .with_store(move |store| querytap_store::delete_captures(store, &scope))
+            .await?;
         self.compact().await?;
         self.forget_finished_replay();
         Ok(deleted)
+    }
+
+    /// How many queries a delete would remove, for its confirm step.
+    pub async fn count_deletable(&self, scope: querytap_store::DeleteScope) -> Result<u64, String> {
+        self.with_store(move |store| querytap_store::count_deletable(store, &scope))
+            .await
     }
 
     /// Applies the retention settings now, while captures keep coming in.

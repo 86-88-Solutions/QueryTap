@@ -80,7 +80,7 @@ pub async fn clear_captures(state: State<'_, AppState>) -> CmdResult<()> {
 /// How many queries a delete would remove, for its confirm step.
 #[tauri::command]
 pub async fn count_deletable(state: State<'_, AppState>, scope: DeleteScope) -> CmdResult<u64> {
-    state.store().count_deletable(&scope).map_err(err)
+    state.count_deletable(scope).await
 }
 
 #[tauri::command]
