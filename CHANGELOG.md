@@ -55,7 +55,7 @@ This release protects what QueryTap captures. The capture store is encrypted on 
 ### Fixed
 
 - On a store with many captures, an app that repeats a query in a loop no longer makes QueryTap fall behind, drop captures and stall queries. The cleanup that runs every minute is faster too. See [Storage and retention](https://querytap.app/docs/settings/#storage-and-retention). (#225)
-- Removing a large number of expired captures no longer holds up capture. QueryTap deletes them in short steps. See [Storage and retention](https://querytap.app/docs/settings/#storage-and-retention). (#227)
+- Removing a large number of captures no longer holds up capture, whether they expired or you delete them. QueryTap deletes them in short steps, and queries captured after a delete starts stay, also with Delete all captures. See [Delete captures](https://querytap.app/docs/data-protection/#delete-captures). (#227, #228)
 - Queries through a listener no longer wait when lookups or API requests are waiting for a busy store. See [Listeners](https://querytap.app/docs/listeners/). (#225)
 - The desktop app can connect to a server that sets `[api.tls] names` and uses its own CA. See [TLS](https://querytap.app/docs/server/#tls). (#215)
 - The address, name and token fields in Settings > Server use the full width. See [Remote mode](https://querytap.app/docs/remote-mode/#add-a-server). (#217)
