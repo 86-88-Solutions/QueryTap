@@ -22,6 +22,44 @@ At release time, rename "Unreleased" to the version and date, for example
 The release workflow uses that section as the GitHub release notes.
 -->
 
+## [0.7.0] - 2026-12-24
+
+This release protects what QueryTap captures. The capture store is encrypted on disk, masking follows rules you write, an audit log records sensitive actions, and you can delete captures for good, lock the app and password protect exports. Servers get token expiry and rotation, and client certificates. See [Encryption and deletion](https://querytap.app/docs/data-protection/) to start.
+
+**Before you upgrade**
+
+- The first start encrypts your existing store. After that, 0.6.0 and older can't open it. See [Upgrading from 0.6.0](https://querytap.app/docs/data-protection/#upgrading-from-060). (#204)
+- The desktop app needs your operating system's keychain to start, because the store key lives there. On Linux, that means a running Secret Service such as GNOME Keyring or KWallet. See [Encryption at rest](https://querytap.app/docs/data-protection/#encryption-at-rest). (#204)
+- `querytapd` writes a store key file, `store.key` in `data_dir`, unless you give it a key. Back it up apart from your store backups. Without the key, neither the store nor its backups can be read. See [Store encryption](https://querytap.app/docs/server/#store-encryption). (#204)
+- If your server uses its own CA and sets `[api.tls] names` or `QUERYTAP_API_TLS_NAMES` to anything beyond loopback names, or listens on one specific address that isn't loopback, it replaces that CA on the first start, so **its CA fingerprint changes**. Compare the new fingerprint with the one in the server's log and trust it again in the app. Other servers, and servers with your own certificate, keep theirs. See [Add a server](https://querytap.app/docs/remote-mode/#add-a-server). (#215)
+
+### Added
+
+- The capture store is encrypted with AES-256, in the desktop app and on servers. Change the key in Settings > Storage and retention, or with `querytapd store rekey`. See [Encryption at rest](https://querytap.app/docs/data-protection/#encryption-at-rest). (#204)
+- An audit log in the desktop app for listener, masking and retention changes, deletes, exports, replays, Ask AI requests, MCP calls and Remote mode. Entries are hash chained, here and on servers, and Verify finds the first one that was changed or removed. See [Audit log](https://querytap.app/docs/audit-log/). (#205)
+- Masking rules, checked in order, that mask a value, keep its last 4 characters, hash it or drop the query, for all listeners or the ones you choose. They come with presets for emails, card numbers, IBANs, tokens and more, a test box, and Apply to stored captures. Your current masking settings convert to rules. See [Capture and masking](https://querytap.app/docs/settings/#capture-and-masking). (#206, #216)
+- Delete captures by time range, listener, query log view or single query. Deleted data is overwritten. See [Delete captures](https://querytap.app/docs/data-protection/#delete-captures). (#213)
+- Daily compaction, at 03:00 unless you change it, returns the space of deleted captures to the disk, and Compact now does it straight away. It works in short steps, so capture goes on while it runs. See [Compaction](https://querytap.app/docs/data-protection/#compaction). (#213, #227)
+- Wipe all data removes captures, listeners, settings and the audit log, and replaces the store key. See [Wipe all data](https://querytap.app/docs/data-protection/#wipe-all-data). (#213)
+- App lock: a passphrase that locks QueryTap's windows at start, after idle time and when the computer wakes, while listeners keep running. See [App lock](https://querytap.app/docs/app-lock/). (#207)
+- Password-protected query log and audit log exports, saved as an AES-256 ZIP. In CI mode, use `--encrypt` with `QUERYTAP_EXPORT_PASSWORD`. See [Protect an export with a password](https://querytap.app/docs/query-log/#protect-an-export-with-a-password) and [Encrypted output](https://querytap.app/docs/ci-mode/#encrypted-output). (#208)
+- API token rotation with a grace period for the old secret, a limit on how long tokens last, last used time and address, a warning before tokens expire, and an API tokens screen for admins. See [Token expiry and rotation](https://querytap.app/docs/server/#token-expiry-and-rotation). (#209)
+- Mutual TLS: a server can ask each client for a certificate. Issue, list and revoke them with `querytapd cert`, and add the `.p12` file in the app. See [Client certificates](https://querytap.app/docs/server/#client-certificates). (#210)
+- Ask AI about an index suggestion, a timeline window, a lock wait or a replay result. The preview shows the exact request body. See [Ask about indexes, the timeline and replay](https://querytap.app/docs/ask-ai/#ask-about-indexes-the-timeline-and-replay). (#211)
+
+### Changed
+
+- New API tokens last 90 days when you don't give an expiry. Before, they never expired. Set `default_days` under `[api.tokens]` to change it. See [Token expiry and rotation](https://querytap.app/docs/server/#token-expiry-and-rotation). (#209)
+- A server's audit log has its own retention, 1 year by default, and no longer follows the capture retention. See [How long entries stay](https://querytap.app/docs/audit-log/#how-long-entries-stay). (#205)
+
+### Fixed
+
+- On a store with many captures, an app that repeats a query in a loop no longer makes QueryTap fall behind, drop captures and stall queries. The cleanup that runs every minute is faster too. See [Storage and retention](https://querytap.app/docs/settings/#storage-and-retention). (#225)
+- Removing a large number of captures no longer holds up capture, whether they expired or you delete them. QueryTap deletes them in short steps, and queries captured after a delete starts stay, also with Delete all captures. See [Delete captures](https://querytap.app/docs/data-protection/#delete-captures). (#227, #228)
+- Queries through a listener no longer wait when lookups or API requests are waiting for a busy store. See [Listeners](https://querytap.app/docs/listeners/). (#225)
+- The desktop app can connect to a server that sets `[api.tls] names` and uses its own CA. See [TLS](https://querytap.app/docs/server/#tls). (#215)
+- The address, name and token fields in Settings > Server use the full width. See [Remote mode](https://querytap.app/docs/remote-mode/#add-a-server). (#217)
+
 ## [0.6.0] - 2026-12-19
 
 This release helps you find out why a query got slow and check a fix before it ships. Compare query groups before and after a deploy, follow each connection on a timeline, see where a plan spends its time, get index suggestions checked against the indexes you have, and replay captured queries against a database. See [Query groups](https://querytap.app/docs/query-groups/) and [Replay](https://querytap.app/docs/replay/) to start.
@@ -133,6 +171,10 @@ The first release: a PostgreSQL proxy with a query log and detection rules, for 
 - Detection rules for slow queries, N+1 patterns and `SELECT *` without `LIMIT`, with an Issues screen that groups them by query shape. See [Detection rules](https://querytap.app/docs/detection-rules/). (#28)
 - Local capture storage with a retention period and size cap. See [Settings](https://querytap.app/docs/settings/). (#26)
 
+[0.7.0]: https://github.com/86-88-Solutions/QueryTap/releases/tag/v0.7.0
+[0.6.0]: https://github.com/86-88-Solutions/QueryTap/releases/tag/v0.6.0
+[0.5.0]: https://github.com/86-88-Solutions/QueryTap/releases/tag/v0.5.0
+[0.4.0]: https://github.com/86-88-Solutions/QueryTap/releases/tag/v0.4.0
 [0.3.0]: https://github.com/86-88-Solutions/QueryTap/releases/tag/v0.3.0
 [0.2.0]: https://github.com/86-88-Solutions/QueryTap/releases/tag/v0.2.0
 [0.1.0]: https://github.com/86-88-Solutions/QueryTap/releases/tag/v0.1.0

@@ -363,7 +363,7 @@ impl Session {
                         .collect::<Result<_, _>>()?;
                 }
             }
-            (b'1' | b'2' | b'3', _) => {
+            (b'1'..=b'3', _) => {
                 self.pending.pop_front();
             }
             (b'T' | b'n', _) => {
