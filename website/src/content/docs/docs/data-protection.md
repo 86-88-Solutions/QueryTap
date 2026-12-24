@@ -61,9 +61,9 @@ Retention, the size cap and **Delete all captures…** delete with `secure_delet
 
 ## Compaction
 
-Deleted pages stay part of the store file until it is rewritten. Once a day, at **Compact daily at** (03:00 by default, by this computer's clock), QueryTap rewrites the store into the least space. **Compact now** does it straight away. Pick **Off** to skip the daily run.
+Deleted captures leave free pages inside the store file. Once a day, at **Compact daily at** (03:00 by default, by this computer's clock), QueryTap returns that space to the disk. It works 1 MB at a time, so capture goes on while it runs. **Compact now** does it straight away. Pick **Off** to skip the daily run.
 
-After the first compaction, QueryTap also returns freed pages to the file system after each delete.
+When retention or the size cap removes captures, QueryTap returns their space straight after. Space from a delete you start goes back at the next compaction. Until then, new captures fill the free pages first.
 
 ## Wipe all data
 

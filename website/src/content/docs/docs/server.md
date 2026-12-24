@@ -269,7 +269,7 @@ querytapd store wipe --yes
 
 ### Delete and compact
 
-Admins delete captures by time range, listener or query log view from the desktop app in Remote mode, as on the desktop. See [Delete captures](/docs/data-protection/#delete-captures). The server overwrites deleted rows and compacts its store once a day at **Compact daily at**, 03:00 server time by default.
+Admins delete captures by time range, listener or query log view from the desktop app in Remote mode, as on the desktop. See [Delete captures](/docs/data-protection/#delete-captures). The server overwrites deleted rows and returns their space to the disk once a day at **Compact daily at**, 03:00 server time by default. API requests and capture go on while it runs.
 
 ## Masking rules
 
@@ -403,7 +403,7 @@ _Added in 0.7.0._
 | --- | --- | --- |
 | `count_deletable` | `admin` | Counts the queries a delete `scope` would remove. |
 | `delete_captures` | `admin` | Deletes captures by `scope`: a query filter (time range, listener, search), chosen query ids, or everything. |
-| `compact_store` | `admin` | Rewrites the store into the least space. |
+| `compact_store` | `admin` | Returns the space of deleted captures to the disk. |
 | `test_masking` | `admin` | Runs SQL and parameters through a masking config and returns the stored result and the rules that fired. |
 | `apply_masking` | `admin` | Runs the saved masking rules over every stored query once. |
 | `rotate_token` | `admin` | Gives a token a new secret. The old one works for `rotate_grace_hours`. |
