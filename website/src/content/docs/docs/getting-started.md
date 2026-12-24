@@ -20,6 +20,8 @@ Download the file for your platform from the [GitHub releases page](https://gith
 
 QueryTap starts in the system tray or menu bar and opens its main window.
 
+QueryTap keeps the key to its [encrypted capture store](/docs/data-protection/) in the OS keychain. On Linux that needs a running Secret Service, such as GNOME Keyring or KWallet. Most desktops start one for you.
+
 ### First launch on macOS and Windows
 
 These builds are not code signed yet, so macOS and Windows warn you the first time you open QueryTap.

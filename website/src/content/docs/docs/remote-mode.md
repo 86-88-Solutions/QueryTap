@@ -21,6 +21,8 @@ In Remote mode the desktop app shows a [QueryTap server](/docs/server/) instead 
 
 ![Adding a server: the version check, the CA fingerprint to compare and the choice of sign-in or API token](../../../assets/screenshots/remote-mode/add-server.png)
 
+If the server asks for a [client certificate](#client-certificates), add it under **Client certificate** before you press **Check**.
+
 Tokens and sessions go to your OS keychain, never to QueryTap's settings. Saved servers are listed under **Saved servers**, ready to connect again. The app connects to one server at a time.
 
 ## While connected
@@ -31,11 +33,22 @@ What you can do depends on your [role](/docs/server/#tokens-and-roles):
 
 - **Viewers** see every value masked, and text search matches the masked text. Controls that change something are hidden or disabled.
 - **Operators** can also explain queries, mute queries, tune rules, start or stop listeners and run [replay](#replay).
-- **Admins** can also edit listeners, masking, retention and auto-EXPLAIN.
+- **Admins** can also edit listeners, masking rules, retention and auto-EXPLAIN, delete captures, read the [audit log](/docs/audit-log/) and manage [API tokens](/docs/server/#token-expiry-and-rotation). The sidebar warns admins when tokens expire within 7 days.
 
 Settings sections your role can't change show a note saying so. Exports come from the server, masked for viewers. A viewer can't export the results of a text search, since it runs on stored text.
 
 [Ask AI](/docs/ask-ai/) uses your own provider when you have one. Without one, it uses the server's team key if the admin set one up.
+
+## Client certificates
+
+_Added in 0.7.0._
+
+A server with [`client_auth`](/docs/server/#client-certificates) set asks the app for a certificate as well as your token or sign-in. Your admin gives you a `.p12` file from `querytapd cert issue` and its password.
+
+- When you add the server, open **Client certificate (only if the server asks for one)**, enter the path under **Certificate file (.p12)** and the **File password**.
+- For a saved server, choose **Add certificate** or **Replace certificate**, then **Save certificate**. **Remove certificate** takes it off.
+
+The certificate's key goes to your OS keychain, and **Saved servers** shows the certificate's name, serial and expiry date. A certificate never replaces the token or sign-in. If your admin revokes it, the next connection fails until you add a new one.
 
 ## Replay
 

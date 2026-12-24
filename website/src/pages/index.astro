@@ -49,15 +49,27 @@ const features = [
   },
   {
     title: 'Masks sensitive values',
-    body: 'Choose what each listener keeps. Passwords, emails and card numbers are masked before anything is stored.',
+    body: 'Ordered masking rules with presets for emails, card numbers, IBANs, tokens and ID numbers. Mask, keep the last 4, hash or drop a query before anything is stored.',
   },
   {
     title: 'Share with your team',
-    body: 'Run querytapd on a server and connect the desktop app to it. API tokens, three roles and single sign-on decide who sees what, and viewers only see masked values.',
+    body: 'Run querytapd on a server and connect the desktop app to it. API tokens that expire, client certificates, three roles and single sign-on decide who sees what, and viewers only see masked values.',
   },
   {
-    title: 'Stays on your computer',
-    body: 'Captures live in a local database with a retention period and size cap you set. QueryTap never stores passwords or sign-in messages.',
+    title: 'Encrypted on your computer',
+    body: 'Captures live in a local AES-256 encrypted database, with the key in your OS keychain and a retention period and size cap you set. QueryTap never stores passwords or sign-in messages.',
+  },
+  {
+    title: 'Deletes for good',
+    body: 'Delete captures by time range, listener or query. Deleted data is overwritten, the store is compacted daily, and one step wipes everything.',
+  },
+  {
+    title: 'Locks when you step away',
+    body: 'Put the app behind a passphrase on start, after idle time and when your computer wakes. Listeners keep capturing while it is locked.',
+  },
+  {
+    title: 'Keeps an audit trail',
+    body: 'Exports, deletes, setting changes, replays and AI requests go to a hash-chained audit log you can verify and export, with password protected files.',
   },
   {
     title: 'Tells you about updates',
@@ -125,7 +137,7 @@ const steps = [
     <main id="main">
       <section class="hero wrap">
         <div class="hero-copy">
-          <p class="status"><span class="led" aria-hidden="true"></span>Version 0.6.0 is out</p>
+          <p class="status"><span class="led" aria-hidden="true"></span>Version 0.7.0 is out</p>
           <h1>See every query your app sends.</h1>
           <p class="lede">
             QueryTap is a free, open source desktop app that sits between your app and your
@@ -133,7 +145,7 @@ const steps = [
             long transactions while you work.
           </p>
           <div class="ctas">
-            <a class="btn primary" href={`${repo}/releases/latest`}>Download 0.6.0</a>
+            <a class="btn primary" href={`${repo}/releases/latest`}>Download 0.7.0</a>
             <a class="btn" href="/docs/">Read the docs</a>
           </div>
           <p class="meta">PostgreSQL · MySQL · MariaDB / Windows · macOS · Linux / MIT or Apache-2.0</p>

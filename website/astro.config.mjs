@@ -58,6 +58,14 @@ export default defineConfig({
           ],
         },
         {
+          label: 'Security',
+          items: [
+            { label: 'Encryption and deletion', slug: 'docs/data-protection' },
+            { label: 'App lock', slug: 'docs/app-lock' },
+            { label: 'Audit log', slug: 'docs/audit-log' },
+          ],
+        },
+        {
           label: 'Teams',
           items: [
             { label: 'Run a server', slug: 'docs/server' },
