@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::io;
 use std::net::{IpAddr, SocketAddr};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 use querytap_proxy::{
     Capture, ClientTls, ClientTlsMode, EventSink, Listener, ListenerConfig, MaskConfig, TlsConfig,
@@ -9,6 +9,7 @@ use querytap_proxy::{
 };
 use querytap_store::ListenerDef;
 use serde::Serialize;
+use tokio::runtime::Runtime;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -26,6 +27,28 @@ pub struct ListenerStatus {
     pub state: State,
     pub error: Option<String>,
     pub connections: usize,
+}
+
+/// The threads that forward traffic. Listeners get their own, because API requests and lookups
+/// wait for the store on theirs, and a compaction can hold the store for a while. Forwarding
+/// never touches the store. Lives as long as the process.
+fn traffic() -> Result<&'static Runtime, String> {
+    static TRAFFIC: OnceLock<Runtime> = OnceLock::new();
+    if let Some(rt) = TRAFFIC.get() {
+        return Ok(rt);
+    }
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .thread_name("querytap-proxy")
+        .enable_all()
+        .build()
+        .map_err(|e| format!("Could not start the listener threads: {e}"))?;
+    if let Err(unused) = TRAFFIC.set(rt) {
+        // Another listener started them first. A runtime can't be dropped in async code.
+        unused.shutdown_background();
+    }
+    TRAFFIC
+        .get()
+        .ok_or_else(|| "The listener threads did not start.".into())
 }
 
 /// The listeners that are running now, and the last start error of those that failed.
@@ -57,8 +80,10 @@ impl Listeners {
                 client_tls: client_tls?,
                 waiting_after,
             };
-            Listener::start(config, sink)
+            traffic()?
+                .spawn(Listener::start(config, sink))
                 .await
+                .map_err(|e| format!("The listener did not start: {e}"))?
                 .map_err(|e| describe(&e, bind))
         }
         .await;
@@ -318,6 +343,34 @@ mod tests {
             port_frees_up(port).await,
             "port {port} still in use after stop"
         );
+    }
+
+    /// The test runtime has one thread, and the blocking read below holds it, like an API
+    /// request that waits for the store.
+    #[tokio::test]
+    async fn forwards_while_the_callers_runtime_is_blocked() {
+        use std::io::{Read, Write};
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .and_then(|l| l.local_addr())
+            .unwrap()
+            .port();
+        let (sink, _rx) = querytap_proxy::channel(8);
+        let listeners = Listeners::default();
+        listeners
+            .start(&def(port), &Default::default(), sink, Ok(None), None)
+            .await
+            .unwrap();
+
+        let mut client = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        client
+            .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+            .unwrap();
+        // SSLRequest. A listener without client TLS answers N.
+        client.write_all(&[0, 0, 0, 8, 4, 210, 22, 47]).unwrap();
+        let mut answer = [0];
+        client.read_exact(&mut answer).unwrap();
+        assert_eq!(&answer, b"N");
+        listeners.stop(1).await;
     }
 
     /// Whether the port can be bound again within two seconds. Other tests open sockets in

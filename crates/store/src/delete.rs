@@ -166,7 +166,7 @@ fn delete_idle_connections(conn: &rusqlite::Connection, f: &QueryFilter) -> Resu
     conn.execute(
         "delete from connections where closed_at is not null
            and opened_at >= ?1 and opened_at < ?2 and (?3 is null or listener = ?3)
-           and not exists (select 1 from queries where connection = connections.id)",
+           and id not in (select connection from queries)",
         rusqlite::params![
             f.since_ms.unwrap_or(0) as i64,
             f.until_ms.map_or(i64::MAX, |u| u as i64),
