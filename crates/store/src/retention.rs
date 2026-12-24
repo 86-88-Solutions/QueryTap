@@ -111,46 +111,70 @@ impl Store {
     }
 
     /// Deletes captures past the age limit, then the oldest ones until the store fits its cap.
+    /// Holds the store until it is done. [`crate::prune`] does the same in steps, for a store
+    /// that is taking captures.
     pub fn prune(&self, now_ms: u64) -> Result<Pruned> {
-        let retention = self.retention()?;
         let mut pruned = Pruned::default();
+        loop {
+            let (queries, more) = self.prune_step(now_ms)?;
+            pruned.queries += queries;
+            if !more {
+                return Ok(pruned);
+            }
+        }
+    }
+
+    /// Deletes one chunk of queries, or, with none left to delete, everything else that is past
+    /// its limit. Returns the queries deleted and whether to call again.
+    pub(crate) fn prune_step(&self, now_ms: u64) -> Result<(u64, bool)> {
+        let retention = self.retention()?;
+        let cutoff = |days: u32| now_ms.saturating_sub(u64::from(days) * DAY_MS);
         if let Some(days) = retention.max_age_days {
-            let cutoff = now_ms.saturating_sub(u64::from(days) * DAY_MS);
-            pruned.queries += self
-                .conn
-                .execute("delete from queries where started_at < ?", [cutoff])?
-                as u64;
-            self.conn
-                .execute("delete from connections where closed_at < ?", [cutoff])?;
+            let deleted = self.conn.execute(
+                "delete from queries where id in
+                 (select id from queries where started_at < ? order by started_at limit ?)",
+                params![cutoff(days), CHUNK],
+            )?;
+            if deleted > 0 {
+                return Ok((deleted as u64, true));
+            }
         }
-        if let Some(days) = retention.audit_days {
-            self.prune_audit(now_ms.saturating_sub(u64::from(days) * DAY_MS))?;
+        if let Some(max_bytes) = retention.max_bytes
+            && self.bytes()? > max_bytes
+        {
+            let deleted = self.conn.execute(
+                "delete from queries where id in (select id from queries order by id limit ?)",
+                [CHUNK],
+            )?;
+            if deleted > 0 {
+                return Ok((deleted as u64, true));
+            }
         }
-        if let Some(days) = retention.stats_days {
-            let cutoff = now_ms.saturating_sub(u64::from(days) * DAY_MS);
+        if let Some(days) = retention.max_age_days {
             self.conn.execute(
-                "delete from query_stats_hourly where hour < ?",
-                [crate::hourly::hour_of(cutoff)],
+                "delete from connections where closed_at < ?",
+                [cutoff(days)],
             )?;
         }
-        if let Some(max_bytes) = retention.max_bytes {
-            while self.bytes()? > max_bytes {
-                let deleted = self.conn.execute(
-                    "delete from queries where id in (select id from queries order by id limit ?)",
-                    params![CHUNK],
-                )?;
-                if deleted == 0 {
-                    break;
-                }
-                pruned.queries += deleted as u64;
-            }
+        if let Some(days) = retention.audit_days {
+            self.prune_audit(cutoff(days))?;
+        }
+        if let Some(days) = retention.stats_days {
             self.conn.execute(
-                "delete from connections where closed_at is not null
-                 and id not in (select connection from queries)",
+                "delete from query_stats_hourly where hour < ?",
+                [crate::hourly::hour_of(cutoff(days))],
+            )?;
+        }
+        if retention.max_bytes.is_some() {
+            // Queries go oldest first, so a connection that closed before the oldest one left
+            // has none. Looking for the queries of each connection would read the whole store.
+            self.conn.execute(
+                "delete from connections where closed_at
+                 < coalesce((select min(started_at) from queries), 9223372036854775807)",
                 [],
             )?;
         }
-        Ok(pruned)
+        Ok((0, false))
     }
 }
 

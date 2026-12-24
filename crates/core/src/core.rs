@@ -93,7 +93,7 @@ impl Core {
 
     /// Deletes captures and cleans up after them. A finished replay's report goes too, since
     /// it holds captured statements.
-    pub fn delete_captures(
+    pub async fn delete_captures(
         &self,
         scope: &querytap_store::DeleteScope,
     ) -> Result<querytap_store::Deleted, String> {
@@ -101,8 +101,33 @@ impl Core {
             .store()
             .delete_captures(scope)
             .map_err(|e| e.to_string())?;
+        self.compact().await?;
         self.forget_finished_replay();
         Ok(deleted)
+    }
+
+    /// Applies the retention settings now, while captures keep coming in.
+    pub async fn prune(&self) -> Result<querytap_store::Pruned, String> {
+        self.with_store(|store| querytap_store::prune(store, now_ms()))
+            .await
+    }
+
+    /// Returns the space of deleted captures to the OS, while captures keep coming in.
+    pub async fn compact(&self) -> Result<(), String> {
+        self.with_store(querytap_store::compact).await
+    }
+
+    /// Runs `work` where it can take a while without holding up API requests.
+    async fn with_store<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&Mutex<Store>) -> querytap_store::Result<T> + Send + 'static,
+    ) -> Result<T, String> {
+        let store = self.store.clone();
+        self.rt
+            .spawn_blocking(move || work(&store))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())
     }
 
     pub fn defs(&self) -> Vec<ListenerDef> {

@@ -103,3 +103,30 @@ fn reads_old_settings_with_the_default_stats_window() {
     assert_eq!(retention.max_age_days, Some(3));
     assert_eq!(retention.stats_days, Some(90));
 }
+
+#[test]
+fn the_size_cap_drops_connections_with_their_last_query() {
+    let mut store = Store::open_in_memory().unwrap();
+    let sql = "x".repeat(2000);
+    let mut events = vec![opened(1), query(1, 5, &sql), closed(1, 6), opened(2)];
+    events.extend((0..3000).map(|i| query(2, 10 + i, &sql)));
+    events.push(closed(2, 4000));
+    store.insert(&events).unwrap();
+    store
+        .set_retention(&Retention {
+            max_age_days: None,
+            max_bytes: Some(store.bytes().unwrap() / 2),
+            ..Retention::default()
+        })
+        .unwrap();
+    assert!(store.prune(0).unwrap().queries >= 1000);
+    let left: Vec<i64> = store
+        .conn
+        .prepare("select id from connections")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(left, [2]);
+}

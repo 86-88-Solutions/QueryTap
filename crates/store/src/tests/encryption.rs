@@ -85,6 +85,14 @@ fn encrypts_a_plain_store_once() {
     }
     assert!(!contains(&path, "marker-7f3a"));
 
+    let copied: i64 = crate::encryption::open(&path, &test_key())
+        .unwrap()
+        .pragma_query_value(None, "auto_vacuum", |r| r.get(0))
+        .unwrap();
+    assert_eq!(
+        copied, 2,
+        "the copy can return space without another rewrite"
+    );
     let store = Store::open(&path, &test_key()).unwrap();
     assert_eq!(store.usage().unwrap().queries, 500);
     assert_eq!(store.queries(&latest(1)).unwrap()[0].sql.as_ref(), SECRET);
