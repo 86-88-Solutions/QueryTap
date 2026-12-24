@@ -211,8 +211,8 @@
   <section class="panel">
     <h2>Compaction</h2>
     <p class="muted">
-      Deleted captures are overwritten in place. Once a day QueryTap also rewrites the store into
-      the least space, at the time you pick on this computer's clock.
+      Deleted captures are overwritten in place. Once a day QueryTap also returns their space to the
+      disk, at the time you pick on this computer's clock. Capture goes on while it runs.
     </p>
     <div class="actions">
       <label class="field">

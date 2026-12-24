@@ -18,6 +18,7 @@ mod stats;
 mod timeline;
 mod trends;
 mod tuning;
+mod upkeep;
 mod users;
 mod writer;
 mod zipped;
@@ -40,6 +41,7 @@ pub use timeline::{
     Bars, Lane, LockWait, Marker, TIMELINE_LIMIT, Timeline, TimelineFilter, TxnSpan, statement_kind,
 };
 pub use trends::{StatsChange, TagStats, Trend, TrendFilter, TrendPoint, Trends};
+pub use upkeep::{compact, prune};
 pub use users::{Session, User};
 pub use writer::{spawn_writer, spawn_writer_with};
 pub use zipped::{MIN_EXPORT_PASSWORD, check_export_password, encrypt_zip, zip_name};
@@ -324,6 +326,10 @@ impl Store {
             let _ = std::fs::create_dir_all(dir);
         }
         let conn = encryption::open(path, key)?;
+        if let Err(err) = encryption::use_incremental_vacuum(&conn) {
+            // Not enough disk space, for example. Free pages then stay in the file for reuse.
+            tracing::warn!(%err, "could not set up the store to return free space");
+        }
         conn.pragma_update(None, "journal_mode", "wal")?;
         conn.pragma_update(None, "synchronous", "normal")?;
         Self::init(conn, true)
@@ -684,11 +690,10 @@ impl Store {
         Ok(())
     }
 
-    /// Deletes every capture and its hourly totals, and returns the space to the OS. Settings
-    /// are kept.
+    /// Deletes every capture and its hourly totals. Settings are kept.
     pub fn clear(&self) -> Result<()> {
         self.delete_captures(&DeleteScope::All)?;
-        self.compact()
+        Ok(())
     }
 }
 

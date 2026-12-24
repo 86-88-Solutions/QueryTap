@@ -102,6 +102,17 @@ pub(crate) fn open(path: &Path, key: &Key) -> Result<Connection> {
     Ok(conn)
 }
 
+/// Lets the store return free pages to the OS a few at a time. A new store only needs the
+/// setting. One made without it is rewritten here once, before it takes captures.
+pub(crate) fn use_incremental_vacuum(conn: &Connection) -> Result<()> {
+    const INCREMENTAL: i64 = 2;
+    let mode: i64 = conn.pragma_query_value(None, "auto_vacuum", |r| r.get(0))?;
+    if mode != INCREMENTAL {
+        conn.execute_batch("pragma auto_vacuum = incremental; vacuum;")?;
+    }
+    Ok(())
+}
+
 fn unlock(conn: &Connection, schema: &str, key: &Key) -> Result<()> {
     // QueryTap reports a wrong key itself; SQLCipher would also print it to stderr.
     conn.query_row("pragma cipher_log_level = none", [], |_| Ok(()))
@@ -195,6 +206,7 @@ fn encrypt(path: &Path, key: &Key, mut progress: impl FnMut(u8)) -> Result<()> {
             &format!("attach database ?1 as encrypted key {}", key.literal()),
             [target_text],
         )?;
+        conn.execute_batch("pragma encrypted.auto_vacuum = incremental;")?;
         progress(0);
         // The copy runs on its own thread while this one reports how much of it is written.
         let (conn, copied) = std::thread::scope(|scope| {

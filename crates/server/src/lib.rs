@@ -37,7 +37,7 @@ pub struct Server {
     housekeeping: tokio::task::JoinHandle<()>,
 }
 
-/// How often the server applies retention and drops ended sessions.
+/// How often the server drops ended sessions.
 const HOUSEKEEPING: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
 pub(crate) struct App {
@@ -184,17 +184,14 @@ impl Server {
     }
 }
 
-/// Applies the retention settings on a timer, since a server rarely restarts.
+/// Drops ended sessions and warns about expiring tokens on a timer. The store applies retention
+/// itself.
 async fn housekeeping(app: Arc<App>) {
     let mut tick = tokio::time::interval(HOUSEKEEPING);
     loop {
         tick.tick().await;
         let now = querytap_core::now_ms();
         let store = app.core.store();
-        match store.prune(now) {
-            Ok(pruned) => tracing::debug!(?pruned, "applied retention"),
-            Err(e) => warn!("Could not apply retention: {e}"),
-        }
         let _ = store.prune_sessions(now);
         let expiring = auth::expiring(&store, now);
         if !expiring.is_empty() {

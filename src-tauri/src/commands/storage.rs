@@ -3,7 +3,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
 use super::{CmdResult, err};
-use crate::state::{AppState, now_ms};
+use crate::state::AppState;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -32,11 +32,8 @@ pub async fn storage(app: AppHandle, state: State<'_, AppState>) -> CmdResult<St
 
 #[tauri::command]
 pub async fn set_retention(state: State<'_, AppState>, retention: Retention) -> CmdResult<Pruned> {
-    let pruned = {
-        let store = state.store();
-        store.set_retention(&retention).map_err(err)?;
-        store.prune(now_ms()).map_err(err)?
-    };
+    state.store().set_retention(&retention).map_err(err)?;
+    let pruned = state.prune().await?;
     crate::audit::record(
         &state,
         "retention.change",
@@ -60,7 +57,7 @@ fn days(days: Option<u32>) -> String {
 
 #[tauri::command]
 pub async fn prune_captures(state: State<'_, AppState>) -> CmdResult<Pruned> {
-    let pruned = state.store().prune(now_ms()).map_err(err)?;
+    let pruned = state.prune().await?;
     crate::audit::record(
         &state,
         "captures.prune",
@@ -71,8 +68,7 @@ pub async fn prune_captures(state: State<'_, AppState>) -> CmdResult<Pruned> {
 
 #[tauri::command]
 pub async fn clear_captures(state: State<'_, AppState>) -> CmdResult<()> {
-    let deleted = state.delete_captures(&DeleteScope::All)?;
-    state.store().compact().map_err(err)?;
+    let deleted = state.delete_captures(&DeleteScope::All).await?;
     crate::audit::record(
         &state,
         "captures.delete_all",
@@ -89,7 +85,7 @@ pub async fn count_deletable(state: State<'_, AppState>, scope: DeleteScope) -> 
 
 #[tauri::command]
 pub async fn delete_captures(state: State<'_, AppState>, scope: DeleteScope) -> CmdResult<Deleted> {
-    let deleted = state.delete_captures(&scope)?;
+    let deleted = state.delete_captures(&scope).await?;
     let what = match &scope {
         DeleteScope::Filter { filter } => {
             // The search text may be the very value deleted, so it stays out of the log.
@@ -123,10 +119,10 @@ pub async fn delete_captures(state: State<'_, AppState>, scope: DeleteScope) -> 
     Ok(deleted)
 }
 
-/// Rewrites the store into the least space now, as the daily compaction does.
+/// Returns the space of deleted captures to the OS now, as the daily compaction does.
 #[tauri::command]
 pub async fn compact_store(state: State<'_, AppState>) -> CmdResult<()> {
-    state.store().compact().map_err(err)?;
+    state.compact().await?;
     crate::audit::record(&state, "captures.compact", String::new());
     Ok(())
 }
