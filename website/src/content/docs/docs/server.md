@@ -247,7 +247,7 @@ _Added in 0.7.0._
 
 The server's capture store is encrypted with AES-256, as in the [desktop app](/docs/data-protection/#encryption-at-rest). querytapd reads the 64 hex digit key from `QUERYTAP_STORE_KEY`, or else from the key file: `[store] key_file`, `QUERYTAP_STORE_KEY_FILE`, or `store.key` in `data_dir`.
 
-If there is no key and the store is new or from 0.6.0, querytapd writes a new key file readable only by its own user and logs a warning. A 0.6.0 store is encrypted on the first start, with progress in the log. querytapd also warns when other users can read the key file.
+If there is no key and the store is new or from 0.6.0, querytapd writes a new key file readable only by its own user and logs a warning. A 0.6.0 store is encrypted on the first start, with progress in the log. That needs free disk space for a second copy of the store, and backups made with 0.6.0 stay unencrypted. See [Upgrading from 0.6.0](/docs/data-protection/#upgrading-from-060). querytapd also warns when other users can read the key file.
 
 Back up the key file and keep it apart from store backups. Without it, the store and its backups can't be read. If a store is encrypted and querytapd finds no key, it stops with an error that says where it looked.
 

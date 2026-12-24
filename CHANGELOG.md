@@ -28,7 +28,7 @@ This release protects what QueryTap captures. The capture store is encrypted on 
 
 **Before you upgrade**
 
-- The first start encrypts your existing store. After that, 0.6.0 and older can't open it. See [Upgrading from 0.6.0](https://querytap.app/docs/data-protection/#upgrading-from-060). (#204)
+- The first start encrypts your existing store. It needs free disk space for a second copy of the store while it runs. After that, 0.6.0 and older can't open it, and backups and exports you made before stay unencrypted. See [Upgrading from 0.6.0](https://querytap.app/docs/data-protection/#upgrading-from-060). (#204)
 - The desktop app needs your operating system's keychain to start, because the store key lives there. On Linux, that means a running Secret Service such as GNOME Keyring or KWallet. See [Encryption at rest](https://querytap.app/docs/data-protection/#encryption-at-rest). (#204)
 - `querytapd` writes a store key file, `store.key` in `data_dir`, unless you give it a key. Back it up apart from your store backups. Without the key, neither the store nor its backups can be read. See [Store encryption](https://querytap.app/docs/server/#store-encryption). (#204)
 - If your server uses its own CA and sets `[api.tls] names` or `QUERYTAP_API_TLS_NAMES` to anything beyond loopback names, or listens on one specific address that isn't loopback, it replaces that CA on the first start, so **its CA fingerprint changes**. Compare the new fingerprint with the one in the server's log and trust it again in the app. Other servers, and servers with your own certificate, keep theirs. See [Add a server](https://querytap.app/docs/remote-mode/#add-a-server). (#215)

@@ -44,6 +44,18 @@ const features = [
     body: 'Send captured statements to a database again after a migration or a new index and compare the timings. Reads only unless you mark the target as disposable.',
   },
   {
+    title: 'Ask AI, on your terms',
+    body: 'Ask about a query, a plan, an index suggestion, a stretch of the timeline or a replay result. Use your own API key or a local model, and see the exact request before the first send.',
+  },
+  {
+    title: 'Works with AI assistants',
+    body: 'A read-only MCP server lets your assistant read issues, query stats, plans and index suggestions, with values masked. Turn it on in the app or use it on a server.',
+  },
+  {
+    title: 'Checks queries in CI',
+    body: 'Run QueryTap headless in CI. Fail a job when a rule fires or a test makes more queries than its baseline, and get a report in the job summary.',
+  },
+  {
     title: 'TLS both ways',
     body: 'Connect to servers that require TLS, such as RDS, Supabase and Neon, and accept TLS from your app with a local certificate authority.',
   },
@@ -207,9 +219,11 @@ postgres://app@localhost:6543/orders</code></pre>
         <div>
           <h2 id="local" class="rule-head">Your data stays on your computer</h2>
           <p>
-            Captures live in a local database on your computer, with a retention period and size cap
-            you set. QueryTap never stores passwords or sign-in messages, and the desktop app sends
-            nothing to any server. A team server, if you run one, keeps only what its own listeners
+            Captures live in an encrypted database on your computer, with a retention period and
+            size cap you set. QueryTap never stores passwords or sign-in messages. Apart
+            from your databases, the app contacts GitHub to check for updates, which you can turn
+            off, your AI provider when you use Ask AI, and a team server if you connect to one. It
+            never sends your captures to a team server, which keeps only what its own listeners
             capture.
           </p>
         </div>

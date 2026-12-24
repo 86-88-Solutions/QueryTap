@@ -29,9 +29,16 @@ QueryTap needs the keychain to start. On Linux with no Secret Service running, i
 
 The first time 0.7.0 starts, it encrypts your existing store before any listener starts. A screen titled **Encrypting your capture store** shows the progress. QueryTap copies the store into a new encrypted file, checks that every table has the same number of rows, swaps the files, then overwrites the old file and its log with zeros before removing them. Your captures, listeners and settings stay as they were.
 
+The old store stays until the copy is checked, so you need free disk space for a second copy of it. To need less, lower **Keep queries for** or the size cap before you upgrade. The copy holds only the captures the store still keeps.
+
 If the copy fails, the old store stays in place. If QueryTap stops halfway, the next start finishes the upgrade or starts it again.
 
 An older version of QueryTap can't open an encrypted store, so keep 0.7.0 once it has converted your store.
+
+Two kinds of unencrypted data can remain from before the upgrade:
+
+- Backups and exports you made with 0.6.0 or older. QueryTap doesn't change them, so delete the ones you no longer need.
+- On SSDs, old disk blocks. An SSD can write the zeros to new blocks and keep the old ones for a while. Full disk encryption, such as FileVault, BitLocker or LUKS, protects those.
 
 ### When the key is missing
 
