@@ -1,6 +1,5 @@
 //! Deletes you start yourself, and the clean-up that makes deleted captures hard to recover:
-//! `secure_delete` zeroes freed content, the WAL is checkpointed and truncated, and freed pages
-//! go back to the OS.
+//! `secure_delete` zeroes freed content, and the WAL is checkpointed and truncated.
 
 use rusqlite::types::Value;
 use serde::{Deserialize, Serialize};
@@ -72,7 +71,7 @@ impl Store {
 
     /// Deletes the queries in `scope` with their issues, plans, plan history and hourly
     /// totals, and connections left with no queries. Then cleans up so the deleted SQL is
-    /// not left in the store or WAL files.
+    /// not left in the store or WAL files. [`crate::compact`] returns the space to the OS.
     pub fn delete_captures(&self, scope: &DeleteScope) -> Result<Deleted> {
         let (conditions, args) = self.scope_sql(scope)?;
         let tx = self.conn.unchecked_transaction()?;
@@ -103,37 +102,46 @@ impl Store {
             }
         };
         tx.commit()?;
-        self.secure_cleanup()?;
+        self.truncate_wal()?;
         Ok(Deleted {
             queries: queries as u64,
         })
     }
 
-    /// Moves the WAL into the store and truncates it, then returns free pages to the OS when
-    /// the store allows it. With `secure_delete` on, the freed content is already zeroed.
-    pub fn secure_cleanup(&self) -> Result<()> {
+    /// Moves the WAL into the store and truncates it. With `secure_delete` on, the freed
+    /// content in the store is already zeroed.
+    pub(crate) fn truncate_wal(&self) -> Result<()> {
         self.conn
             .query_row("pragma wal_checkpoint(truncate)", [], |_| Ok(()))?;
-        let auto_vacuum: i64 = self
-            .conn
-            .pragma_query_value(None, "auto_vacuum", |r| r.get(0))?;
-        if auto_vacuum == 2 {
-            self.conn.execute_batch("pragma incremental_vacuum;")?;
-        }
         Ok(())
     }
 
-    /// Rewrites the store into the least space, and turns on incremental vacuum for the
-    /// deletes after it.
-    pub fn compact(&self) -> Result<()> {
-        self.conn
-            .execute_batch("pragma auto_vacuum = incremental; vacuum;")?;
-        self.secure_cleanup()
+    /// Returns up to `pages` free pages to the OS, and whether more are left.
+    pub(crate) fn return_pages(&self, pages: u32) -> Result<bool> {
+        let free = || -> Result<i64> {
+            Ok(self
+                .conn
+                .pragma_query_value(None, "freelist_count", |r| r.get(0))?)
+        };
+        let before = free()?;
+        if before == 0 {
+            return Ok(false);
+        }
+        // The pragma frees one page per row, so it only runs as far as its rows are read.
+        let mut stmt = self
+            .conn
+            .prepare(&format!("pragma incremental_vacuum({pages})"))?;
+        let mut rows = stmt.raw_query();
+        while rows.next()?.is_some() {}
+        drop(rows);
+        // A store without incremental vacuum keeps its free pages and fills them again.
+        let after = free()?;
+        Ok(after > 0 && after < before)
     }
 
-    /// Compacts once a day, at the first call after the retention's `compact_at` local time.
-    /// Returns whether it compacted.
-    pub fn compact_if_due(&self, now: &jiff::Zoned) -> Result<bool> {
+    /// Whether the daily compaction is due: true once a day, at the first call after the
+    /// retention's `compact_at` local time.
+    pub(crate) fn compaction_due(&self, now: &jiff::Zoned) -> Result<bool> {
         let Some(at) = self.retention()?.compact_time() else {
             return Ok(false);
         };
@@ -142,7 +150,6 @@ impl Store {
         if now.time() < at || last.as_deref() == Some(today.as_str()) {
             return Ok(false);
         }
-        self.compact()?;
         self.set_setting(LAST_COMPACTION, &today)?;
         Ok(true)
     }

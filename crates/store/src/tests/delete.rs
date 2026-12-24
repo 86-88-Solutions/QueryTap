@@ -165,21 +165,69 @@ fn deleted_sql_is_gone_from_the_store_and_wal_files() {
 fn compacts_once_a_day_after_the_set_time() {
     let store = store_with(&[opened(1), query(1, HOUR, "select 1")]);
     let at = |s: &str| s.parse::<jiff::Zoned>().unwrap();
-    assert!(!store.compact_if_due(&at("2026-12-20T02:59[UTC]")).unwrap());
-    assert!(store.compact_if_due(&at("2026-12-20T03:00[UTC]")).unwrap());
-    assert!(!store.compact_if_due(&at("2026-12-20T23:00[UTC]")).unwrap());
-    assert!(store.compact_if_due(&at("2026-12-21T04:00[UTC]")).unwrap());
-    let auto_vacuum: i64 = store
-        .conn
-        .pragma_query_value(None, "auto_vacuum", |r| r.get(0))
-        .unwrap();
-    // In memory has no file to shrink, but the mode is set for the deletes after.
-    assert!(auto_vacuum == 2 || auto_vacuum == 0);
-
+    assert!(!store.compaction_due(&at("2026-12-20T02:59[UTC]")).unwrap());
+    assert!(store.compaction_due(&at("2026-12-20T03:00[UTC]")).unwrap());
+    assert!(!store.compaction_due(&at("2026-12-20T23:00[UTC]")).unwrap());
+    assert!(store.compaction_due(&at("2026-12-21T04:00[UTC]")).unwrap());
     let mut retention = store.retention().unwrap();
     retention.compact_at = None;
     store.set_retention(&retention).unwrap();
-    assert!(!store.compact_if_due(&at("2026-12-22T04:00[UTC]")).unwrap());
+    assert!(!store.compaction_due(&at("2026-12-22T04:00[UTC]")).unwrap());
     retention.compact_at = Some("25:00".into());
     assert!(store.set_retention(&retention).is_err());
+}
+
+fn auto_vacuum(store: &Store) -> i64 {
+    store
+        .conn
+        .pragma_query_value(None, "auto_vacuum", |r| r.get(0))
+        .unwrap()
+}
+
+fn free_pages(store: &Store) -> i64 {
+    store
+        .conn
+        .pragma_query_value(None, "freelist_count", |r| r.get(0))
+        .unwrap()
+}
+
+#[test]
+fn compaction_returns_space_a_few_pages_at_a_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store.db");
+    let mut store = Store::open(&path, &Key::random().unwrap()).unwrap();
+    let sql = "x".repeat(2000);
+    let events: Vec<_> = (0..2000).map(|i| query(1, HOUR + i, &sql)).collect();
+    store.insert(&events).unwrap();
+    store.delete_captures(&DeleteScope::All).unwrap();
+    let (free, size) = (free_pages(&store), std::fs::metadata(&path).unwrap().len());
+    assert!(free > 100, "{free} free pages");
+
+    assert!(store.return_pages(10).unwrap(), "more to return");
+    assert_eq!(free_pages(&store), free - 10);
+
+    let store = Mutex::new(store);
+    crate::compact(&store).unwrap();
+    assert_eq!(free_pages(&store.lock().unwrap()), 0);
+    let after = std::fs::metadata(&path).unwrap().len();
+    assert!(after < size / 10, "{after} of {size} bytes left");
+}
+
+#[test]
+fn a_store_without_incremental_vacuum_gets_it_when_opened() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store.db");
+    let key = Key::random().unwrap();
+    {
+        let mut store = Store::open(&path, &key).unwrap();
+        store.insert(&[query(1, HOUR, "select 1")]).unwrap();
+        store
+            .conn
+            .execute_batch("pragma journal_mode = delete; pragma auto_vacuum = none; vacuum;")
+            .unwrap();
+        assert_eq!(auto_vacuum(&store), 0);
+    }
+    let store = Store::open(&path, &key).unwrap();
+    assert_eq!(auto_vacuum(&store), 2);
+    assert_eq!(sqls(&store), ["select 1"]);
 }

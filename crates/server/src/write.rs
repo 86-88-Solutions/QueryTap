@@ -229,26 +229,21 @@ pub async fn run(app: &App, who: &str, command: &str, args: &Args) -> Result<Val
         "apply_masking" => to_value(querytap_core::mask::apply_to_stored(core)?),
         "set_retention" => {
             let retention: Retention = arg(args, "retention")?;
-            let store = core.store();
-            store.set_retention(&retention).map_err(store_err)?;
-            to_value(store.prune(querytap_core::now_ms()).map_err(store_err)?)
+            core.store().set_retention(&retention).map_err(store_err)?;
+            to_value(core.prune().await?)
         }
-        "prune_captures" => to_value(
-            core.store()
-                .prune(querytap_core::now_ms())
-                .map_err(store_err)?,
-        ),
+        "prune_captures" => to_value(core.prune().await?),
         "clear_captures" => {
-            core.delete_captures(&querytap_store::DeleteScope::All)?;
-            core.store().compact().map_err(store_err)?;
+            core.delete_captures(&querytap_store::DeleteScope::All)
+                .await?;
             Ok(json!(null))
         }
         "delete_captures" => {
             let scope: querytap_store::DeleteScope = arg(args, "scope")?;
-            to_value(core.delete_captures(&scope)?)
+            to_value(core.delete_captures(&scope).await?)
         }
         "compact_store" => {
-            core.store().compact().map_err(store_err)?;
+            core.compact().await?;
             Ok(json!(null))
         }
         "set_auto_explain" => {
