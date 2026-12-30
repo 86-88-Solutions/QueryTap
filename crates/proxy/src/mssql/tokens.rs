@@ -12,6 +12,7 @@ use crate::pg::DecodeError;
 /// How much of one large value is kept.
 const MAX_VALUE: usize = 64 << 10;
 
+const REDIRECT: u8 = 20;
 const NO_METADATA: u16 = 0xFFFF;
 const COLUMN_ENCRYPTED: u16 = 0x0800;
 
@@ -54,6 +55,8 @@ pub enum Token {
     Error(DbError),
     /// The session's state changed. Carries the type of change.
     Change(u8),
+    /// The login must go to another server: host and port.
+    Redirect(String, u16),
     /// The login succeeded with this protocol version.
     LoggedIn(u32),
     /// The end of the response, from this server process.
@@ -202,7 +205,10 @@ impl Tokens {
             0xE3 => {
                 let n = r.u16()?;
                 let body = r.bytes(n.into())?;
-                out.extend(body.first().map(|&kind| Token::Change(kind)));
+                out.extend(match body {
+                    [REDIRECT, new @ ..] => redirect(new).map(|(h, p)| Token::Redirect(h, p)),
+                    _ => body.first().map(|&kind| Token::Change(kind)),
+                });
             }
             0xAD => {
                 let n = r.u16()?;
@@ -429,6 +435,16 @@ impl Row {
 }
 
 /// An error message. The code is the SQL Server error number, such as `1205` for a deadlock.
+fn redirect(value: &[u8]) -> Option<(String, u16)> {
+    let mut r = Reader(value);
+    let _length = r.u16().ok()?;
+    // 0 is TCP, the only protocol there is.
+    let (0, port) = (r.u8().ok()?, r.u16().ok()?) else {
+        return None;
+    };
+    Some((r.long_text().ok()?, port))
+}
+
 fn error(r: &mut Reader) -> Res<DbError> {
     let code = r.u32()? as i32;
     r.bytes(2)?;

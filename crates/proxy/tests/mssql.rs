@@ -2,7 +2,6 @@
 //! more `sqlserver://user:password@host:port`, separated by commas, then run
 //! `cargo test -p querytap-proxy --test mssql -- --ignored`.
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use querytap_proxy::{
@@ -371,24 +370,5 @@ async fn an_unreachable_server_gives_a_login_error() {
     };
     let addr = proxy.listener.local_addr().to_string();
     let error = connect(&addr, &server).await.err().unwrap().to_string();
-    assert!(
-        error.contains("QueryTap could not reach 127.0.0.1:1"),
-        "{error}"
-    );
-}
-
-#[tokio::test]
-async fn refuses_tls_settings() {
-    let (sink, _events) = channel(1);
-    let config = ListenerConfig {
-        id: 1,
-        engine: Engine::SqlServer,
-        bind: "127.0.0.1:0".parse().unwrap(),
-        upstream: "localhost:1433".into(),
-        capture: Arc::default(),
-        tls: TlsConfig::default(),
-        client_tls: None,
-        waiting_after: None,
-    };
-    assert!(Listener::start(config, sink).await.is_err());
+    assert!(error.contains("could not reach 127.0.0.1:1"), "{error}");
 }

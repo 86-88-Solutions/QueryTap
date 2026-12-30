@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
+use tokio_rustls::TlsAcceptor;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
 
@@ -15,7 +16,7 @@ use crate::capture::Capture;
 use crate::event::{ConnectionInfo, Event, EventSink, now_ms};
 use crate::pg::Session;
 use crate::pg::startup::{self, Startup};
-use crate::tls::{ClientTls, ClientTlsMode, TlsConfig, TlsMode, Upstream};
+use crate::tls::{ClientTls, ClientTlsMode, TlsConfig, Upstream};
 
 const BUFFER: usize = 64 << 10;
 
@@ -75,16 +76,6 @@ pub struct Listener {
 
 impl Listener {
     pub async fn start(config: ListenerConfig, sink: EventSink) -> io::Result<Self> {
-        let client_tls = config.client_tls.as_ref();
-        if config.engine == Engine::SqlServer
-            && (config.tls.mode != TlsMode::Off
-                || client_tls.is_some_and(|t| t.mode != ClientTlsMode::Off))
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "TLS is not supported for SQL Server listeners yet",
-            ));
-        }
         let host = config.upstream.rsplit_once(':').map_or("", |(h, _)| h);
         let tls = Upstream::new(host.trim_matches(['[', ']']), &config.tls)?;
         let socket = TcpListener::bind(config.bind).await?;
@@ -186,7 +177,7 @@ async fn handle(client: TcpStream, peer: SocketAddr, shared: &Shared) -> io::Res
     let mut client: Box<dyn Io> = match tls {
         Some(tls) if is_client_hello(&client).await? => {
             secure = true;
-            Box::new(accept(tls, client).await?)
+            Box::new(accept(&tls.acceptor, client).await?)
         }
         _ => Box::new(client),
     };
@@ -196,7 +187,7 @@ async fn handle(client: TcpStream, peer: SocketAddr, shared: &Shared) -> io::Res
             Ok(Startup::SslRequest) => match tls {
                 Some(tls) if !secure => {
                     client.write_all(b"S").await?;
-                    client = Box::new(accept(tls, client).await?);
+                    client = Box::new(accept(&tls.acceptor, client).await?);
                     secure = true;
                 }
                 _ => client.write_all(b"N").await?,
@@ -387,8 +378,9 @@ async fn hide_channel_binding(
     client.write_all(&msg).await
 }
 
-/// A TLS record starts with 0x16. A startup packet starts with a length, whose first byte is 0.
-async fn is_client_hello(client: &TcpStream) -> io::Result<bool> {
+/// A TLS record starts with 0x16. A Postgres startup packet starts with a length, whose first
+/// byte is 0, and a SQL Server prelogin packet with 0x12.
+pub(crate) async fn is_client_hello(client: &TcpStream) -> io::Result<bool> {
     let mut first = [0u8];
     if client.peek(&mut first).await? == 0 {
         return Err(io::ErrorKind::UnexpectedEof.into());
@@ -397,11 +389,10 @@ async fn is_client_hello(client: &TcpStream) -> io::Result<bool> {
 }
 
 pub(crate) async fn accept<S: Io>(
-    tls: &ClientTls,
+    tls: &TlsAcceptor,
     stream: S,
 ) -> io::Result<tokio_rustls::server::TlsStream<S>> {
-    tls.acceptor
-        .accept(stream)
+    tls.accept(stream)
         .await
         .map_err(|err| io::Error::other(format!("client TLS handshake failed: {err}")))
 }
@@ -465,6 +456,8 @@ pub(crate) async fn relay(
         }
         inspect(&buf[..n]);
         to.write_all(&buf[..n]).await?;
+        // TLS keeps bytes the connection could not take yet.
+        to.flush().await?;
     }
 }
 
@@ -519,5 +512,22 @@ mod tests {
         assert_eq!(filter(ok.clone()).await, ok);
         let error = vec![b'E', 0, 0, 0, 5, 0];
         assert_eq!(filter(error.clone()).await[..5], error[..5]);
+    }
+
+    /// Holds what it is given until a flush, as TLS does when the connection is full.
+    #[tokio::test]
+    async fn relay_flushes_what_it_wrote() {
+        let (mut client, from) = tokio::io::duplex(16);
+        let (to, mut server) = tokio::io::duplex(16);
+        let relayed = tokio::spawn(relay(from, tokio::io::BufWriter::new(to), |_| {}));
+        client.write_all(b"hello").await.unwrap();
+        let mut seen = [0; 5];
+        let read = server.read_exact(&mut seen);
+        tokio::time::timeout(Duration::from_secs(5), read)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(&seen, b"hello");
+        relayed.abort();
     }
 }

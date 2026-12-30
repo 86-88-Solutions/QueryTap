@@ -13,6 +13,7 @@ bytes = "1"
 rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-native-certs = "0.8.5"
 rustls-pki-types = "1.16.0"
+webpki = { package = "rustls-webpki", version = "0.103", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive", "rc"] }
 regex = "1"
 ring = "0.17"
@@ -28,12 +29,13 @@ serde_json = "1"
 tokio = { version = "1", features = ["full"] }
 tokio-postgres = "0.7"
 mysql_async = { version = "0.37", default-features = false, features = ["minimal", "rustls-tls", "ring", "tls12"] }
-tiberius = { version = "0.13", default-features = false, features = ["tds73"] }
+tiberius = { version = "0.13", default-features = false, features = ["rustls", "tds80"] }
 futures-util = { version = "0.3", features = ["sink"] }
 tokio-util = { version = "0.7", features = ["compat"] }
 querytap-ca = { path = "../ca" }
 querytap-detect = { path = "../detect" }
 bytes = "1"
+tempfile = "3"
 
 [lints]
 workspace = true

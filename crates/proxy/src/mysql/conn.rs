@@ -71,7 +71,7 @@ pub(crate) async fn handle(client: TcpStream, peer: SocketAddr, shared: &Shared)
                 "client asked for TLS the greeting did not offer",
             ));
         };
-        client = Box::new(accept(tls, client).await?);
+        client = Box::new(accept(&tls.acceptor, client).await?);
         secure = true;
         (client_seq, login_packet) = read_packet(&mut client).await?;
         login = handshake::parse_login(&login_packet).unwrap_or_default();
