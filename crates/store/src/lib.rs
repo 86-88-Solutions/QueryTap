@@ -760,6 +760,7 @@ fn marker(
     issue: Issue,
 ) -> (QueryEvent, Analysis) {
     let event = QueryEvent {
+        param_names: Vec::new(),
         listener,
         connection,
         started_at_ms: at_ms,

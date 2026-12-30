@@ -266,6 +266,7 @@ impl Session {
                         .map_err(|e| Error::new(e.to_string()))?;
                     Ok(Session::Postgres(client))
                 }
+                Engine::SqlServer => Err(Error::sql_server()),
                 Engine::MySql => {
                     let mut client = MySqlClient::connect(target).await?;
                     let limit = if client.mariadb() {

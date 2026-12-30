@@ -43,6 +43,7 @@ fn target() -> Target {
 
 fn query(sql: &str) -> Event {
     Event::Query(QueryEvent {
+        param_names: Vec::new(),
         listener: 1,
         connection: 1,
         started_at_ms: now_ms(),

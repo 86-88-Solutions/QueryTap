@@ -668,6 +668,7 @@ impl Session {
             .capture
             .query_as(Dialect::MySql, exec.sql, exec.params)?;
         Some(Event::Query(QueryEvent {
+            param_names: Vec::new(),
             listener: self.listener,
             connection: self.connection,
             started_at_ms: to_ms(exec.started_at),
@@ -748,7 +749,7 @@ fn decode_params(
 }
 
 /// Identifies the parameter values before masking, so equal values compare equal.
-fn hash_params(params: &[Option<String>]) -> u64 {
+pub(crate) fn hash_params(params: &[Option<String>]) -> u64 {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let mut h = DefaultHasher::new();
     params.hash(&mut h);
@@ -798,7 +799,7 @@ pub(crate) fn parse_column(payload: &[u8]) -> Result<Column, DecodeError> {
 
 /// A Postgres-style command tag, such as `SELECT 3` or `UPDATE 2`, from the statement's first
 /// keyword and its row count.
-fn command_tag(sql: &str, rows: Option<u64>) -> String {
+pub(crate) fn command_tag(sql: &str, rows: Option<u64>) -> String {
     let mut rest = sql.trim_start();
     loop {
         if let Some(r) = rest.strip_prefix("/*") {
@@ -817,7 +818,10 @@ fn command_tag(sql: &str, rows: Option<u64>) -> String {
         .collect::<String>()
         .to_ascii_uppercase();
     match (word.as_str(), rows) {
-        ("SELECT" | "INSERT" | "UPDATE" | "DELETE" | "REPLACE" | "WITH" | "CALL", Some(n)) => {
+        (
+            "SELECT" | "INSERT" | "UPDATE" | "DELETE" | "REPLACE" | "MERGE" | "WITH" | "CALL",
+            Some(n),
+        ) => {
             format!("{word} {n}")
         }
         _ => word,

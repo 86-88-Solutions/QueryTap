@@ -53,6 +53,10 @@ impl Error {
     pub(crate) fn new(message: impl Into<String>) -> Self {
         Self(message.into())
     }
+
+    pub(crate) fn sql_server() -> Self {
+        Self::new("Not available for SQL Server yet.")
+    }
 }
 
 /// What a database says about a session that is waiting on a lock.
@@ -88,6 +92,7 @@ pub async fn blocking(
     match engine {
         Engine::Postgres => postgres::blocking(target, pid).await,
         Engine::MySql => mysql::blocking(target, pid).await,
+        Engine::SqlServer => Err(Error::sql_server()),
     }
 }
 
@@ -127,6 +132,7 @@ pub async fn explain(
     let mut plan = match engine {
         Engine::Postgres => postgres::explain(target, sql, analyze, buffers, writes).await,
         Engine::MySql => mysql::explain(target, sql, analyze, writes).await,
+        Engine::SqlServer => Err(Error::sql_server()),
     }?;
     plan.findings = findings(&plan);
     indexes::check_findings(engine, target, &mut plan.findings).await;

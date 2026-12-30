@@ -63,6 +63,8 @@ pub struct QueryEvent {
     pub duration_us: u64,
     pub sql: Arc<str>,
     pub params: Vec<Option<String>>,
+    /// The name of each parameter, such as `@id`. Empty for engines that number them.
+    pub param_names: Vec<String>,
     pub rows: Option<u64>,
     /// The first rows the server returned. Only set when the listener captures responses.
     pub response: Option<Response>,

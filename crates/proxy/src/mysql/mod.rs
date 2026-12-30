@@ -9,3 +9,4 @@ mod value;
 
 pub use packet::{Framer, MAX_PAYLOAD, Packet, Reader, encode};
 pub use session::Session;
+pub(crate) use session::{command_tag, hash_params};

@@ -184,6 +184,7 @@ pub fn findings(plan: &Plan) -> Vec<Finding> {
         let problem = match plan.engine {
             Engine::Postgres => postgres_problem(n),
             Engine::MySql => mysql_problem(n),
+            Engine::SqlServer => None,
         };
         if let Some((kind, detail)) = problem {
             found.push(Finding {

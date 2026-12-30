@@ -47,6 +47,7 @@ fn parse_export(text: &str, engine: Engine) -> Result<Vec<Statement>, String> {
     let dialect = match engine {
         Engine::Postgres => Dialect::Postgres,
         Engine::MySql => Dialect::MySql,
+        Engine::SqlServer => return Err("Replay does not support SQL Server yet.".into()),
     };
     let mut out = rows
         .into_iter()
@@ -127,6 +128,7 @@ pub fn parse_url(url: &str) -> Result<TargetUrl, String> {
     let default_port = match engine {
         Engine::Postgres => 5432,
         Engine::MySql => 3306,
+        Engine::SqlServer => 1433,
     };
     let (host, port) = match address.strip_prefix('[') {
         Some(v6) => {

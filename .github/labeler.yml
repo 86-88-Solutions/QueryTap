@@ -9,6 +9,10 @@
   - changed-files:
       - any-glob-to-any-file: ["**/*mysql*/**", "**/*mysql*", "**/*mariadb*"]
 
+"area: sqlserver":
+  - changed-files:
+      - any-glob-to-any-file: ["**/*mssql*/**", "**/*mssql*", "**/*sqlserver*"]
+
 "area: tls":
   - changed-files:
       - any-glob-to-any-file: ["**/tls/**", "**/*tls*.rs", "**/*cert*"]
