@@ -1,7 +1,7 @@
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{Query, SetExpr, Statement, Visit, Visitor};
-use sqlparser::dialect::{Dialect, MySqlDialect, PostgreSqlDialect};
+use sqlparser::dialect::{Dialect, MsSqlDialect, MySqlDialect, PostgreSqlDialect};
 use sqlparser::parser::Parser;
 
 use crate::Engine;
@@ -46,6 +46,7 @@ pub fn writes(engine: Engine, sql: &str) -> bool {
     let dialect: &dyn Dialect = match engine {
         Engine::Postgres => &PostgreSqlDialect {},
         Engine::MySql => &MySqlDialect {},
+        Engine::SqlServer => &MsSqlDialect {},
     };
     let Ok(statements) = Parser::parse_sql(dialect, sql) else {
         return true;

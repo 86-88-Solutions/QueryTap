@@ -15,7 +15,7 @@ use crate::capture::Capture;
 use crate::event::{ConnectionInfo, Event, EventSink, now_ms};
 use crate::pg::Session;
 use crate::pg::startup::{self, Startup};
-use crate::tls::{ClientTls, ClientTlsMode, TlsConfig, Upstream};
+use crate::tls::{ClientTls, ClientTlsMode, TlsConfig, TlsMode, Upstream};
 
 const BUFFER: usize = 64 << 10;
 
@@ -30,6 +30,8 @@ pub enum Engine {
     /// MySQL and MariaDB.
     #[serde(rename = "mysql")]
     MySql,
+    #[serde(rename = "sqlserver")]
+    SqlServer,
 }
 
 impl Engine {
@@ -37,11 +39,12 @@ impl Engine {
         match self {
             Self::Postgres => "postgres",
             Self::MySql => "mysql",
+            Self::SqlServer => "sqlserver",
         }
     }
 
     pub fn parse(name: &str) -> Option<Self> {
-        [Self::Postgres, Self::MySql]
+        [Self::Postgres, Self::MySql, Self::SqlServer]
             .into_iter()
             .find(|engine| engine.as_str() == name)
     }
@@ -72,6 +75,16 @@ pub struct Listener {
 
 impl Listener {
     pub async fn start(config: ListenerConfig, sink: EventSink) -> io::Result<Self> {
+        let client_tls = config.client_tls.as_ref();
+        if config.engine == Engine::SqlServer
+            && (config.tls.mode != TlsMode::Off
+                || client_tls.is_some_and(|t| t.mode != ClientTlsMode::Off))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "TLS is not supported for SQL Server listeners yet",
+            ));
+        }
         let host = config.upstream.rsplit_once(':').map_or("", |(h, _)| h);
         let tls = Upstream::new(host.trim_matches(['[', ']']), &config.tls)?;
         let socket = TcpListener::bind(config.bind).await?;
@@ -159,8 +172,10 @@ async fn accept_loop(socket: TcpListener, shared: Arc<Shared>, token: Cancellati
 
 async fn handle(client: TcpStream, peer: SocketAddr, shared: &Shared) -> io::Result<()> {
     client.set_nodelay(true)?;
-    if shared.config.engine == Engine::MySql {
-        return crate::mysql::conn::handle(client, peer, shared).await;
+    match shared.config.engine {
+        Engine::Postgres => {}
+        Engine::MySql => return crate::mysql::conn::handle(client, peer, shared).await,
+        Engine::SqlServer => return crate::mssql::conn::handle(client, peer, shared).await,
     }
     let tls = shared
         .config

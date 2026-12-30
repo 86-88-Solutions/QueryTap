@@ -87,6 +87,9 @@
 - name: "area: mysql"
   color: "00758f"
   description: "MySQL and MariaDB protocol and behaviour"
+- name: "area: sqlserver"
+  color: "b7410e"
+  description: "Microsoft SQL Server"
 
 # Area: components
 - name: "area: proxy"

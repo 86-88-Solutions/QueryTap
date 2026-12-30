@@ -1,9 +1,10 @@
-//! Transparent PostgreSQL, MySQL and MariaDB proxy. Bytes are forwarded unchanged; a read-only decoder watches
+//! Transparent PostgreSQL, MySQL, MariaDB and SQL Server proxy. Bytes are forwarded unchanged; a read-only decoder watches
 //! them and reports queries through a bounded channel that drops events rather than block.
 
 mod capture;
 mod event;
 mod listener;
+pub mod mssql;
 pub mod mysql;
 pub mod pg;
 mod tags;

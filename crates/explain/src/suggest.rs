@@ -3,7 +3,7 @@
 //! `((status = 'open'::text) AND (customer_id = 42))`.
 
 use sqlparser::ast::{BinaryOperator, Expr, Ident, InTarget};
-use sqlparser::dialect::{Dialect, MySqlDialect, PostgreSqlDialect};
+use sqlparser::dialect::{Dialect, MsSqlDialect, MySqlDialect, PostgreSqlDialect};
 use sqlparser::parser::Parser;
 
 use serde::{Deserialize, Serialize};
@@ -44,6 +44,7 @@ fn dialect(engine: Engine) -> &'static dyn Dialect {
     match engine {
         Engine::Postgres => &PostgreSqlDialect {},
         Engine::MySql => &MySqlDialect {},
+        Engine::SqlServer => &MsSqlDialect {},
     }
 }
 
@@ -191,6 +192,10 @@ const RESERVED: [&str; 24] = [
 ];
 
 /// MySQL identifiers need backticks unless they are plain lowercase words.
+fn quote_mssql(name: &str) -> String {
+    format!("[{}]", name.replace(']', "]]"))
+}
+
 fn quote_mysql(name: &str) -> String {
     let simple = !RESERVED.contains(&name)
         && name.chars().next().is_some_and(|c| !c.is_ascii_digit())
@@ -243,6 +248,7 @@ impl IndexSuggestion {
         let q = match engine {
             Engine::Postgres => quote,
             Engine::MySql => quote_mysql,
+            Engine::SqlServer => quote_mssql,
         };
         let rel = match &self.schema {
             Some(s) => format!("{}.{}", q(s), q(&self.table)),
@@ -251,7 +257,7 @@ impl IndexSuggestion {
         let list: Vec<_> = self.columns.iter().map(|c| q(c)).collect();
         match engine {
             Engine::Postgres => format!("CREATE INDEX ON {rel} ({});", list.join(", ")),
-            Engine::MySql => format!(
+            Engine::MySql | Engine::SqlServer => format!(
                 "CREATE INDEX {} ON {rel} ({});",
                 q(&index_name(&self.table, &self.columns)),
                 list.join(", ")

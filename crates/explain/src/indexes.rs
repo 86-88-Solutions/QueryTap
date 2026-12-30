@@ -208,6 +208,7 @@ pub async fn table_indexes(
                     })
                     .collect())
             }
+            Engine::SqlServer => Err(Error::sql_server()),
             Engine::MySql => {
                 let mut client = tokio::time::timeout(TIMEOUT, MySqlClient::connect(target))
                     .await

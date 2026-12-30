@@ -46,6 +46,7 @@ pub(super) fn closed(connection: u64, at_ms: u64) -> Event {
 
 pub(super) fn query(connection: u64, started_at_ms: u64, sql: &str) -> Event {
     Event::Query(QueryEvent {
+        param_names: Vec::new(),
         listener: 1,
         connection,
         started_at_ms,

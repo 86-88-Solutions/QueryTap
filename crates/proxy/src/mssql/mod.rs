@@ -1,0 +1,12 @@
+//! Tabular Data Stream (TDS), the SQL Server protocol, versions 7.2 to 7.4. The proxy edits only
+//! the encryption option of the prelogin exchange and forwards every other byte unchanged.
+
+pub(crate) mod conn;
+mod login;
+mod packet;
+mod rpc;
+mod session;
+mod tokens;
+mod types;
+
+pub use session::Session;

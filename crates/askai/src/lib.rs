@@ -246,6 +246,8 @@ fn database(engine: Engine, plan: Option<&Value>) -> String {
         }
         (Engine::MySql, Some(v)) => format!("MySQL {}", v.split('-').next().unwrap_or(v)),
         (Engine::MySql, None) => "MySQL or MariaDB".to_owned(),
+        (Engine::SqlServer, Some(v)) => format!("SQL Server {v}"),
+        (Engine::SqlServer, None) => "SQL Server".to_owned(),
     }
 }
 
@@ -268,6 +270,7 @@ pub fn build_prompt(ctx: &Context) -> Prompt {
             let name = match ctx.engine {
                 Engine::Postgres => format!("${}", i + 1),
                 Engine::MySql => format!("? #{}", i + 1),
+                Engine::SqlServer => format!("Parameter {}", i + 1),
             };
             match p {
                 Some(v) => user.push_str(&format!("{name} = {v}\n")),

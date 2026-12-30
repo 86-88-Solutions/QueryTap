@@ -123,9 +123,16 @@ impl Capture {
 
     /// Text the database reported, with literals masked the way captured statements are.
     pub fn mask_sql(&self, sql: &str) -> String {
-        self.mask(Dialect::Postgres, sql.into(), Vec::new(), Use::Reread, None)
-            .map(|(sql, _)| sql.to_string())
-            .unwrap_or_default()
+        self.mask(
+            Dialect::Postgres,
+            sql.into(),
+            Vec::new(),
+            &[],
+            Use::Reread,
+            None,
+        )
+        .map(|(sql, _)| sql.to_string())
+        .unwrap_or_default()
     }
 
     /// A stored statement, its parameters and rows masked again, for readers who must not see
@@ -138,7 +145,7 @@ impl Capture {
         response: Option<Response>,
     ) -> (String, Vec<Option<String>>, Option<Response>) {
         let (sql, params) = self
-            .mask(dialect(engine), sql.into(), params, Use::Reread, None)
+            .mask(dialect(engine), sql.into(), params, &[], Use::Reread, None)
             .unwrap_or_default();
         let response = response.map(|r| {
             let names = (!r.columns.is_empty()).then_some(r.columns);
@@ -155,7 +162,8 @@ impl Capture {
         params: Vec<Option<String>>,
         response: Option<Response>,
     ) -> Option<(String, Vec<Option<String>>, Option<Response>)> {
-        let (sql, params) = self.mask(dialect(engine), sql.into(), params, Use::Capture, None)?;
+        let (sql, params) =
+            self.mask(dialect(engine), sql.into(), params, &[], Use::Capture, None)?;
         let response = response.map(|r| {
             let names = (!r.columns.is_empty()).then_some(r.columns);
             self.response(names, r.rows, r.truncated)
@@ -175,6 +183,7 @@ impl Capture {
             dialect(engine),
             sql.into(),
             params,
+            &[],
             Use::Capture,
             Some(&mut fired),
         );
@@ -215,7 +224,18 @@ impl Capture {
         sql: Arc<str>,
         params: Vec<Option<String>>,
     ) -> Option<(Arc<str>, Vec<Option<String>>)> {
-        self.mask(dialect, sql, params, Use::Capture, None)
+        self.query_named(dialect, sql, params, &[])
+    }
+
+    /// [`Capture::query_as`] for parameters the statement refers to by name, such as `@id`.
+    pub(crate) fn query_named(
+        &self,
+        dialect: Dialect,
+        sql: Arc<str>,
+        params: Vec<Option<String>>,
+        names: &[String],
+    ) -> Option<(Arc<str>, Vec<Option<String>>)> {
+        self.mask(dialect, sql, params, names, Use::Capture, None)
     }
 
     fn mask(
@@ -223,6 +243,7 @@ impl Capture {
         dialect: Dialect,
         sql: Arc<str>,
         params: Vec<Option<String>>,
+        names: &[String],
         purpose: Use,
         mut fired: Option<&mut Vec<usize>>,
     ) -> Option<(Arc<str>, Vec<Option<String>>)> {
@@ -230,7 +251,7 @@ impl Capture {
         let Some(masker) = &self.masker else {
             return Some((sql, if keep_params { params } else { Vec::new() }));
         };
-        let toks = tokenize(&sql, dialect);
+        let toks = tokenize(&sql, dialect, names);
         // A comment rule, or mask mode All, covers every value of the statement.
         let blanket = if masker.all {
             Some(Action::Mask)
@@ -260,7 +281,14 @@ impl Capture {
                 action => action,
             }
         };
-        let (out, hidden) = masker.sql(&sql, &toks, blanket, &mut decide);
+        let (out, mut hidden) = masker.sql(&sql, &toks, blanket, &mut decide);
+        // A parameter named after a column holds that column's value, as in `EXEC p @email`.
+        for (i, name) in names.iter().enumerate() {
+            if let Some(rule) = masker.rules.column(name.trim_start_matches('@')) {
+                let at = hidden.entry(i).or_insert(rule);
+                *at = (*at).min(rule);
+            }
+        }
         let out = crate::tags::mask_tags(
             &out,
             |v| blanket.is_some() || masker.rules.value(v).is_some(),
@@ -341,6 +369,7 @@ fn dialect(engine: crate::Engine) -> Dialect {
     match engine {
         crate::Engine::Postgres => Dialect::Postgres,
         crate::Engine::MySql => Dialect::MySql,
+        crate::Engine::SqlServer => Dialect::SqlServer,
     }
 }
 
@@ -450,6 +479,8 @@ pub(crate) enum Dialect {
     /// Backtick identifiers, `#` comments, `?` placeholders, double-quoted strings and
     /// backslash escapes.
     MySql,
+    /// Bracketed identifiers and `@name` parameters.
+    SqlServer,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -477,8 +508,10 @@ struct Tok<'a> {
     word: std::borrow::Cow<'a, str>,
 }
 
-fn tokenize(sql: &str, dialect: Dialect) -> Vec<Tok<'_>> {
+/// `names` are the parameters a SQL Server statement was sent with, in order.
+fn tokenize<'a>(sql: &'a str, dialect: Dialect, names: &[String]) -> Vec<Tok<'a>> {
     let mysql = dialect == Dialect::MySql;
+    let mssql = dialect == Dialect::SqlServer;
     let b = sql.as_bytes();
     let mut toks = Vec::new();
     let mut placeholders = 0;
@@ -524,6 +557,28 @@ fn tokenize(sql: &str, dialect: Dialect) -> Vec<Tok<'_>> {
                 i = (i + 1).min(b.len());
                 Kind::Word
             }
+            b'[' if mssql => {
+                i += 1;
+                while i < b.len() && (b[i] != b']' || b.get(i + 1) == Some(&b']')) {
+                    i += if b[i] == b']' { 2 } else { 1 };
+                }
+                i = (i + 1).min(b.len());
+                Kind::Word
+            }
+            b'@' if mssql => {
+                while i < b.len()
+                    && (b[i].is_ascii_alphanumeric()
+                        || matches!(b[i], b'@' | b'_' | b'$' | b'#')
+                        || b[i] >= 0x80)
+                {
+                    i += 1;
+                }
+                let name = &sql[start..i];
+                match names.iter().position(|n| n.eq_ignore_ascii_case(name)) {
+                    Some(n) => Kind::Param(n + 1),
+                    None => Kind::Word,
+                }
+            }
             b'?' if mysql => {
                 i += 1;
                 placeholders += 1;
@@ -562,7 +617,9 @@ fn tokenize(sql: &str, dialect: Dialect) -> Vec<Tok<'_>> {
                 i = (i + 1).min(b.len());
                 Kind::Word
             }
-            b'$' if !mysql && b.get(i + 1).is_some_and(u8::is_ascii_digit) => {
+            b'$' if dialect == Dialect::Postgres
+                && b.get(i + 1).is_some_and(u8::is_ascii_digit) =>
+            {
                 i += 1;
                 while i < b.len() && b[i].is_ascii_digit() {
                     i += 1;
@@ -572,7 +629,7 @@ fn tokenize(sql: &str, dialect: Dialect) -> Vec<Tok<'_>> {
                     _ => Kind::Punct(c),
                 }
             }
-            b'$' if !mysql => match dollar_tag(&sql[i..]) {
+            b'$' if dialect == Dialect::Postgres => match dollar_tag(&sql[i..]) {
                 Some(tag) => {
                     let body = i + tag.len();
                     i = sql[body..]
@@ -614,6 +671,10 @@ fn tokenize(sql: &str, dialect: Dialect) -> Vec<Tok<'_>> {
             }
         };
         let word = match kind {
+            Kind::Word if mssql => sql[start..i]
+                .trim_matches(['"', '[', ']', '@'])
+                .to_lowercase()
+                .into(),
             Kind::Word => sql[start..i].trim_matches(['"', '`']).to_lowercase().into(),
             _ => "".into(),
         };

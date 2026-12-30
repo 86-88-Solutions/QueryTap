@@ -539,6 +539,7 @@ impl Session {
             });
         let (sql, params) = self.capture.query(exec.sql, exec.params)?;
         Some(Event::Query(QueryEvent {
+            param_names: Vec::new(),
             listener: self.listener,
             connection: self.connection,
             started_at_ms: to_ms(exec.started_at),
