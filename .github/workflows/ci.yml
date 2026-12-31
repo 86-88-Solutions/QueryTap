@@ -237,18 +237,21 @@ jobs:
             -c ssl=on -c ssl_cert_file=/certs/server.crt -c ssl_key_file=/certs/server.key -c hba_file=/certs/pg_hba.conf
           until docker exec pgtls pg_isready -h localhost; do sleep 1; done
 
+      # The 2025 image sometimes crashes while it starts, on some runners. Start it again then.
       - name: Wait for SQL Server
         timeout-minutes: 3
         run: |
+          lscpu | grep "Model name"
           for c in ms2022 ms2025; do
-            until docker logs "$c" 2>&1 | grep -q "Recovery is complete"; do sleep 1; done
+            until docker logs --since "$(docker inspect -f '{{.State.StartedAt}}' "$c")" "$c" 2>&1 | grep -q "Recovery is complete"; do
+              if [ "$(docker inspect -f '{{.State.Running}}' "$c")" = false ]; then
+                echo "::warning::$c stopped while starting"
+                docker logs "$c" 2>&1 | grep -v "^find:" | tail -60
+                docker start "$c"
+              fi
+              sleep 1
+            done
           done
-
-      - name: Show why SQL Server did not start
-        if: failure()
-        run: |
-          docker ps -a
-          for c in ms2022 ms2025; do docker logs --tail 80 "$c" || true; done
 
       # Tests that need a database are marked #[ignore] so `cargo test` works without one.
       - name: Test against PostgreSQL, MySQL, MariaDB and SQL Server
