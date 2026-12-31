@@ -1,8 +1,7 @@
 use sqlparser::ast::{Query, SelectItem, SetExpr, Statement};
-use sqlparser::parser::Parser;
 use sqlparser::tokenizer::{Token, Tokenizer};
 
-use crate::Dialect;
+use crate::{Dialect, tsql};
 
 /// Normalises SQL so that the same query shape gives the same text: literals and
 /// placeholders become `?`, lists of them collapse to one, unquoted words are lower
@@ -18,12 +17,23 @@ pub fn fingerprint_as(sql: &str, dialect: Dialect) -> String {
     };
     let mut parts: Vec<String> = Vec::with_capacity(tokens.len());
     let mut call = Vec::with_capacity(tokens.len());
-    for token in tokens {
+    let mut tokens = tokens
+        .into_iter()
+        .filter(|t| !matches!(t, Token::Whitespace(_) | Token::EOF))
+        .peekable();
+    while let Some(token) = tokens.next() {
+        // `EXEC find @id = 5` names the procedure's own parameter.
+        let named = tokens.peek() == Some(&Token::Eq)
+            && parts.first().is_some_and(|p| p == "exec" || p == "execute");
         let part = match token {
-            Token::Whitespace(_) | Token::EOF => continue,
             Token::Word(w) if w.quote_style.is_some() => w.to_string(),
-            Token::Word(w) => w.value.to_lowercase(),
-            Token::Placeholder(_)
+            Token::Word(ref w)
+                if named || dialect != Dialect::SqlServer || !tsql::is_parameter(w) =>
+            {
+                w.value.to_lowercase()
+            }
+            Token::Word(_)
+            | Token::Placeholder(_)
             | Token::Number(..)
             | Token::SingleQuotedString(_)
             | Token::DoubleQuotedString(_)
@@ -65,7 +75,7 @@ fn is_call(parts: &[String]) -> bool {
     let [.., before, name] = parts else {
         return false;
     };
-    name.starts_with(|c: char| c.is_alphabetic() || c == '_' || c == '"')
+    name.starts_with(|c: char| c.is_alphabetic() || matches!(c, '_' | '"' | '['))
         && !SPACED.contains(&name.as_str())
         && before != "into"
 }
@@ -107,10 +117,10 @@ const SPACED: &[&str] = &[
     "within",
 ];
 
-/// True for a top-level `SELECT *` (or `t.*`) with no `LIMIT` or `FETCH`.
+/// True for a top-level `SELECT *` (or `t.*`) with no `LIMIT`, `TOP` or `FETCH`.
 pub fn select_star_without_limit(sql: &str, dialect: Dialect) -> bool {
-    match Parser::parse_sql(dialect.parser(), sql).as_deref() {
-        Ok([Statement::Query(query)]) => unbounded_star(query),
+    match dialect.parse(sql).as_slice() {
+        [Statement::Query(query)] => unbounded_star(query),
         _ => false,
     }
 }
@@ -120,21 +130,24 @@ fn unbounded_star(query: &Query) -> bool {
         return false;
     }
     match query.body.as_ref() {
-        SetExpr::Select(select) => select.projection.iter().any(|item| {
-            matches!(
-                item,
-                SelectItem::Wildcard(_) | SelectItem::QualifiedWildcard(..)
-            )
-        }),
+        SetExpr::Select(select) => {
+            select.top.is_none()
+                && select.projection.iter().any(|item| {
+                    matches!(
+                        item,
+                        SelectItem::Wildcard(_) | SelectItem::QualifiedWildcard(..)
+                    )
+                })
+        }
         SetExpr::Query(inner) => unbounded_star(inner),
         _ => false,
     }
 }
 
-/// True for a top-level `SELECT` with no `LIMIT` or `FETCH`.
+/// True for a top-level `SELECT` with no `LIMIT`, `TOP` or `FETCH`.
 pub fn select_without_limit(sql: &str, dialect: Dialect) -> bool {
-    match Parser::parse_sql(dialect.parser(), sql).as_deref() {
-        Ok([Statement::Query(query)]) => unbounded(query),
+    match dialect.parse(sql).as_slice() {
+        [Statement::Query(query)] => unbounded(query),
         _ => false,
     }
 }
@@ -145,6 +158,7 @@ fn unbounded(query: &Query) -> bool {
     }
     match query.body.as_ref() {
         SetExpr::Query(inner) => unbounded(inner),
+        SetExpr::Select(select) => select.top.is_none(),
         _ => true,
     }
 }

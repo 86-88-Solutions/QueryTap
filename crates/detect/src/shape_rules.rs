@@ -1,5 +1,5 @@
 use crate::shape::Shapes;
-use crate::{Issue, Rule, Rules};
+use crate::{Dialect, Issue, Rule, Rules};
 
 /// Whether any rule that needs the parsed query is on.
 pub fn wanted(r: &Rules) -> bool {
@@ -15,7 +15,11 @@ pub fn wanted(r: &Rules) -> bool {
 }
 
 /// Issues for the rules that look at the shape of one query.
-pub fn check(r: &Rules, s: &Shapes) -> Vec<Issue> {
+pub fn check(r: &Rules, s: &Shapes, dialect: Dialect) -> Vec<Issue> {
+    let (list, random) = match dialect {
+        Dialect::SqlServer => ("a table-valued parameter", "NEWID()"),
+        _ => ("= ANY(array)", "random()"),
+    };
     let mut out = Vec::new();
     let mut add = |hit: bool, rule: Rule, detail: String| {
         if hit {
@@ -35,7 +39,7 @@ pub fn check(r: &Rules, s: &Shapes) -> Vec<Issue> {
         r.large_in_list && s.max_in_list >= r.large_in_list_items,
         Rule::LargeInList,
         format!(
-            "IN list with {} values, over the {} limit. Use = ANY(array) or a join on a temporary table.",
+            "IN list with {} values, over the {} limit. Use {list} or a join on a temporary table.",
             s.max_in_list, r.large_in_list_items
         ),
     );
@@ -50,7 +54,7 @@ pub fn check(r: &Rules, s: &Shapes) -> Vec<Issue> {
     add(
         r.order_by_random && s.order_by_random,
         Rule::OrderByRandom,
-        "ORDER BY random() sorts every matching row to pick a few.".into(),
+        format!("ORDER BY {random} sorts every matching row to pick a few."),
     );
     add(
         r.cartesian_join && s.cartesian_join,

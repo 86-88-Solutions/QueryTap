@@ -184,9 +184,9 @@ impl EngineArg {
 
     fn dialect(self) -> querytap_detect::Dialect {
         match self {
-            // T-SQL has no dialect yet. Most checks read it as PostgreSQL.
-            EngineArg::Postgres | EngineArg::Sqlserver => querytap_detect::Dialect::Postgres,
+            EngineArg::Postgres => querytap_detect::Dialect::Postgres,
             EngineArg::Mysql => querytap_detect::Dialect::MySql,
+            EngineArg::Sqlserver => querytap_detect::Dialect::SqlServer,
         }
     }
 }

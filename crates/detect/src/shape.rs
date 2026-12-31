@@ -1,13 +1,13 @@
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{
-    BinaryOperator, Expr, FunctionArg, FunctionArgExpr, FunctionArguments, GroupByExpr, InTarget,
-    JoinConstraint, JoinOperator, LimitClause, ObjectNamePart, OrderByKind, Query, Select,
-    SelectItem, SetExpr, Statement, TableFactor, Value, Visit, Visitor,
+    BinaryOperator, Expr, FromTable, FunctionArg, FunctionArgExpr, FunctionArguments, GroupByExpr,
+    InTarget, JoinConstraint, JoinOperator, LimitClause, ObjectNamePart, OrderBy, OrderByKind,
+    Query, Select, SelectItem, SetExpr, Statement, TableFactor, TableWithJoins,
+    UpdateTableFromKind, Value, Visit, Visitor,
 };
-use sqlparser::parser::Parser;
 
-use crate::Dialect;
+use crate::{Dialect, tsql};
 
 /// Risky query shapes found in the SQL text, including inside subqueries and CTEs.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -19,7 +19,8 @@ pub struct Shapes {
     pub max_offset: u64,
     /// The longest `IN` list.
     pub max_in_list: usize,
-    /// The number of bind parameters: the highest `$n`, or the count of `?`.
+    /// The number of bind parameters: the highest `$n`, the count of `?`, or the
+    /// different `@name`s.
     pub params: usize,
     pub order_by_random: bool,
     pub cartesian_join: bool,
@@ -27,14 +28,22 @@ pub struct Shapes {
     /// A column compared with a number or string written into the SQL.
     pub literal_filter: bool,
     question_marks: usize,
+    dialect: Dialect,
+    /// The statement writes only some rows by other means than a `WHERE`.
+    limited_write: bool,
 }
 
 pub fn shapes(sql: &str, dialect: Dialect) -> Shapes {
-    let mut found = Shapes::default();
-    if let Ok(statements) = Parser::parse_sql(dialect.parser(), sql) {
-        for statement in &statements {
-            let _ = statement.visit(&mut found);
-        }
+    let mut found = Shapes {
+        dialect,
+        ..Shapes::default()
+    };
+    if dialect == Dialect::SqlServer {
+        found.limited_write = tsql::limits_write(sql);
+        found.params = tsql::parameters(sql);
+    }
+    for statement in &dialect.parse(sql) {
+        let _ = statement.visit(&mut found);
     }
     found.params = found.params.max(found.question_marks);
     found
@@ -42,7 +51,7 @@ pub fn shapes(sql: &str, dialect: Dialect) -> Shapes {
 
 /// The table of a `SELECT count(*) FROM table` with no filter, joins or grouping.
 pub fn count_table(sql: &str, dialect: Dialect) -> Option<String> {
-    let statements = Parser::parse_sql(dialect.parser(), sql).ok()?;
+    let statements = dialect.parse(sql);
     let [Statement::Query(query)] = statements.as_slice() else {
         return None;
     };
@@ -73,7 +82,8 @@ pub fn count_table(sql: &str, dialect: Dialect) -> Option<String> {
     let TableFactor::Table { name, .. } = &from.relation else {
         return None;
     };
-    let plain = f.name.to_string().eq_ignore_ascii_case("count")
+    let function = f.name.to_string().to_lowercase();
+    let plain = matches!(function.as_str(), "count" | "count_big")
         && counts_rows
         && from.joins.is_empty()
         && select.selection.is_none()
@@ -92,20 +102,48 @@ impl Visitor for Shapes {
     type Break = ();
 
     fn pre_visit_statement(&mut self, statement: &Statement) -> ControlFlow<()> {
-        let selection = match statement {
-            Statement::Update(update) => &update.selection,
-            Statement::Delete(delete) => &delete.selection,
+        let (selection, from) = match statement {
+            Statement::Update(update) => (
+                &update.selection,
+                match &update.from {
+                    Some(
+                        UpdateTableFromKind::BeforeSet(from) | UpdateTableFromKind::AfterSet(from),
+                    ) => from.as_slice(),
+                    None => &[],
+                },
+            ),
+            Statement::Delete(delete) => (
+                &delete.selection,
+                match &delete.from {
+                    FromTable::WithFromKeyword(from) | FromTable::WithoutKeyword(from) => {
+                        from.as_slice()
+                    }
+                },
+            ),
             _ => return ControlFlow::Continue(()),
         };
-        if selection.as_ref().is_none_or(is_always_true) {
+        let limited = self.dialect == Dialect::SqlServer
+            && (self.limited_write || from.iter().any(is_filtered_by_join));
+        if !limited && selection.as_ref().is_none_or(is_always_true) {
             self.write_without_where = true;
         }
         ControlFlow::Continue(())
     }
 
     fn pre_visit_query(&mut self, query: &Query) -> ControlFlow<()> {
-        if query.limit_clause.is_some() && query.order_by.is_none() {
+        let top = matches!(query.body.as_ref(), SetExpr::Select(s) if s.top.is_some());
+        if (query.limit_clause.is_some()
+            || query.fetch.is_some() && self.dialect == Dialect::SqlServer
+            || top)
+            && !query.order_by.as_ref().is_some_and(orders_rows)
+        {
             self.limit_without_order = true;
+        }
+        // `WITH batch AS (SELECT TOP (100) ...) DELETE FROM batch`
+        if query.with.is_some()
+            && matches!(query.body.as_ref(), SetExpr::Update(_) | SetExpr::Delete(_))
+        {
+            self.limited_write = true;
         }
         let offset = match &query.limit_clause {
             Some(LimitClause::LimitOffset { offset, .. }) => offset.as_ref().map(|o| &o.value),
@@ -119,7 +157,7 @@ impl Visitor for Shapes {
         }
         if let Some(order) = &query.order_by
             && let OrderByKind::Expressions(items) = &order.kind
-            && items.iter().any(|i| is_random(&i.expr))
+            && items.iter().any(|i| is_random(&i.expr, self.dialect))
         {
             self.order_by_random = true;
         }
@@ -206,10 +244,37 @@ impl Shapes {
     }
 }
 
-fn is_random(expr: &Expr) -> bool {
+/// Whether an `ORDER BY` sorts by anything. SQL Server needs one for `OFFSET`, so ORMs write
+/// `ORDER BY (SELECT 1)` when the query has none.
+fn orders_rows(order: &OrderBy) -> bool {
+    let OrderByKind::Expressions(items) = &order.kind else {
+        return true;
+    };
+    !items.iter().all(|i| {
+        matches!(&i.expr, Expr::Subquery(q)
+            if matches!(q.body.as_ref(), SetExpr::Select(s) if s.from.is_empty()))
+    })
+}
+
+/// `UPDATE o SET ... FROM orders o JOIN batch b ON ...` writes only the rows that match.
+fn is_filtered_by_join(from: &TableWithJoins) -> bool {
+    from.joins.iter().any(|j| {
+        matches!(
+            &j.join_operator,
+            JoinOperator::Join(JoinConstraint::On(_)) | JoinOperator::Inner(JoinConstraint::On(_))
+        )
+    })
+}
+
+fn is_random(expr: &Expr, dialect: Dialect) -> bool {
+    let names: &[&str] = match dialect {
+        // RAND() gives one value for the whole query there.
+        Dialect::SqlServer => &["newid"],
+        _ => &["random", "rand"],
+    };
     matches!(expr, Expr::Function(f) if f.name.0.last()
         .and_then(ObjectNamePart::as_ident)
-        .is_some_and(|i| ["random", "rand"].contains(&i.value.to_lowercase().as_str())))
+        .is_some_and(|i| names.contains(&i.value.to_lowercase().as_str())))
 }
 
 fn is_comparison(op: &BinaryOperator) -> bool {
@@ -224,7 +289,10 @@ fn is_column(expr: &Expr) -> bool {
 fn is_literal(expr: &Expr) -> bool {
     matches!(expr, Expr::Value(v) if matches!(
         v.value,
-        Value::Number(..) | Value::SingleQuotedString(_) | Value::EscapedStringLiteral(_)
+        Value::Number(..)
+            | Value::SingleQuotedString(_)
+            | Value::EscapedStringLiteral(_)
+            | Value::NationalStringLiteral(_)
     ))
 }
 
@@ -243,20 +311,20 @@ fn is_always_true(expr: &Expr) -> bool {
     }
 }
 
-/// A pattern that starts with `%` or `_`, as a literal or as the first part of a `||` chain.
+/// A pattern that starts with `%` or `_`, as a literal or as the first part of a `||` or `+` chain.
 /// Bound parameters are not known from the SQL text, so they are never flagged.
 fn starts_with_wildcard(pattern: &Expr) -> bool {
     match pattern {
         Expr::Value(v) => match &v.value {
-            Value::SingleQuotedString(s) | Value::EscapedStringLiteral(s) => {
-                s.starts_with(['%', '_'])
-            }
+            Value::SingleQuotedString(s)
+            | Value::EscapedStringLiteral(s)
+            | Value::NationalStringLiteral(s) => s.starts_with(['%', '_']),
             _ => false,
         },
         Expr::Nested(inner) => starts_with_wildcard(inner),
         Expr::BinaryOp {
             left,
-            op: BinaryOperator::StringConcat,
+            op: BinaryOperator::StringConcat | BinaryOperator::Plus,
             ..
         } => starts_with_wildcard(left),
         _ => false,

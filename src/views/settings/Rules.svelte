@@ -148,8 +148,8 @@
       <h2>SELECT * without LIMIT</h2>
     </label>
     <p class="muted">
-      Flags <code>SELECT *</code> with no <code>LIMIT</code> or <code>FETCH</code>. It reads every
-      column of every matching row.
+      Flags <code>SELECT *</code> with no <code>LIMIT</code>, <code>TOP</code> or
+      <code>FETCH</code>. It reads every column of every matching row.
     </p>
   </section>
 
@@ -182,8 +182,8 @@
       <h2>LIMIT without ORDER BY</h2>
     </label>
     <p class="muted">
-      Flags <code>LIMIT</code> with no <code>ORDER BY</code>. The database returns an arbitrary set
-      of rows.
+      Flags <code>LIMIT</code> or <code>TOP</code> with no <code>ORDER BY</code>. The database
+      returns an arbitrary set of rows.
     </p>
   </section>
 
@@ -241,7 +241,8 @@
       <h2>Unbounded result</h2>
     </label>
     <p class="muted">
-      Flags a <code>SELECT</code> with no <code>LIMIT</code> that returns many rows or a lot of data.
+      Flags a <code>SELECT</code> with no <code>LIMIT</code> or <code>TOP</code> that returns many rows
+      or a lot of data.
     </p>
     <div class="row">
       <label class="field">

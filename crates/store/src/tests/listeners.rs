@@ -37,3 +37,25 @@ fn saves_updates_and_deletes_listeners() {
     assert!(store.listeners().unwrap().is_empty());
     assert_eq!(store.usage().unwrap().queries, 1);
 }
+
+#[test]
+fn sql_server_listeners_read_t_sql() {
+    let mut store = Store::open_in_memory().unwrap();
+    store
+        .conn
+        .execute(
+            "insert into listeners (id, name, engine, bind_host, bind_port, upstream_host, upstream_port, auto_start)
+             values (1, 'shop', 'sqlserver', '127.0.0.1', 14330, 'db', 1433, 0)",
+            [],
+        )
+        .unwrap();
+    store.load_dialects().unwrap();
+    store
+        .insert(&[query(1, 1, "SET NOCOUNT ON; delete [Orders]")])
+        .unwrap();
+    let record = &store.queries(&latest(1)).unwrap()[0];
+    assert_eq!(
+        record.issues[0].rule,
+        querytap_detect::Rule::WriteWithoutWhere
+    );
+}
