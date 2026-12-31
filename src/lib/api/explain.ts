@@ -37,7 +37,10 @@ export type PlanFindingKind =
   | 'subplan_per_row'
   | 'filesort'
   | 'temporary_table'
-  | 'join_without_index';
+  | 'join_without_index'
+  | 'key_lookup'
+  | 'tempdb_spill'
+  | 'implicit_conversion';
 
 /** A problem in the plan. `node` is the node's position: root 0, then each child in order. */
 export type PlanFinding = {

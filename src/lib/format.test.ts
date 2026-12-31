@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { formatBytes, formatCount, formatDuration, formatTime } from './format';
+import { formatBytes, formatCount, formatCost, formatDuration, formatTime } from './format';
 
 test('formatBytes picks a readable unit', () => {
   expect(formatBytes(0)).toBe('0 B');
@@ -21,4 +21,12 @@ test('formatDuration scales from microseconds to seconds', () => {
 
 test('formatTime shows local time with milliseconds', () => {
   expect(formatTime(new Date(2026, 11, 9, 8, 5, 3, 42).getTime())).toBe('08:05:03.042');
+});
+
+test('formatCost keeps the fractions of a small cost', () => {
+  expect(formatCost(0.0032831)).toBe('0.0033');
+  expect(formatCost(0.417)).toBe('0.42');
+  expect(formatCost(9)).toBe('9');
+  expect(formatCost(1234.6)).toBe('1235');
+  expect(formatCost(null)).toBe('–');
 });

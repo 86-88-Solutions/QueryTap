@@ -346,6 +346,9 @@ pub fn suggest_index(
     scan: &PlanNode,
     plan_nodes: &[&PlanNode],
 ) -> Option<IndexSuggestion> {
+    if engine == Engine::SqlServer {
+        return None;
+    }
     let table = scan.table.as_ref()?;
     let alias = table.alias.as_deref().unwrap_or(&table.name);
     let scope = Scope {
@@ -384,7 +387,7 @@ pub fn suggest_index(
                 .and_then(|b| b.details.iter().find(|d| d.label == "Sort Key"))
                 .and_then(|d| key_columns(engine, &d.value, &scope));
         }
-        if !indexed(&n.kind) {
+        if !indexed(engine, &n.kind) {
             continue;
         }
         if n.table.as_ref().is_some_and(|t| t.name != table.name) {

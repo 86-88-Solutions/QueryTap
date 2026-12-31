@@ -437,7 +437,7 @@ impl Session {
                     self.stop();
                 }
             }
-            Token::Change(kind) => match kind {
+            Token::Change(kind, _) => match kind {
                 // A transaction began, or the session joined one.
                 8 | 11 => {
                     let started = exec.as_ref().map_or_else(SystemTime::now, |e| e.started_at);
@@ -596,10 +596,15 @@ fn row_limit(responses: bool) -> usize {
 /// Fills in the values from `first` on, named by the client or else by position.
 fn bind(exec: &mut Exec, call: Call, first: usize, declared: &[String]) {
     for (i, p) in call.params.into_iter().skip(first).enumerate() {
-        exec.names.push(match declared.get(i) {
+        let mut name = match declared.get(i) {
             Some(name) if p.name.is_empty() => name.clone(),
             _ => p.name,
-        });
+        };
+        if let Some(kind) = p.text_type.filter(|_| !name.is_empty()) {
+            name.push(' ');
+            name.push_str(kind);
+        }
+        exec.names.push(name);
         exec.params.push(p.value);
     }
 }

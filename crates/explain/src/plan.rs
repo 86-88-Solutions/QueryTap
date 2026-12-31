@@ -121,15 +121,36 @@ const DETAILS: [&str; 19] = [
 /// Postgres index scan kinds that name the table they read.
 const PG_INDEXED: [&str; 3] = ["Index Scan", "Index Only Scan", "Bitmap Heap Scan"];
 
-/// A node that reads every row of a table: Postgres' `Seq Scan`, MySQL's `Table scan`.
-pub fn full_scan(kind: &str) -> bool {
-    kind == "Seq Scan" || kind == crate::mysql::plan::TABLE_SCAN
+/// Rows a node reads before its filter, when the database says.
+pub const ROWS_EXAMINED: &str = "Rows Examined";
+
+/// A node that reads every row of a table: Postgres' `Seq Scan`, MySQL's `Table scan`. An
+/// `Index Scan` on SQL Server reads the whole index.
+pub fn full_scan(engine: Engine, kind: &str) -> bool {
+    match engine {
+        Engine::Postgres => kind == "Seq Scan",
+        Engine::MySql => kind == crate::mysql::plan::TABLE_SCAN,
+        Engine::SqlServer => ["Table Scan", "Clustered Index Scan", "Index Scan"].contains(&kind),
+    }
 }
 
 /// A node that reads a table through an index. MySQL kinds all say so in their name, such as
 /// `Index lookup` or `Single-row index lookup`.
-pub fn indexed(kind: &str) -> bool {
-    PG_INDEXED.contains(&kind) || kind.to_ascii_lowercase().contains("index")
+pub fn indexed(engine: Engine, kind: &str) -> bool {
+    match engine {
+        Engine::Postgres => PG_INDEXED.contains(&kind),
+        Engine::MySql => kind.to_ascii_lowercase().contains("index"),
+        Engine::SqlServer => kind.ends_with("Seek") || crate::mssql::plan::LOOKUPS.contains(&kind),
+    }
+}
+
+/// A cost as text. SQL Server counts in seconds of an old machine, so most of its costs are small.
+pub fn cost(engine: Engine, cost: f64) -> String {
+    if engine == Engine::SqlServer && cost < 100.0 {
+        format!("{cost:.2}")
+    } else {
+        format!("{cost:.0}")
+    }
 }
 
 /// Rows a node reads before its filter, when the database prints them apart from the rows it
@@ -137,7 +158,7 @@ pub fn indexed(kind: &str) -> bool {
 pub fn rows_examined(node: &PlanNode) -> Option<f64> {
     node.details
         .iter()
-        .find(|d| d.label == crate::mysql::plan::ROWS_EXAMINED)?
+        .find(|d| d.label == ROWS_EXAMINED)?
         .value
         .parse()
         .ok()

@@ -50,11 +50,7 @@ pub fn schedule(
 ) {
     let due: Vec<_> = records
         .iter()
-        .filter(|r| {
-            r.error.is_none()
-                && r.issues.iter().any(|i| i.rule == Rule::SlowQuery)
-                && explainable(&r.sql)
-        })
+        .filter(|r| r.error.is_none() && r.issues.iter().any(|i| i.rule == Rule::SlowQuery))
         .map(|r| {
             (
                 r.id,
@@ -93,7 +89,7 @@ async fn run(
         let def = store.listeners().map_err(|e| e.to_string())?;
         (config, def.into_iter().find(|d| d.id == listener))
     };
-    let Some(def) = def.filter(|_| config.enabled) else {
+    let Some(def) = def.filter(|d| config.enabled && explainable(d.engine, sql)) else {
         return Ok(());
     };
     if !claim(listener, fingerprint) {

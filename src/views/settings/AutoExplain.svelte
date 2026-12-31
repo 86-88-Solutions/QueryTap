@@ -95,7 +95,7 @@
           <strong>Also run EXPLAIN ANALYZE on SELECT statements</strong>
           <span class="muted">
             Adds real timings and row counts, so bad estimates show up. It runs the query a second
-            time, in a read-only transaction.
+            time, in a transaction that is read-only or, on SQL Server, rolled back.
           </span>
         </span>
       </label>

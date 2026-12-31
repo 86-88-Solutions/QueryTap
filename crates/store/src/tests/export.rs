@@ -209,3 +209,13 @@ fn fills_named_parameters() {
         "EXEC dbo.find @id = 7, @name = NULL"
     );
 }
+
+#[test]
+fn text_parameters_keep_their_type() {
+    let names = ["@a varchar", "@b nvarchar", "@c nvarchar"].map(str::to_owned);
+    let params = p(&[Some("007"), Some("7"), None]);
+    assert_eq!(
+        inline_params("select @a, @b, @c", &params, &names),
+        "select '007', N'7', NULL"
+    );
+}

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api, type Plan, type PlanEntry } from '../lib/api';
-  import { formatTime } from '../lib/format';
+  import { formatCost, formatTime } from '../lib/format';
   import PlanTree from './PlanTree.svelte';
 
   let { query }: { query: number } = $props();
@@ -44,7 +44,7 @@
             aria-label="Plan from {formatTime(e.atMs)}"
           />
           <span>{formatTime(e.atMs)}</span>
-          <span class="muted mono">cost {e.cost === null ? '–' : Math.round(e.cost)}</span>
+          <span class="muted mono">cost {formatCost(e.cost)}</span>
           {#if e.worse}<span class="pill warn" title={e.reason}>Worse</span>{/if}
         </label>
       </li>

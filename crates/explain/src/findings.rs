@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-use crate::plan::{full_scan, indexed, rows_examined};
+use crate::mssql::plan as mssql;
+use crate::plan::{cost, full_scan, indexed, rows_examined};
 use crate::suggest::{IndexSuggestion, suggest_index};
 use crate::{Engine, Plan, PlanNode};
 
@@ -18,6 +19,8 @@ pub const SUBPLAN_LOOPS: f64 = 1_000.0;
 /// Rows an index scan's filter must drop, and the share of what it read, to be flagged.
 pub const FILTER_REMOVED_ROWS: f64 = 1_000.0;
 pub const FILTER_REMOVED_SHARE: f64 = 0.9;
+/// Key lookups in one plan that count as many.
+pub const MANY_LOOKUPS: f64 = 1_000.0;
 /// Rows below which a MySQL sort or temporary table is too small to matter.
 pub const SMALL_ROWS: f64 = 1_000.0;
 
@@ -44,6 +47,12 @@ pub enum Kind {
     TemporaryTable,
     /// MySQL and MariaDB: a join that reads the inner table without an index.
     JoinWithoutIndex,
+    /// SQL Server: reads a row of the table for each row of an index.
+    KeyLookup,
+    /// SQL Server: a sort or hash that did not fit in its memory grant.
+    TempdbSpill,
+    /// SQL Server: a comparison that converts a column, so an index on it cannot be searched.
+    ImplicitConversion,
 }
 
 impl Kind {
@@ -60,6 +69,9 @@ impl Kind {
             Kind::Filesort => "filesort",
             Kind::TemporaryTable => "temporary_table",
             Kind::JoinWithoutIndex => "join_without_index",
+            Kind::KeyLookup => "key_lookup",
+            Kind::TempdbSpill => "tempdb_spill",
+            Kind::ImplicitConversion => "implicit_conversion",
         }
     }
 }
@@ -129,7 +141,7 @@ pub fn findings(plan: &Plan) -> Vec<Finding> {
     let scan = nodes
         .iter()
         .filter(|n| {
-            full_scan(&n.kind)
+            full_scan(plan.engine, &n.kind)
                 && (n.rows.is_some_and(|r| r >= BIG_SCAN_ROWS)
                     || rows_examined(n).is_some_and(|r| r >= BIG_SCAN_ROWS)
                     || n.total_cost.is_some_and(|c| c >= BIG_SCAN_COST))
@@ -145,7 +157,7 @@ pub fn findings(plan: &Plan) -> Vec<Finding> {
         let mut detail = format!(
             "Full scan of {}, cost {}, about {} rows returned.",
             n.relation.as_deref().unwrap_or("a table"),
-            count(n.total_cost.unwrap_or_default()),
+            cost(plan.engine, n.total_cost.unwrap_or_default()),
             count(n.rows.unwrap_or_default())
         );
         if let Some(sql) = &suggestion {
@@ -184,7 +196,7 @@ pub fn findings(plan: &Plan) -> Vec<Finding> {
         let problem = match plan.engine {
             Engine::Postgres => postgres_problem(n),
             Engine::MySql => mysql_problem(n),
-            Engine::SqlServer => None,
+            Engine::SqlServer => sql_server_problem(n),
         };
         if let Some((kind, detail)) = problem {
             found.push(Finding {
@@ -243,7 +255,7 @@ fn postgres_problem(n: &PlanNode) -> Option<(Kind, String)> {
             ));
         }
     }
-    if indexed(&n.kind)
+    if indexed(Engine::Postgres, &n.kind)
         && let Some(removed) = detail_number(n, "Rows Removed by Filter")
     {
         let kept = n.actual_rows.unwrap_or_default();
@@ -294,6 +306,43 @@ fn postgres_problem(n: &PlanNode) -> Option<(Kind, String)> {
     None
 }
 
+fn sql_server_problem(n: &PlanNode) -> Option<(Kind, String)> {
+    if let Some(expression) = detail(n, mssql::CONVERSION) {
+        return Some((
+            Kind::ImplicitConversion,
+            format!(
+                "{} converts a column to compare it, so an index on that column cannot be \
+                 searched: {expression}. Send the parameter with the type of the column.",
+                name(n)
+            ),
+        ));
+    }
+    if let Some(spill) = detail(n, mssql::SPILL) {
+        return Some((
+            Kind::TempdbSpill,
+            format!(
+                "{} spilled to disk ({spill}). Its memory grant was too small, often because of a \
+                 low row estimate. Update the statistics or handle fewer rows.",
+                name(n)
+            ),
+        ));
+    }
+    if mssql::LOOKUPS.contains(&n.kind.as_str()) {
+        let runs = n
+            .loops
+            .or_else(|| detail_number(n, mssql::EXECUTIONS))
+            .filter(|r| *r >= MANY_LOOKUPS)?;
+        let missing = detail(n, mssql::OUTPUT)
+            .map(|c| format!(" The index lacks {c}: add them with INCLUDE."))
+            .unwrap_or_default();
+        return Some((
+            Kind::KeyLookup,
+            format!("{} ran {} times.{missing}", name(n), count(runs)),
+        ));
+    }
+    None
+}
+
 /// Rows a MySQL sort or temporary table holds: the most of the node and its inputs, since the
 /// node's own estimate can be the rows left after grouping.
 fn input_rows(n: &PlanNode) -> Option<f64> {
@@ -313,7 +362,10 @@ fn mysql_problem(n: &PlanNode) -> Option<(Kind, String)> {
         || n.kind == "Block nested loop join"
         || n.kind == "Hash join scan"
         || (kind.starts_with("nested loop")
-            && n.children.iter().skip(1).any(|c| full_scan(&c.kind)))
+            && n.children
+                .iter()
+                .skip(1)
+                .any(|c| full_scan(Engine::MySql, &c.kind)))
     {
         let inner = if n.kind == "Hash join scan" {
             Some(n)
@@ -324,7 +376,7 @@ fn mysql_problem(n: &PlanNode) -> Option<(Kind, String)> {
             }
             below
                 .into_iter()
-                .find(|c| full_scan(&c.kind) || c.kind == "Hash join scan")
+                .find(|c| full_scan(Engine::MySql, &c.kind) || c.kind == "Hash join scan")
         };
         let table = inner
             .and_then(|c| c.relation.as_deref())

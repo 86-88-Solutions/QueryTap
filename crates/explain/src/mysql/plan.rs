@@ -17,8 +17,7 @@ use crate::plan::{Detail, Plan, PlanNode, TableRef};
 
 /// Kinds of a full table read, MySQL's name for a sequential scan.
 pub const TABLE_SCAN: &str = "Table scan";
-/// How many rows a node reads before its filter, when the database says.
-pub const ROWS_EXAMINED: &str = "Rows Examined";
+pub use crate::plan::ROWS_EXAMINED;
 /// Marks a node that uses an internal temporary table without saying so in its kind.
 pub const TEMPORARY_TABLE: &str = "Temporary Table";
 

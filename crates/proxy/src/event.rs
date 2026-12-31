@@ -55,6 +55,11 @@ pub struct ConnectionInfo {
     pub application_name: Option<String>,
 }
 
+/// The name in an entry of [`QueryEvent::param_names`].
+pub fn param_name(declared: &str) -> &str {
+    declared.split(' ').next().unwrap_or_default()
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct QueryEvent {
     pub listener: u64,
@@ -63,7 +68,8 @@ pub struct QueryEvent {
     pub duration_us: u64,
     pub sql: Arc<str>,
     pub params: Vec<Option<String>>,
-    /// The name of each parameter, such as `@id`. Empty for engines that number them.
+    /// The name of each parameter, such as `@id`, with ` varchar` or ` nvarchar` after it
+    /// for text, because SQL Server plans a comparison by the type. Empty for engines that number them.
     pub param_names: Vec<String>,
     pub rows: Option<u64>,
     /// The first rows the server returned. Only set when the listener captures responses.

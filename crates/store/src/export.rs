@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 use std::io::Write;
 
+use querytap_proxy::param_name;
 use serde::{Deserialize, Serialize};
 
 use crate::{QueryFilter, QueryRecord, Result};
@@ -382,18 +383,25 @@ fn inline_named(sql: &str, params: &[Option<String>], names: &[String]) -> Strin
                 }
                 let value = names
                     .iter()
-                    .position(|n| n.eq_ignore_ascii_case(&sql[start..i]))
-                    .and_then(|n| params.get(n));
-                let Some(value) = value else { continue };
+                    .position(|n| param_name(n).eq_ignore_ascii_case(&sql[start..i]))
+                    .and_then(|n| Some((params.get(n)?, &names[n])));
+                let Some((value, declared)) = value else {
+                    continue;
+                };
                 let table = value.as_deref().is_some_and(|v| v.starts_with("/* table"));
                 if table || (call && sql[i..].trim_start().starts_with('=')) {
                     continue;
                 }
                 out += &sql[last..start];
-                if value.as_deref().is_some_and(|v| !v.is_ascii()) {
-                    out.push('N');
+                match value.as_deref() {
+                    Some(v) if declared.contains(' ') || !v.is_ascii() => {
+                        if !declared.ends_with(" varchar") || !v.is_ascii() {
+                            out.push('N');
+                        }
+                        out += &quoted(v);
+                    }
+                    v => out += &literal(v),
                 }
-                out += &literal(value.as_deref());
                 if call && sql[i..].starts_with(" OUTPUT") {
                     i += " OUTPUT".len();
                 }
@@ -421,6 +429,10 @@ fn literal(value: Option<&str>) -> String {
     } else if numeric {
         v.to_owned()
     } else {
-        format!("'{}'", v.replace('\'', "''"))
+        quoted(v)
     }
+}
+
+fn quoted(v: &str) -> String {
+    format!("'{}'", v.replace('\'', "''"))
 }

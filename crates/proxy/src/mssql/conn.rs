@@ -31,7 +31,7 @@ const UNTRUSTED_DOMAIN: u32 = 18452;
 const EXTENDED_PROTECTION: &str = "If the server requires Extended Protection, Windows sign-in does not work through QueryTap. Use a SQL login instead.";
 
 /// One side of the connection, ready for the login message.
-enum Side {
+pub enum Side {
     /// Plain, or encrypted from start to end.
     Open(Box<dyn Io>),
     /// Only the first packet of the login is encrypted.
@@ -232,9 +232,10 @@ pub(crate) async fn handle(client: TcpStream, peer: SocketAddr, shared: &Shared)
     });
     result
 }
+
 /// Connects to the server and settles the encryption there. Returns the server's prelogin
 /// answer, or what to tell the user.
-async fn connect(
+pub async fn connect(
     address: &str,
     host: &str,
     tls: Option<&Upstream>,
@@ -338,7 +339,7 @@ async fn negotiate(
 
 /// Sends the login and reads the first answer. Follows a redirect to another server, or the
 /// client would go there without QueryTap.
-async fn sign_in(
+pub async fn sign_in(
     mut server: Side,
     login: &[u8],
     tls: Option<&Upstream>,

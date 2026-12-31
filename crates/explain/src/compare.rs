@@ -1,12 +1,14 @@
 use std::collections::HashSet;
 
-use crate::plan::{full_scan, indexed};
-use crate::{Plan, PlanNode};
+use crate::plan::{cost, full_scan, indexed};
+use crate::{Engine, Plan, PlanNode};
 
 /// A plan is worse when its total cost grows by this factor...
 pub const COST_FACTOR: f64 = 2.0;
 /// ...and by at least this much, so a tiny plan does not flap on small changes.
 pub const COST_FLOOR: f64 = 100.0;
+/// The same on SQL Server, whose costs are much smaller.
+const SQL_SERVER_COST_FLOOR: f64 = 0.1;
 
 fn walk<'a>(node: &'a PlanNode, out: &mut Vec<&'a PlanNode>) {
     out.push(node);
@@ -23,11 +25,11 @@ fn table(node: &PlanNode) -> Option<String> {
     })
 }
 
-fn tables(nodes: &[&PlanNode], kinds: impl Fn(&str) -> bool) -> Vec<String> {
+fn tables(nodes: &[&PlanNode], engine: Engine, kinds: fn(Engine, &str) -> bool) -> Vec<String> {
     let mut seen = HashSet::new();
     nodes
         .iter()
-        .filter(|n| kinds(&n.kind))
+        .filter(|n| kinds(engine, &n.kind))
         .filter_map(|n| table(n))
         .filter(|t| seen.insert(t.clone()))
         .collect()
@@ -38,9 +40,10 @@ pub fn worse(old: &Plan, new: &Plan) -> Option<String> {
     let (mut before, mut after) = (Vec::new(), Vec::new());
     walk(&old.root, &mut before);
     walk(&new.root, &mut after);
-    let was_indexed = tables(&before, indexed);
-    let still_indexed = tables(&after, indexed);
-    let scanned = tables(&after, full_scan);
+    let engine = new.engine;
+    let was_indexed = tables(&before, engine, indexed);
+    let still_indexed = tables(&after, engine, indexed);
+    let scanned = tables(&after, engine, full_scan);
     if let Some(t) = was_indexed
         .iter()
         .find(|t| scanned.contains(t) && !still_indexed.contains(t))
@@ -50,9 +53,15 @@ pub fn worse(old: &Plan, new: &Plan) -> Option<String> {
         ));
     }
     let (a, b) = (old.root.total_cost?, new.root.total_cost?);
-    (b >= a * COST_FACTOR && b - a >= COST_FLOOR).then(|| {
+    let floor = match engine {
+        Engine::SqlServer => SQL_SERVER_COST_FLOOR,
+        _ => COST_FLOOR,
+    };
+    (b >= a * COST_FACTOR && b - a >= floor).then(|| {
         format!(
-            "Total cost grew from {a:.0} to {b:.0}, {:.1} times as much.",
+            "Total cost grew from {} to {}, {:.1} times as much.",
+            cost(engine, a),
+            cost(engine, b),
             b / a.max(f64::MIN_POSITIVE)
         )
     })
@@ -106,6 +115,19 @@ mod tests {
     }
 
     #[test]
+    fn sql_server_costs_are_small() {
+        let of = |cost| Plan {
+            engine: Engine::SqlServer,
+            ..plan(node("Sort", None, cost, vec![]))
+        };
+        assert_eq!(
+            worse(&of(0.12), &of(0.9)).unwrap(),
+            "Total cost grew from 0.12 to 0.90, 7.5 times as much."
+        );
+        assert_eq!(worse(&of(0.01), &of(0.1)), None);
+    }
+
+    #[test]
     fn a_smaller_growth_is_not() {
         let old = plan(node("Sort", None, 400.0, vec![]));
         assert_eq!(worse(&old, &plan(node("Sort", None, 790.0, vec![]))), None);
@@ -120,11 +142,12 @@ mod tests {
 
     #[test]
     fn an_index_turned_scan_is_worse_even_when_cheap() {
-        for kind in [
-            "Index Scan",
-            "Index Only Scan",
-            "Bitmap Heap Scan",
-            "Index lookup",
+        for (engine, kind, scan) in [
+            (Engine::Postgres, "Index Scan", "Seq Scan"),
+            (Engine::Postgres, "Index Only Scan", "Seq Scan"),
+            (Engine::Postgres, "Bitmap Heap Scan", "Seq Scan"),
+            (Engine::MySql, "Index lookup", "Table scan"),
+            (Engine::SqlServer, "Index Seek", "Index Scan"),
         ] {
             let old = plan(node(
                 "Nested Loop",
@@ -136,8 +159,9 @@ mod tests {
                 "Nested Loop",
                 None,
                 12.0,
-                vec![node("Seq Scan", Some("orders"), 11.0, vec![])],
+                vec![node(scan, Some("orders"), 11.0, vec![])],
             ));
+            let new = Plan { engine, ..new };
             assert_eq!(
                 worse(&old, &new).unwrap(),
                 "orders is now read with a full scan instead of an index."
