@@ -4,7 +4,9 @@ use std::process::{ExitStatus, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use querytap_proxy::{Capture, Engine, Listener, ListenerConfig, TlsConfig, channel};
+use querytap_proxy::{
+    Capture, ClientTls, ClientTlsMode, Engine, Listener, ListenerConfig, TlsConfig, channel,
+};
 use tokio::process::Command;
 
 use crate::report::{Collector, Report};
@@ -28,7 +30,7 @@ pub async fn run(run: Run, collector: Collector) -> io::Result<Report> {
         upstream: run.upstream,
         capture: Arc::new(Capture::default()),
         tls: run.tls,
-        client_tls: None,
+        client_tls: client_tls(run.engine)?,
         waiting_after: None,
     };
     let listener = Listener::start(config, sink.clone()).await?;
@@ -56,6 +58,20 @@ pub async fn run(run: Run, collector: Collector) -> io::Result<Report> {
         .finish_log()
         .map_err(|e| io::Error::other(format!("Cannot write the query log: {e}")))?;
     Ok(collector.report(dropped, code))
+}
+
+/// SQL Server drivers encrypt unless told not to, so its listener takes TLS with a certificate
+/// that lasts for this run.
+fn client_tls(engine: Engine) -> io::Result<Option<ClientTls>> {
+    if engine != Engine::SqlServer {
+        return Ok(None);
+    }
+    let leaf = querytap_ca::Ca::generate()
+        .and_then(|ca| ca.issue_loopback())
+        .map_err(io::Error::other)?;
+    ClientTls::new(ClientTlsMode::Allow, leaf.cert, leaf.key)
+        .map(Some)
+        .map_err(io::Error::other)
 }
 
 /// Runs the test command. Its stdout goes to stderr, so stdout only carries the report.

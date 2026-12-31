@@ -169,6 +169,26 @@ enum EngineArg {
     Postgres,
     /// MySQL or MariaDB.
     Mysql,
+    /// Microsoft SQL Server. Test commands may connect with TLS, to a certificate made for the run.
+    Sqlserver,
+}
+
+impl EngineArg {
+    fn engine(self) -> Engine {
+        match self {
+            EngineArg::Postgres => Engine::Postgres,
+            EngineArg::Mysql => Engine::MySql,
+            EngineArg::Sqlserver => Engine::SqlServer,
+        }
+    }
+
+    fn dialect(self) -> querytap_detect::Dialect {
+        match self {
+            // T-SQL has no dialect yet. Most checks read it as PostgreSQL.
+            EngineArg::Postgres | EngineArg::Sqlserver => querytap_detect::Dialect::Postgres,
+            EngineArg::Mysql => querytap_detect::Dialect::MySql,
+        }
+    }
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -313,16 +333,12 @@ async fn ci(args: CiArgs) -> Result<ExitCode, String> {
 
     let mut detector = Detector::new(file.rules);
     detector.set_tuning(file.tuning);
-    let dialect = match engine {
-        EngineArg::Postgres => querytap_detect::Dialect::Postgres,
-        EngineArg::Mysql => querytap_detect::Dialect::MySql,
-    };
     let top_groups = args
         .top_groups
         .or(file.top_groups)
         .unwrap_or(report::DEFAULT_TOP_GROUPS);
     let mut collector = Collector::new(detector, fail_on, ignore)
-        .with_dialect(dialect)
+        .with_dialect(engine.dialect())
         .with_top_groups(top_groups);
     if let Some(path) = query_log {
         let flag = match args.query_log_format {
@@ -337,10 +353,7 @@ async fn ci(args: CiArgs) -> Result<ExitCode, String> {
         collector = collector.with_log(QueryLog::new(&path, format, password.as_deref())?);
     }
     let run = run::Run {
-        engine: match engine {
-            EngineArg::Postgres => Engine::Postgres,
-            EngineArg::Mysql => Engine::MySql,
-        },
+        engine: engine.engine(),
         listen,
         upstream,
         tls: TlsConfig {

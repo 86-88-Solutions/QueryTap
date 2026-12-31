@@ -97,7 +97,8 @@ fn parse_time(text: &str) -> Option<u64> {
     u64::try_from(total).ok()
 }
 
-/// Where to replay: parsed from `postgres://user:password@host:port/database` or `mysql://...`.
+/// Where to replay: parsed from `postgres://user:password@host:port/database`, `mysql://...` or
+/// `sqlserver://...`.
 #[derive(Debug, PartialEq, Eq)]
 pub struct TargetUrl {
     pub engine: Engine,
@@ -110,12 +111,14 @@ pub struct TargetUrl {
 
 pub fn parse_url(url: &str) -> Result<TargetUrl, String> {
     let invalid = || {
-        "Invalid --target. Use postgres://user@host:port/database or mysql://user@host:port/database.".to_string()
+        "Invalid --target. Use postgres://user@host:port/database, mysql://... or sqlserver://..."
+            .to_string()
     };
     let (scheme, rest) = url.split_once("://").ok_or_else(invalid)?;
     let engine = match scheme {
         "postgres" | "postgresql" => Engine::Postgres,
         "mysql" | "mariadb" => Engine::MySql,
+        "sqlserver" => Engine::SqlServer,
         _ => return Err(invalid()),
     };
     let rest = rest.split(['?', '#']).next().unwrap_or_default();
@@ -545,6 +548,8 @@ mod tests {
         assert_eq!(m.password, None);
         assert!(parse_url("db:5432").is_err());
         assert!(parse_url("redis://x@h/db").is_err());
+        let s = parse_url("sqlserver://sa@db/shop").unwrap();
+        assert_eq!((s.engine, s.port), (Engine::SqlServer, 1433));
         assert!(parse_url("postgres://@h/db").is_err());
     }
 
