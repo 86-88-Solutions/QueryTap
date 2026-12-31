@@ -31,7 +31,7 @@
   );
 </script>
 
-<li style:--depth={depth} class:hot={time?.hot} data-plan-node tabindex="-1">
+<li style:--depth={depth} class={{ hot: time?.hot }} data-plan-node tabindex="-1">
   <div class="row">
     <span class="kind">{node.kind}</span>
     {#if node.relation}<span class="mono">{node.relation}</span>{/if}

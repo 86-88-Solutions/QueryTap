@@ -50,8 +50,7 @@
     <div class="brand"><Mark size={22} /><span>QueryTap</span></div>
     {#each shown as view (view.id)}
       <button
-        class="nav"
-        class:on={current === view.id}
+        class={['nav', { on: current === view.id }]}
         aria-current={current === view.id ? 'page' : undefined}
         onclick={() => (current = view.id)}
       >
@@ -72,8 +71,7 @@
       </button>
     {/if}
     <button
-      class="mode"
-      class:remote={session.remote}
+      class={['mode', { remote: session.remote }]}
       title={session.remote ? `Connected as ${remote.connected?.caller.name}` : 'Local mode'}
       onclick={() => {
         nav.settingsSection = 'server';

@@ -249,8 +249,8 @@
           </thead>
           <tbody>
             {#each changes as c (c.fingerprint)}
-              {@const b = c.before}
-              {@const a = c.after}
+              {const b = $derived(c.before)}
+              {const a = $derived(c.after)}
               <tr>
                 <td class="mono">
                   <div class="shape">{c.fingerprint}</div>
@@ -268,14 +268,14 @@
                 </td>
                 <td class="mono num">
                   {b ? formatDuration(b.p95Us) : '–'} → {a ? formatDuration(a.p95Us) : '–'}
-                  <div class:worse={b && a && a.p95Us > b.p95Us * 1.2} class="muted">
+                  <div class={['muted', { worse: b && a && a.p95Us > b.p95Us * 1.2 }]}>
                     {b && a ? percent(b.p95Us, a.p95Us) : ''}
                   </div>
                 </td>
                 <td class="mono num">
                   {formatDuration(b?.totalUs ?? 0)} → {formatDuration(a?.totalUs ?? 0)}
                 </td>
-                <td class="mono num" class:worse={c.extraUs > 0}>{signed(c.extraUs)}</td>
+                <td class={['mono num', { worse: c.extraUs > 0 }]}>{signed(c.extraUs)}</td>
                 <td class="actions">
                   <button class="small" onclick={() => onshow(c.fingerprint, listener)}>
                     Show queries

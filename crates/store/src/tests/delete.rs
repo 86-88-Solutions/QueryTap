@@ -164,7 +164,7 @@ fn deleted_sql_is_gone_from_the_store_and_wal_files() {
 #[test]
 fn compacts_once_a_day_after_the_set_time() {
     let store = store_with(&[opened(1), query(1, HOUR, "select 1")]);
-    let at = |s: &str| s.parse::<jiff::Zoned>().unwrap();
+    let at = |s: &str| s.parse::<jiff::ZonedDateTime>().unwrap();
     assert!(!store.compaction_due(&at("2026-12-20T02:59[UTC]")).unwrap());
     assert!(store.compaction_due(&at("2026-12-20T03:00[UTC]")).unwrap());
     assert!(!store.compaction_due(&at("2026-12-20T23:00[UTC]")).unwrap());

@@ -178,7 +178,7 @@
     </div>
   </section>
 
-  <section class="panel" class:off={config.mode !== 'rules'}>
+  <section class={['panel', { off: config.mode !== 'rules' }]}>
     <h2>Rules</h2>
     <p class="muted">
       The first rule that matches a value decides what happens to it. A column rule covers values
@@ -187,7 +187,11 @@
     </p>
     <fieldset class="rules" disabled={config.mode !== 'rules'}>
       {#each config.rules as rule, i (i)}
-        <div class="rule" class:disabled={!rule.enabled} aria-label={`Rule ${i + 1}`} role="group">
+        <div
+          class={['rule', { disabled: !rule.enabled }]}
+          aria-label={`Rule ${i + 1}`}
+          role="group"
+        >
           <div class="line">
             <input type="checkbox" aria-label="On" bind:checked={rule.enabled} onchange={changed} />
             <select

@@ -66,7 +66,7 @@
   <nav aria-label="Settings sections">
     {#each sections as section (section.id)}
       <button
-        class:on={current === section.id}
+        class={{ on: current === section.id }}
         aria-current={current === section.id ? 'page' : undefined}
         onclick={() => (current = section.id)}
       >

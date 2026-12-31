@@ -141,7 +141,7 @@
       </thead>
       <tbody>
         {#each entries as entry (entry.id)}
-          <tr class:broken={check?.brokenAt === entry.id}>
+          <tr class={{ broken: check?.brokenAt === entry.id }}>
             <td class="time">{time(entry.atMs)}</td>
             <td><code>{entry.action}</code></td>
             <td>{entry.actor}{entry.address ? ` (${entry.address})` : ''}</td>
