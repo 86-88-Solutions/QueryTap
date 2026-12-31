@@ -41,6 +41,8 @@ struct Exec {
     protocol: Protocol,
     started_at: SystemTime,
     started: Instant,
+    /// Described result sets of a simple query, which may hold several statements.
+    result_sets: u32,
     data_rows: u64,
     portal: String,
     columns: Option<Columns>,
@@ -64,6 +66,7 @@ impl Exec {
             protocol,
             started_at: SystemTime::now(),
             started: Instant::now(),
+            result_sets: 0,
             data_rows: 0,
             portal: String::new(),
             columns: None,
@@ -391,7 +394,13 @@ impl Session {
                         }
                         self.pending.pop_front();
                     }
-                    Some(Pending::Query(exec)) => exec.columns = columns,
+                    Some(Pending::Query(exec)) => {
+                        exec.result_sets += 1;
+                        // Rows of a later set have other columns, and masking goes by column name.
+                        if exec.result_sets == 1 {
+                            exec.columns = columns;
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -570,7 +579,8 @@ fn hash_params(params: &[Option<String>]) -> u64 {
 
 impl Exec {
     fn add_row(&mut self, frame: &Frame) {
-        if self.rows.len() >= MAX_RESPONSE_ROWS {
+        // Only the first result set is kept, with its columns.
+        if self.result_sets > 1 || self.rows.len() >= MAX_RESPONSE_ROWS {
             self.rows_truncated = true;
             return;
         }
