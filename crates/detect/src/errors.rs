@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use crate::window::Window;
-use crate::{Issue, MAX_CACHED, Rule, Rules};
+use crate::{Dialect, Issue, MAX_CACHED, Rule, Rules};
 
 /// Counts failed statements per listener and per query shape.
 #[derive(Debug, Default)]
@@ -47,16 +47,20 @@ impl Errors {
     }
 }
 
-/// Describes lock and concurrency errors: PostgreSQL SQLSTATEs and MySQL error numbers.
-pub(crate) fn lock_conflict(code: &str) -> Option<&'static str> {
-    match code {
-        "40P01" | "1213" => {
+/// Describes lock and concurrency errors: PostgreSQL SQLSTATEs, or the error
+/// numbers of MySQL and SQL Server, where 1205 means different things.
+pub(crate) fn lock_conflict(code: &str, dialect: Dialect) -> Option<&'static str> {
+    use Dialect::{MySql, Postgres, SqlServer};
+    match (dialect, code) {
+        (Postgres, "40P01") | (MySql, "1213") | (SqlServer, "1205") => {
             Some("Deadlock detected: the server aborted this statement to break it.")
         }
-        "55P03" | "1205" | "3572" => {
+        (Postgres, "55P03") | (MySql, "1205" | "3572") | (SqlServer, "1222") => {
             Some("Lock timeout: the statement waited too long for a lock.")
         }
-        "40001" => Some("Serialization failure: retry the transaction."),
+        (Postgres, "40001") | (SqlServer, "3960") => {
+            Some("Serialization failure: retry the transaction.")
+        }
         _ => None,
     }
 }

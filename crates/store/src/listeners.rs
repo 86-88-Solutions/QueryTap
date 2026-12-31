@@ -116,9 +116,12 @@ impl Store {
         let mut dialects = std::collections::HashMap::new();
         for row in rows {
             let (id, engine) = row?;
-            if Engine::parse(&engine) == Some(Engine::MySql) {
-                dialects.insert(id, querytap_detect::Dialect::MySql);
-            }
+            let dialect = match Engine::parse(&engine) {
+                Some(Engine::MySql) => querytap_detect::Dialect::MySql,
+                Some(Engine::SqlServer) => querytap_detect::Dialect::SqlServer,
+                Some(Engine::Postgres) | None => querytap_detect::Dialect::Postgres,
+            };
+            dialects.insert(id, dialect);
         }
         drop(stmt);
         self.dialects = dialects;

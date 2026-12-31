@@ -360,7 +360,7 @@ impl Collector {
         self
     }
 
-    /// Parses queries as MySQL when the upstream is MySQL or MariaDB.
+    /// Parses queries in the syntax of the upstream. PostgreSQL if not set.
     pub fn with_dialect(mut self, dialect: Dialect) -> Self {
         self.dialect = dialect;
         self

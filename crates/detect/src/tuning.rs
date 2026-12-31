@@ -4,7 +4,6 @@ use std::ops::ControlFlow;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sqlparser::ast::{ObjectNamePart, Visit, Visitor};
-use sqlparser::parser::Parser;
 
 use crate::{Rule, Rules};
 
@@ -77,10 +76,8 @@ impl Tuning {
 /// there is one. Includes tables in subqueries and CTEs.
 pub fn tables(sql: &str, dialect: crate::Dialect) -> Vec<String> {
     let mut found = Tables(Vec::new());
-    if let Ok(statements) = Parser::parse_sql(dialect.parser(), sql) {
-        for statement in &statements {
-            let _ = statement.visit(&mut found);
-        }
+    for statement in &dialect.parse(sql) {
+        let _ = statement.visit(&mut found);
     }
     found.0
 }

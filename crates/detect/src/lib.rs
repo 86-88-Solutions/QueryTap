@@ -8,6 +8,7 @@ mod nplusone;
 mod repeats;
 mod shape;
 mod shape_rules;
+mod tsql;
 mod tuning;
 mod txn;
 mod window;
@@ -265,7 +266,7 @@ pub struct Runtime {
     /// The statement was parsed just before this execution.
     pub parsed: bool,
     /// The error code the server answered with, if it failed: a SQLSTATE on PostgreSQL, the
-    /// error number on MySQL.
+    /// error number on MySQL and SQL Server.
     pub error_code: Option<String>,
     /// The SQL syntax of the listener's engine.
     pub dialect: Dialect,
@@ -357,7 +358,7 @@ impl Detector {
         }
 
         let mut burst = None;
-        if rules.n_plus_one && is_read(&fingerprint) {
+        if rules.n_plus_one && dialect.is_read(&fingerprint) {
             burst = self.bursts.record(
                 connection,
                 &fingerprint,
@@ -385,7 +386,7 @@ impl Detector {
             if flagged {
                 issues.push(Issue {
                     rule: Rule::SelectStar,
-                    detail: "Selects every column with no LIMIT or FETCH.".into(),
+                    detail: format!("Selects every column with no {}.", dialect.limit()),
                 });
             }
         }
@@ -394,7 +395,7 @@ impl Detector {
         issues.extend(self.chatty.record(&rules, connection, runtime));
         if let Some(code) = &runtime.error_code {
             if rules.lock_conflict
-                && let Some(detail) = lock_conflict(code)
+                && let Some(detail) = lock_conflict(code, dialect)
             {
                 issues.push(Issue {
                     rule: Rule::LockConflict,
@@ -433,7 +434,12 @@ impl Detector {
                 (
                     rules.limit_without_order && found.limit_without_order,
                     Rule::LimitWithoutOrder,
-                    "LIMIT with no ORDER BY returns an arbitrary set of rows.",
+                    match dialect {
+                        Dialect::SqlServer => {
+                            "TOP or FETCH with no ORDER BY returns an arbitrary set of rows."
+                        }
+                        _ => "LIMIT with no ORDER BY returns an arbitrary set of rows.",
+                    },
                 ),
             ];
             for (hit, rule, detail) in hits {
@@ -444,7 +450,7 @@ impl Detector {
                     });
                 }
             }
-            issues.extend(shape_rules::check(&rules, &found));
+            issues.extend(shape_rules::check(&rules, &found, dialect));
         }
         issues.extend(self.repeats.check(
             &rules,
@@ -453,7 +459,7 @@ impl Detector {
             duration_us,
             sql,
             runtime,
-            is_read(&fingerprint),
+            dialect.is_read(&fingerprint),
         ));
 
         if issues.iter().any(|i| self.tuning.excludes(i.rule))
@@ -531,9 +537,13 @@ impl Detector {
             issues.push(Issue {
                 rule: Rule::UnboundedResult,
                 detail: format!(
-                    "Returned {} rows and {} KB with no LIMIT.",
+                    "Returned {} rows and {} KB with no {}.",
                     runtime.rows.unwrap_or(0),
-                    runtime.bytes / 1024
+                    runtime.bytes / 1024,
+                    match runtime.dialect {
+                        Dialect::SqlServer => "TOP or FETCH",
+                        _ => "LIMIT",
+                    }
                 ),
             });
         }
@@ -613,15 +623,13 @@ impl Detector {
     }
 }
 
-fn is_read(fingerprint: &str) -> bool {
-    fingerprint.starts_with("select") || fingerprint.starts_with("with")
-}
-
 #[cfg(test)]
 mod mysql_tests;
 #[cfg(test)]
 mod query_rules_tests;
 #[cfg(test)]
 mod runtime_tests;
+#[cfg(test)]
+mod sqlserver_tests;
 #[cfg(test)]
 mod tests;
