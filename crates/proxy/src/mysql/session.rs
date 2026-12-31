@@ -558,14 +558,14 @@ impl Session {
                 Step::Start => {
                     let count = Reader(&packet.data).lenenc_int()?;
                     exec.result_sets += 1;
-                    exec.columns.clear();
                     exec.step = Step::Columns(count);
                     if count == 0 {
                         exec.step = Step::Rows;
                     }
                 }
                 Step::Columns(left) => {
-                    if responses {
+                    // Rows of a later set have other columns, and masking goes by column name.
+                    if responses && exec.result_sets == 1 {
                         exec.columns.push(parse_column(&packet.data)?);
                     }
                     exec.step = if left > 1 {
@@ -691,7 +691,8 @@ impl Session {
 
 impl Exec {
     fn add_row(&mut self, packet: &Packet) {
-        if self.rows.len() >= MAX_RESPONSE_ROWS {
+        // Only the first result set is kept, with its columns.
+        if self.result_sets > 1 || self.rows.len() >= MAX_RESPONSE_ROWS {
             self.rows_truncated = true;
             return;
         }

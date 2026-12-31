@@ -37,15 +37,19 @@ struct Proxy {
 }
 
 async fn start(upstream: &Opts, level: CaptureLevel, waiting_after: Option<Duration>) -> Proxy {
+    let mask = MaskConfig {
+        mode: MaskMode::Off,
+        ..MaskConfig::default()
+    };
+    start_with(upstream, Capture::new(level, &mask).unwrap(), waiting_after).await
+}
+
+async fn start_with(
+    upstream: &Opts,
+    capture: Arc<Capture>,
+    waiting_after: Option<Duration>,
+) -> Proxy {
     let (sink, events) = channel(1024);
-    let capture = Capture::new(
-        level,
-        &MaskConfig {
-            mode: MaskMode::Off,
-            ..MaskConfig::default()
-        },
-    )
-    .unwrap();
     let config = ListenerConfig {
         id: 1,
         engine: Engine::MySql,
@@ -257,6 +261,55 @@ async fn joins_multiple_statements() {
         drop(result);
         let q = proxy.query(sql).await;
         assert_eq!(q.rows, Some(3), "{name}");
+        conn.disconnect().await.unwrap();
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs QUERYTAP_TEST_MYSQL or QUERYTAP_TEST_MARIADB"]
+async fn masks_rows_by_their_own_result_set() {
+    for (name, upstream) in servers() {
+        let capture = Capture::new(CaptureLevel::Responses, &MaskConfig::default()).unwrap();
+        let mut proxy = start_with(&upstream, capture, None).await;
+        let mut conn = proxy.conn().await;
+        conn.query_drop("create database if not exists qt_mask")
+            .await
+            .unwrap();
+        conn.query_drop("drop procedure if exists qt_mask.two_sets")
+            .await
+            .unwrap();
+        conn.query_drop(
+            "create procedure qt_mask.two_sets() begin \
+             select concat('hun', 'ter2') as password; select 7 as total; end",
+        )
+        .await
+        .unwrap();
+
+        // Text rows.
+        let text = "select concat('hun', 'ter2') as password; select 7 as total";
+        let mut result = conn.query_iter(text).await.unwrap();
+        while !result.is_empty() {
+            let _: Vec<mysql_async::Row> = result.collect().await.unwrap();
+        }
+        drop(result);
+        // Binary rows, from a prepared statement.
+        let call = "call qt_mask.two_sets()";
+        let mut result = conn.exec_iter(call, ()).await.unwrap();
+        while !result.is_empty() {
+            let _: Vec<mysql_async::Row> = result.collect().await.unwrap();
+        }
+        drop(result);
+
+        for sql in [text, call] {
+            let response = proxy.query(sql).await.response.unwrap();
+            assert_eq!(response.columns, ["password"], "{name}: {sql}");
+            assert_eq!(
+                response.rows,
+                vec![vec![Some("***".into())]],
+                "{name}: {sql}"
+            );
+            assert!(response.truncated, "{name}: {sql}");
+        }
         conn.disconnect().await.unwrap();
     }
 }

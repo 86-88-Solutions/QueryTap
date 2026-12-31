@@ -448,3 +448,42 @@ fn command_tags() {
     );
     assert_eq!(command_tag("set names utf8mb4", Some(0)), "SET");
 }
+
+#[test]
+fn masks_rows_by_their_own_result_set() {
+    for deprecate_eof in [true, false] {
+        let capture = Capture::new(CaptureLevel::Responses, &MaskConfig::default()).unwrap();
+        let mut s = session(CaptureLevel::Responses, deprecate_eof);
+        s.capture = capture;
+        // `password` comes back first, then a set whose only column no rule names.
+        let mut server = result_set(
+            &[("id", 3), ("password", 0xFD)],
+            &[[lenenc("1"), lenenc("hunter2")].concat()],
+            STATUS_MORE_RESULTS,
+            deprecate_eof,
+        );
+        server.extend(result_set(
+            &[("total", 3)],
+            &[lenenc("7")],
+            2,
+            deprecate_eof,
+        ));
+        let q = queries(
+            &mut s,
+            &command(
+                COM_QUERY,
+                b"select id, password from users; select count(*) total from t",
+            ),
+            &server,
+        );
+        assert_eq!(q.len(), 1);
+        assert_eq!(q[0].rows, Some(2));
+        let response = q[0].response.as_ref().unwrap();
+        assert_eq!(response.columns, ["id", "password"]);
+        assert_eq!(
+            response.rows,
+            vec![vec![Some("1".into()), Some("***".into())]]
+        );
+        assert!(response.truncated);
+    }
+}

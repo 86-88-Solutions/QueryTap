@@ -650,3 +650,32 @@ fn a_statement_is_in_flight_until_it_is_answered() {
     session.backend(&concat(&[complete("SELECT 1"), ready()]), &mut emit);
     assert!(session.in_flight().is_none());
 }
+
+#[test]
+fn masks_rows_by_their_own_result_set() {
+    // `password` comes back first, then a set whose only column no rule names.
+    let events = run_with(
+        level(CaptureLevel::Responses),
+        &[(
+            query("select id, password from users; select count(*) total from t"),
+            concat(&[
+                row_description(&["id", "password"]),
+                data_row_of(&["1", "hunter2"]),
+                complete("SELECT 1"),
+                row_description(&["total"]),
+                data_row_of(&["7"]),
+                complete("SELECT 1"),
+                ready(),
+            ]),
+        )],
+    );
+    let q = queries(&events);
+    assert_eq!(q.len(), 1);
+    let response = q[0].response.as_ref().unwrap();
+    assert_eq!(response.columns, ["id", "password"]);
+    assert_eq!(
+        response.rows,
+        vec![vec![Some("1".into()), Some("***".into())]]
+    );
+    assert!(response.truncated);
+}
