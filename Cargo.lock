@@ -4334,6 +4334,7 @@ name = "querytap-cli"
 version = "0.7.0"
 dependencies = [
  "clap",
+ "querytap-ca",
  "querytap-detect",
  "querytap-explain",
  "querytap-proxy",

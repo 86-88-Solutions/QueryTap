@@ -208,7 +208,7 @@ jobs:
       - name: Install client libraries for the proxy tests
         run: |
           npm ci --prefix crates/proxy/tests/clients
-          pip install "psycopg[binary]" "PyMySQL[rsa]"
+          pip install "psycopg[binary]" "PyMySQL[rsa]" mssql-python
           mkdir -p target
           curl -fsSL --retry 3 -o "$QUERYTAP_PGJDBC_JAR" "https://repo1.maven.org/maven2/org/postgresql/postgresql/$PGJDBC_VERSION/postgresql-$PGJDBC_VERSION.jar"
           curl -fsSL --retry 3 -o "$QUERYTAP_CONNECTORJ_JAR" "https://repo1.maven.org/maven2/com/mysql/mysql-connector-j/$CONNECTORJ_VERSION/mysql-connector-j-$CONNECTORJ_VERSION.jar"
