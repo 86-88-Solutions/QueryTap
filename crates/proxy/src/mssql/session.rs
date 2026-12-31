@@ -450,6 +450,7 @@ impl Session {
                 9 | 10 | 12 | 17 => self.txn_started = None,
                 _ => {}
             },
+            Token::Redirect(..) => {}
             Token::Columns(names) => {
                 if let Some(exec) = exec {
                     exec.result_sets += 1;

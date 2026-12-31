@@ -295,12 +295,23 @@ impl Mux {
 }
 
 /// Builds one packet that is a whole message.
+/// A whole message, in packets of the size used before the login sets another one.
 pub fn encode(kind: u8, payload: &[u8]) -> Vec<u8> {
-    let mut out = vec![kind, END_OF_MESSAGE];
-    out.extend_from_slice(&((payload.len() + HEADER) as u16).to_be_bytes());
-    out.extend_from_slice(&[0, 0, 1, 0]);
-    out.extend_from_slice(payload);
-    out
+    let mut out = Vec::with_capacity(payload.len() + HEADER);
+    let mut rest = payload;
+    let mut id = 1u8;
+    loop {
+        let (data, next) = rest.split_at(rest.len().min(4096 - HEADER));
+        out.extend_from_slice(&[kind, u8::from(next.is_empty())]);
+        out.extend_from_slice(&((data.len() + HEADER) as u16).to_be_bytes());
+        out.extend_from_slice(&[0, 0, id, 0]);
+        out.extend_from_slice(data);
+        if next.is_empty() {
+            return out;
+        }
+        rest = next;
+        id = id.wrapping_add(1);
+    }
 }
 
 #[cfg(test)]

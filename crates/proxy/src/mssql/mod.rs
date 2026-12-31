@@ -7,6 +7,7 @@ mod packet;
 mod rpc;
 mod session;
 mod tokens;
+mod tunnel;
 mod types;
 
 pub use session::Session;
