@@ -100,7 +100,7 @@ impl Store {
 
     /// Whether the daily compaction is due: true once a day, at the first call after the
     /// retention's `compact_at` local time.
-    pub(crate) fn compaction_due(&self, now: &jiff::Zoned) -> Result<bool> {
+    pub(crate) fn compaction_due(&self, now: &jiff::ZonedDateTime) -> Result<bool> {
         let Some(at) = self.retention()?.compact_time() else {
             return Ok(false);
         };

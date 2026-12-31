@@ -162,7 +162,7 @@
       </thead>
       <tbody>
         {#each tokens as token (token.id)}
-          {@const expiry = expires(token)}
+          {const expiry = $derived(expires(token))}
           <tr>
             <td>
               {token.name}
@@ -173,7 +173,7 @@
               {/if}
             </td>
             <td>{token.role}</td>
-            <td class:warn={expiry.warn}>{expiry.text}</td>
+            <td class={{ warn: expiry.warn }}>{expiry.text}</td>
             <td>
               {#if token.lastUsedAtMs}
                 {ago(token.lastUsedAtMs)}

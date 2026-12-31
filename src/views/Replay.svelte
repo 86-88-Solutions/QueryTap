@@ -343,7 +343,7 @@
           </thead>
           <tbody>
             {#each report.shapes as s (s.fingerprint)}
-              {@const c = change(s.beforeUs, s.afterUs)}
+              {const c = $derived(change(s.beforeUs, s.afterUs))}
               <tr>
                 <td class="mono sql" title={s.fingerprint}>{s.fingerprint}</td>
                 <td class="num">{formatCount(s.calls)}</td>
@@ -352,7 +352,7 @@
                 <td class="num {c.cls}">{c.text}</td>
                 <td class="num" title={s.firstError ?? ''}>
                   {s.errorsBefore} →
-                  <span class:error={s.errorsAfter > s.errorsBefore}>{s.errorsAfter}</span>
+                  <span class={{ error: s.errorsAfter > s.errorsBefore }}>{s.errorsAfter}</span>
                 </td>
                 <td class="num">{formatCount(s.rowDifferences)}</td>
               </tr>

@@ -279,8 +279,7 @@
       >
         {#snippet row(q: QueryRecord)}
           <button
-            class="row"
-            class:on={selected?.id === q.id}
+            class={['row', { on: selected?.id === q.id }]}
             aria-pressed={selected?.id === q.id}
             onclick={() => (selected = q)}
             oncontextmenu={(e) => {
@@ -292,7 +291,7 @@
             <span class="mono muted">{formatTime(q.startedAtMs)}</span>
             <span class="clip">{name(q.listener)} <span class="muted">#{q.connection}</span></span>
             <span class="mono clip sql">{q.sql}</span>
-            <span class="mono num" class:slow={q.issues.some((i) => i.rule === 'slow_query')}>
+            <span class={['mono num', { slow: q.issues.some((i) => i.rule === 'slow_query') }]}>
               {formatDuration(q.durationUs)}
             </span>
             <span class="mono num">{q.rows === null ? '–' : formatCount(q.rows)}</span>
@@ -325,7 +324,7 @@
 />
 
 {#if menu}
-  {@const target = menu.q}
+  {const target = $derived(menu.q)}
   <div class="menu" role="menu" style:left="{menu.x}px" style:top="{menu.y}px">
     <button role="menuitem" onclick={() => copyWithParams(target)}>
       Copy query with parameters

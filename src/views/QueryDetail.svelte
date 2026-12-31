@@ -98,9 +98,9 @@
   {#each query.issues as issue (issue.rule)}
     <div class="issue">
       <span class="pill warn">{ruleTitle[issue.rule]}</span>
-      <p class:lines={issue.rule === 'blocked_by_lock'}>{issue.detail}</p>
+      <p class={{ lines: issue.rule === 'blocked_by_lock' }}>{issue.detail}</p>
       {#if issue.rule === 'blocked_by_lock'}
-        {@const blocker = /^Blocking session: connection #(\d+)$/m.exec(issue.detail)}
+        {const blocker = $derived(/^Blocking session: connection #(\d+)$/m.exec(issue.detail))}
         {#if blocker}
           <button class="small" onclick={() => onconnection(Number(blocker[1]))}>
             Show the blocking session's queries

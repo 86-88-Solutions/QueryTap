@@ -157,7 +157,7 @@
             {/if}
             <ul class="shapes">
               {#each a.shapes as s (s.fingerprint)}
-                {@const c = shapeCost(a, s.fingerprint)}
+                {const c = $derived(shapeCost(a, s.fingerprint))}
                 <li>
                   <button
                     class="link mono"

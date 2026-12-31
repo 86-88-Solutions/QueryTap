@@ -60,8 +60,7 @@
       />
       {#if p.calls}
         <rect
-          class="calls"
-          class:on={hover === i}
+          class={['calls', { on: hover === i }]}
           x={i * step + 1}
           width={Math.max(1, step - 2)}
           y={y(p.calls, maxCalls)}

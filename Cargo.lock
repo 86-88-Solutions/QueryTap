@@ -4474,7 +4474,7 @@ name = "querytap-store"
 version = "0.7.0"
 dependencies = [
  "getrandom 0.4.4",
- "jiff 0.2.46",
+ "jiff 1.1.1",
  "querytap-detect",
  "querytap-proxy",
  "rusqlite",

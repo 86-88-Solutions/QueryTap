@@ -142,10 +142,14 @@
                 <td class="mono">{host(l.upstreamHost)}:{l.upstreamPort}</td>
                 <td>
                   <span
-                    class="pill"
-                    class:ok={l.state === 'running'}
-                    class:off={l.state === 'stopped'}
-                    class:err={l.state === 'error'}
+                    class={[
+                      'pill',
+                      {
+                        ok: l.state === 'running',
+                        off: l.state === 'stopped',
+                        err: l.state === 'error',
+                      },
+                    ]}
                   >
                     {l.state}
                   </span>

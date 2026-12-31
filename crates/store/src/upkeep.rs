@@ -91,7 +91,7 @@ pub(crate) fn run(store: &Weak<Mutex<Store>>, writer: &Receiver<()>) {
         if writer.try_recv() == Err(TryRecvError::Disconnected) {
             return;
         }
-        let due = lock(&store).compaction_due(&jiff::Zoned::now());
+        let due = lock(&store).compaction_due(&jiff::ZonedDateTime::now());
         if let Err(err) = due.and_then(|due| if due { compact(&store) } else { Ok(()) }) {
             warn!(%err, "could not compact the store");
         }
