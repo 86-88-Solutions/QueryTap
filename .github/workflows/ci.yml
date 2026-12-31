@@ -244,6 +244,12 @@ jobs:
             until docker logs "$c" 2>&1 | grep -q "Recovery is complete"; do sleep 1; done
           done
 
+      - name: Show why SQL Server did not start
+        if: failure()
+        run: |
+          docker ps -a
+          for c in ms2022 ms2025; do docker logs --tail 80 "$c" || true; done
+
       # Tests that need a database are marked #[ignore] so `cargo test` works without one.
       - name: Test against PostgreSQL, MySQL, MariaDB and SQL Server
         run: cargo test --workspace --locked -- --ignored
