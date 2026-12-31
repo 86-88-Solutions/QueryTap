@@ -37,6 +37,8 @@ struct Row<'a> {
     listener: &'a str,
     statement: &'a str,
     parameters: &'a [Option<String>],
+    #[serde(skip_serializing_if = "<[String]>::is_empty")]
+    parameter_names: &'a [String],
     rows: Option<u64>,
     error: Option<&'a querytap_proxy::DbError>,
     issues: &'a [querytap_detect::Issue],
@@ -82,6 +84,7 @@ impl<W: Write> Exporter<W> {
             listener: &listener,
             statement: &q.sql,
             parameters: &q.params,
+            parameter_names: &q.param_names,
             rows: q.rows,
             error: q.error.as_ref(),
             issues: &q.issues,
@@ -257,8 +260,12 @@ pub fn iso_time(ms: u64) -> String {
 /// Replaces `$1`, `$2`, ... in PostgreSQL text, or `?` in MySQL text, with the bound values as
 /// SQL literals, so the statement runs as is in a console. Placeholders inside strings, quoted
 /// names, comments and dollar-quoted bodies are left alone, as are placeholders without a value.
-/// Text with no `$n` placeholder and with values is read as MySQL.
-pub fn inline_params(sql: &str, params: &[Option<String>]) -> String {
+/// Text with no `$n` placeholder and with values is read as MySQL. `names` are the `@name`
+/// parameters of a SQL Server statement, empty for other engines.
+pub fn inline_params(sql: &str, params: &[Option<String>], names: &[String]) -> String {
+    if !names.is_empty() {
+        return inline_named(sql, params, names);
+    }
     let b = sql.as_bytes();
     let mysql = !params.is_empty() && !b.windows(2).any(|w| w[0] == b'$' && w[1].is_ascii_digit());
     let mut next = 0;
@@ -346,6 +353,56 @@ pub fn inline_params(sql: &str, params: &[Option<String>]) -> String {
         }
     }
     out += &sql[last.min(sql.len())..];
+    out
+}
+
+/// The T-SQL side of [`inline_params`].
+fn inline_named(sql: &str, params: &[Option<String>], names: &[String]) -> String {
+    let b = sql.as_bytes();
+    // `EXEC p @id = @id OUTPUT` names the procedure's own parameter first.
+    let call = b.get(..5).is_some_and(|w| w.eq_ignore_ascii_case(b"exec "));
+    let past = |from: usize, end: &str| sql[from..].find(end).map_or(b.len(), |n| from + n);
+    let (mut out, mut last, mut i) = (String::with_capacity(sql.len()), 0, 0);
+    while i < b.len() {
+        match b[i] {
+            // A doubled closing quote starts the next quoted part, which reads the same.
+            b'\'' => i = past(i + 1, "'") + 1,
+            b'"' => i = past(i + 1, "\"") + 1,
+            b'[' => i = past(i + 1, "]") + 1,
+            b'-' if b.get(i + 1) == Some(&b'-') => i = past(i, "\n"),
+            b'/' if b.get(i + 1) == Some(&b'*') => i = past(i + 2, "*/") + 2,
+            b'@' => {
+                let start = i;
+                while i < b.len()
+                    && (b[i].is_ascii_alphanumeric()
+                        || matches!(b[i], b'@' | b'_' | b'$' | b'#')
+                        || b[i] >= 0x80)
+                {
+                    i += 1;
+                }
+                let value = names
+                    .iter()
+                    .position(|n| n.eq_ignore_ascii_case(&sql[start..i]))
+                    .and_then(|n| params.get(n));
+                let Some(value) = value else { continue };
+                let table = value.as_deref().is_some_and(|v| v.starts_with("/* table"));
+                if table || (call && sql[i..].trim_start().starts_with('=')) {
+                    continue;
+                }
+                out += &sql[last..start];
+                if value.as_deref().is_some_and(|v| !v.is_ascii()) {
+                    out.push('N');
+                }
+                out += &literal(value.as_deref());
+                if call && sql[i..].starts_with(" OUTPUT") {
+                    i += " OUTPUT".len();
+                }
+                last = i;
+            }
+            _ => i += 1,
+        }
+    }
+    out += &sql[last..];
     out
 }
 

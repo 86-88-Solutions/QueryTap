@@ -123,16 +123,18 @@ impl Capture {
 
     /// Text the database reported, with literals masked the way captured statements are.
     pub fn mask_sql(&self, sql: &str) -> String {
-        self.mask(
-            Dialect::Postgres,
-            sql.into(),
-            Vec::new(),
-            &[],
-            Use::Reread,
-            None,
-        )
-        .map(|(sql, _)| sql.to_string())
-        .unwrap_or_default()
+        let mask = |dialect, sql: &str| {
+            self.mask(dialect, sql.into(), Vec::new(), &[], Use::Reread, None)
+                .map(|(sql, _)| sql.to_string())
+                .unwrap_or_default()
+        };
+        let masked = mask(Dialect::Postgres, sql);
+        // The text may be T-SQL, where `[email]` is a column.
+        if masked.contains('[') {
+            mask(Dialect::SqlServer, &masked)
+        } else {
+            masked
+        }
     }
 
     /// A stored statement, its parameters and rows masked again, for readers who must not see
@@ -142,10 +144,18 @@ impl Capture {
         engine: crate::Engine,
         sql: &str,
         params: Vec<Option<String>>,
+        names: &[String],
         response: Option<Response>,
     ) -> (String, Vec<Option<String>>, Option<Response>) {
         let (sql, params) = self
-            .mask(dialect(engine), sql.into(), params, &[], Use::Reread, None)
+            .mask(
+                dialect(engine),
+                sql.into(),
+                params,
+                names,
+                Use::Reread,
+                None,
+            )
             .unwrap_or_default();
         let response = response.map(|r| {
             let names = (!r.columns.is_empty()).then_some(r.columns);
@@ -160,10 +170,17 @@ impl Capture {
         engine: crate::Engine,
         sql: &str,
         params: Vec<Option<String>>,
+        names: &[String],
         response: Option<Response>,
     ) -> Option<(String, Vec<Option<String>>, Option<Response>)> {
-        let (sql, params) =
-            self.mask(dialect(engine), sql.into(), params, &[], Use::Capture, None)?;
+        let (sql, params) = self.mask(
+            dialect(engine),
+            sql.into(),
+            params,
+            names,
+            Use::Capture,
+            None,
+        )?;
         let response = response.map(|r| {
             let names = (!r.columns.is_empty()).then_some(r.columns);
             self.response(names, r.rows, r.truncated)
@@ -178,12 +195,13 @@ impl Capture {
         sql: &str,
         params: Vec<Option<String>>,
     ) -> MaskTrace {
+        let names = parameter_names(engine, sql);
         let mut fired = Vec::new();
         let masked = self.mask(
             dialect(engine),
             sql.into(),
             params,
-            &[],
+            &names,
             Use::Capture,
             Some(&mut fired),
         );
@@ -363,6 +381,23 @@ impl Capture {
             truncated,
         }
     }
+}
+
+/// The `@name` parameters of a SQL Server statement, in the order they appear.
+fn parameter_names(engine: crate::Engine, sql: &str) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    if engine == crate::Engine::SqlServer {
+        for tok in tokenize(sql, Dialect::SqlServer, &[]) {
+            let name = &sql[tok.start..tok.end];
+            if name.starts_with('@')
+                && !name.starts_with("@@")
+                && !names.iter().any(|n| n.eq_ignore_ascii_case(name))
+            {
+                names.push(name.into());
+            }
+        }
+    }
+    names
 }
 
 fn dialect(engine: crate::Engine) -> Dialect {

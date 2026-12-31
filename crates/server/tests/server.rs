@@ -78,7 +78,7 @@ async fn serves_listeners_from_the_config_file() {
     assert_eq!(get(&server, "/readyz").await.0, 200);
     let info: Value = serde_json::from_str(&get(&server, "/v1/info").await.1).unwrap();
     assert_eq!(info["apiVersion"], 1);
-    assert_eq!(info["engines"], json!(["postgres", "mysql"]));
+    assert_eq!(info["engines"], json!(["postgres", "mysql", "sqlserver"]));
 
     let (status, listeners) = call(&server, "listeners", json!({})).await;
     assert_eq!(status, 200);
@@ -1428,5 +1428,44 @@ async fn operators_replay_captures_and_each_run_is_audited() {
     let detail = entry["detail"].as_str().unwrap();
     assert!(detail.contains("\"target\":\"pg ("), "{detail}");
     assert!(detail.contains("(hidden)"), "{detail}");
+    server.shutdown().await;
+}
+
+#[tokio::test]
+async fn tells_older_apps_to_update_for_sql_server_listeners() {
+    let port = free_port();
+    let server = Server::start(config(
+        "older-app",
+        &format!(
+            "[[listener]]\nname = \"shop\"\nengine = \"sqlserver\"\nbind = \"127.0.0.1:{port}\"\nupstream = \"127.0.0.1:1\""
+        ),
+    ))
+    .await
+    .unwrap();
+    let http = reqwest::Client::new();
+    let listener = async |headers: &[(&str, &str)]| -> Value {
+        let mut req = http
+            .post(format!("http://{}/v1/listeners", server.addr))
+            .bearer_auth(admin(&server))
+            .json(&json!({}));
+        for (name, value) in headers {
+            req = req.header(*name, *value);
+        }
+        let list: Value = req.send().await.unwrap().json().await.unwrap();
+        list[0].clone()
+    };
+
+    let app = ("user-agent", "QueryTap/0.7.0");
+    let old = listener(&[app]).await;
+    assert_eq!(old["engine"], "sqlserver");
+    assert_eq!(old["state"], "running");
+    assert_eq!(old["clientTls"], "allow");
+    assert_eq!(
+        old["error"],
+        "This app is too old for sqlserver listeners. Update QueryTap on this computer."
+    );
+    let new = listener(&[app, ("querytap-engines", "postgres,mysql,sqlserver")]).await;
+    assert_eq!(new["error"], Value::Null);
+    assert_eq!(listener(&[]).await["error"], Value::Null);
     server.shutdown().await;
 }

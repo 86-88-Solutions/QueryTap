@@ -1,8 +1,20 @@
 <script lang="ts">
   import { api, type Engine, type ListenerDef } from '../lib/api';
+  import { connectionStrings, engines, freePort } from '../lib/engines';
+  import { remote } from '../lib/server.svelte';
 
-  let { def, running, onclose }: { def: ListenerDef; running: boolean; onclose: () => void } =
-    $props();
+  let {
+    def,
+    running,
+    taken = [],
+    onclose,
+  }: {
+    def: ListenerDef;
+    running: boolean;
+    /** Local ports other listeners use. */
+    taken?: number[];
+    onclose: () => void;
+  } = $props();
 
   // svelte-ignore state_referenced_locally
   let form = $state({ ...def });
@@ -10,25 +22,28 @@
   let confirmDelete = $state(false);
 
   const isNew = $derived(def.id === 0);
-  const host = $derived(form.bindHost === '0.0.0.0' ? '127.0.0.1' : form.bindHost);
-  const mysql = $derived(form.engine === 'mysql');
-  const url = $derived(
-    `${mysql ? 'mysql' : 'postgres'}://USER:PASSWORD@${host.includes(':') ? `[${host}]` : host}:${form.bindPort}/DATABASE`,
+  const sqlserver = $derived(form.engine === 'sqlserver');
+  // A server older than the app may not know every engine.
+  const outdated = $derived(
+    remote.connected && !remote.connected.engines.includes('sqlserver')
+      ? remote.connected.version
+      : '',
   );
 
-  const ports: Record<Engine, { bind: number; upstream: number }> = {
-    postgres: { bind: 6543, upstream: 5432 },
-    mysql: { bind: 3307, upstream: 3306 },
-  };
-
-  /** Moves default ports to the new engine's defaults. */
+  /** Moves the ports and client TLS to the new engine's defaults, unless you changed them. */
   function changeEngine(engine: Engine) {
-    const old = ports[form.engine];
-    if (form.upstreamPort === old.upstream) form.upstreamPort = ports[engine].upstream;
-    if (isNew && form.bindPort >= old.bind && form.bindPort < old.bind + 100) {
-      form.bindPort = form.bindPort - old.bind + ports[engine].bind;
+    const old = form.engine;
+    if (form.upstreamPort === engines[old].upstream) form.upstreamPort = engines[engine].upstream;
+    if (isNew) {
+      if (form.bindPort === freePort(old, taken)) form.bindPort = freePort(engine, taken);
+      if (form.clientTls === clientTls(old)) form.clientTls = clientTls(engine);
     }
     form.engine = engine;
+  }
+
+  /** SQL Server drivers encrypt unless told not to. */
+  function clientTls(engine: Engine) {
+    return engine === 'sqlserver' ? 'allow' : 'off';
   }
 
   async function save(event: SubmitEvent) {
@@ -83,8 +98,14 @@
         >
           <option value="postgres">PostgreSQL</option>
           <option value="mysql">MySQL or MariaDB</option>
+          <option value="sqlserver" disabled={outdated !== ''}>SQL Server</option>
         </select>
       </label>
+      {#if outdated}
+        <p class="muted">
+          This server runs QueryTap {outdated}. Update the server to add SQL Server listeners.
+        </p>
+      {/if}
     </section>
 
     <section class="panel">
@@ -170,7 +191,7 @@
     </section>
 
     <section class="panel">
-      <h2>Upstream {mysql ? 'MySQL or MariaDB' : 'PostgreSQL'} server</h2>
+      <h2>Upstream {engines[form.engine].server}</h2>
       <div class="row">
         <label class="field">
           <span class="label">Host</span>
@@ -181,6 +202,12 @@
           <input type="number" min="1" max="65535" bind:value={form.upstreamPort} required />
         </label>
       </div>
+      {#if sqlserver}
+        <p class="muted">
+          For a named instance, such as HOST\SQLEXPRESS, enter the host and the TCP port of the
+          instance. SQL Server Configuration Manager shows the port.
+        </p>
+      {/if}
     </section>
 
     <section class="panel">
@@ -245,7 +272,16 @@
     <section class="panel">
       <h2>App connection string</h2>
       <p class="muted">Change only the host and port your app uses.</p>
-      <code>{url}</code>
+      {#each connectionStrings(form.engine, form.bindHost, form.bindPort) as { client, text } (client)}
+        {#if client}<span class="label">{client}</span>{/if}
+        <code>{text}</code>
+      {/each}
+      {#if sqlserver && form.clientTls !== 'off'}
+        <p class="muted">
+          Drivers check the listener's certificate. Trust its CA on your computer, or add
+          TrustServerCertificate=true while you develop.
+        </p>
+      {/if}
     </section>
     {#if !isNew}
       <section class="panel">

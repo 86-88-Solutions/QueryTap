@@ -74,10 +74,14 @@ impl ViewerMask {
             engine,
             &r.sql,
             std::mem::take(&mut r.params),
+            &r.param_names,
             r.response.take(),
         );
         r.tags = parse_tags(&sql);
         r.sql = sql.into();
+        if params.is_empty() {
+            r.param_names.clear();
+        }
         r.params = params;
         r.response = response;
         if let Some(error) = &mut r.error {

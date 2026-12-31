@@ -60,7 +60,7 @@ pub fn schedule(
                 r.id,
                 r.listener,
                 r.fingerprint.clone(),
-                inline_params(&r.sql, &r.params),
+                inline_params(&r.sql, &r.params, &r.param_names),
             )
         })
         .collect();

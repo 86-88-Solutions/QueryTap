@@ -140,7 +140,7 @@ fn inlines_parameters_as_literals() {
         Some("a\\b"),
     ]);
     assert_eq!(
-        inline_params("select $1, $2, $3, $4, $5, $6", &params),
+        inline_params("select $1, $2, $3, $4, $5, $6", &params, &[]),
         "select 42, 'O''Brien', NULL, (-1.5), '007', 'a\\b'"
     );
 }
@@ -151,7 +151,7 @@ fn inline_skips_strings_comments_and_dollar_quotes() {
     let sql =
         "select '$1', \"$1\", E'\\'$1', $$ $1 $$, $f$ $1 $f$ -- $1\n, /* $1 /* $1 */ $1 */ $1";
     assert_eq!(
-        inline_params(sql, &params),
+        inline_params(sql, &params, &[]),
         format!("{}'x'", &sql[..sql.len() - 2])
     );
 }
@@ -159,10 +159,10 @@ fn inline_skips_strings_comments_and_dollar_quotes() {
 #[test]
 fn inline_handles_many_params_and_missing_values() {
     let params: Vec<_> = (1..=10).map(|i| Some(i.to_string())).collect();
-    assert_eq!(inline_params("$10 $1 $11 $0", &params), "10 1 $11 $0");
-    assert_eq!(inline_params("select 1", &[]), "select 1");
+    assert_eq!(inline_params("$10 $1 $11 $0", &params, &[]), "10 1 $11 $0");
+    assert_eq!(inline_params("select 1", &[], &[]), "select 1");
     assert_eq!(
-        inline_params("select 'é' || $1", &p(&[Some("ü")])),
+        inline_params("select 'é' || $1", &p(&[Some("ü")]), &[]),
         "select 'é' || 'ü'"
     );
 }
@@ -172,9 +172,40 @@ fn inlines_mysql_question_marks() {
     let params = p(&[Some("7"), Some("bob"), None]);
     let sql = "select * from `t?` where a = ? and b = 'it\\'s ?' # ?\n and c = ? and d = ?";
     assert_eq!(
-        inline_params(sql, &params),
+        inline_params(sql, &params, &[]),
         "select * from `t?` where a = 7 and b = 'it\\'s ?' # ?\n and c = 'bob' and d = NULL"
     );
     // Without values a `?` stays, so a PostgreSQL jsonb `?` operator is untouched.
-    assert_eq!(inline_params("select data ? 'k'", &[]), "select data ? 'k'");
+    assert_eq!(
+        inline_params("select data ? 'k'", &[], &[]),
+        "select data ? 'k'"
+    );
+}
+
+#[test]
+fn fills_named_parameters() {
+    let names = ["@id".to_owned(), "@name".into(), "@list".into()];
+    let params = p(&[
+        Some("7"),
+        Some("Zoë's"),
+        Some("/* table dbo.Ids, 2 rows */"),
+    ]);
+    assert_eq!(
+        inline_params(
+            "select '@id', [@id] -- @id\n from t /* @id */ where a = @ID and b = @name and c in \
+             (select id from @list) and d = @idx and e = @@rowcount",
+            &params,
+            &names
+        ),
+        "select '@id', [@id] -- @id\n from t /* @id */ where a = 7 and b = N'Zoë''s' and c in \
+         (select id from @list) and d = @idx and e = @@rowcount"
+    );
+    assert_eq!(
+        inline_params(
+            "EXEC dbo.find @id = @id, @name = @name OUTPUT",
+            &p(&[Some("7"), None]),
+            &names
+        ),
+        "EXEC dbo.find @id = 7, @name = NULL"
+    );
 }

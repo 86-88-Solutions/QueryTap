@@ -248,6 +248,7 @@ const MIGRATIONS: &[&str] = &[
         revoked_at integer
     );
 ",
+    "alter table queries add column param_names text not null default '[]';",
 ];
 
 /// The migration that adds the hourly totals, filled from the queries already stored.
@@ -297,6 +298,8 @@ pub struct QueryRecord {
     pub duration_us: u64,
     pub sql: Arc<str>,
     pub params: Vec<Option<String>>,
+    /// The name of each parameter, such as `@id`. Empty for engines that number them.
+    pub param_names: Vec<String>,
     pub rows: Option<u64>,
     pub response: Option<Response>,
     pub command: Option<String>,
@@ -608,7 +611,7 @@ impl Store {
                (select json_group_array(json_object('rule', rule, 'detail', detail))
                 from issues where query_id = queries.id
                  and fingerprint not in (select value from json_each(?))),
-               response, tags
+               response, tags, param_names
              from queries where ",
         );
         let muted = serde_json::to_string(&self.tuning()?.muted)?;
@@ -637,6 +640,7 @@ impl Store {
                     duration_us: r.get(4)?,
                     sql: r.get::<_, String>(5)?.into(),
                     params: Vec::new(),
+                    param_names: Vec::new(),
                     rows: r.get(7)?,
                     response: None,
                     command: r.get(8)?,
@@ -655,13 +659,15 @@ impl Store {
                 r.get::<_, String>(12)?,
                 r.get::<_, Option<String>>(13)?,
                 r.get::<_, String>(14)?,
+                r.get::<_, String>(15)?,
             ))
         })?;
         rows.map(|row| {
-            let (mut record, params, error, issues, response, tags) = row?;
+            let (mut record, params, error, issues, response, tags, names) = row?;
             record.tags = serde_json::from_str(&tags)?;
             record.response = response.as_deref().map(serde_json::from_str).transpose()?;
             record.params = serde_json::from_str(&params)?;
+            record.param_names = serde_json::from_str(&names)?;
             record.error = error.as_deref().map(serde_json::from_str).transpose()?;
             record.issues = serde_json::from_str(&issues)?;
             Ok(record)
@@ -726,6 +732,7 @@ fn record(
         duration_us: q.duration_us,
         sql: q.sql.clone(),
         params: q.params.clone(),
+        param_names: q.param_names.clone(),
         rows: q.rows,
         response: q.response.clone(),
         command: q.command.clone(),
@@ -738,8 +745,8 @@ fn record(
 }
 
 const INSERT_QUERY: &str = "insert into queries
-    (listener, connection, started_at, duration_us, sql, params, rows, command, error, protocol, fingerprint, response, tags)
-    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+    (listener, connection, started_at, duration_us, sql, params, rows, command, error, protocol, fingerprint, response, tags, param_names)
+    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 const INSERT_ISSUE: &str = "insert into issues (query_id, rule, detail, fingerprint, started_at)
     values (?, ?, ?, ?, ?)";
 const UNKNOWN_SQL: &str = "/* unknown traffic */";
@@ -824,6 +831,7 @@ fn save(tx: &Transaction, base: u64, q: &QueryEvent, analysis: Analysis) -> Resu
         analysis.fingerprint,
         q.response.as_ref().map(serde_json::to_string).transpose()?,
         serde_json::to_string(&tags)?,
+        serde_json::to_string(&q.param_names)?,
     ])?;
     let id = tx.last_insert_rowid();
     for i in &analysis.issues {

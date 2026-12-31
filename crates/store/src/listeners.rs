@@ -11,7 +11,7 @@ use crate::{Result, Store};
 pub struct ListenerDef {
     pub id: u64,
     pub name: String,
-    /// The wire protocol: `postgres`, or `mysql` for MySQL and MariaDB.
+    /// The wire protocol: `postgres`, `mysql` for MySQL and MariaDB, or `sqlserver`.
     #[serde(default)]
     pub engine: Engine,
     pub bind_host: String,

@@ -364,7 +364,12 @@ impl ConfigListener {
             tls_ca_file: self.tls_ca_file.clone(),
             tls_client_cert: String::new(),
             tls_client_key: String::new(),
-            client_tls: "off".into(),
+            // SQL Server drivers encrypt unless told not to.
+            client_tls: match self.engine {
+                Engine::SqlServer => "allow",
+                Engine::Postgres | Engine::MySql => "off",
+            }
+            .into(),
             client_tls_source: "local".into(),
             client_tls_cert: String::new(),
             client_tls_key: String::new(),
@@ -413,6 +418,21 @@ mod tests {
             ("::1", 3306)
         );
         assert_eq!(def.tls_mode, "verify");
+        assert_eq!(def.client_tls, "off");
+
+        let config = Config::parse(
+            r#"
+            [[listener]]
+            name = "shop"
+            engine = "sqlserver"
+            bind = "127.0.0.1:14330"
+            upstream = "db:1433"
+            "#,
+        )
+        .unwrap();
+        let def = config.listeners[0].def(0).unwrap();
+        assert_eq!(def.engine, Engine::SqlServer);
+        assert_eq!(def.client_tls, "allow");
         assert!(Config::parse("bogus = 1").is_err());
     }
 

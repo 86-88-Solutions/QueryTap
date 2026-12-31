@@ -141,7 +141,7 @@
   }
 
   async function copyWithParams(q: QueryRecord) {
-    await navigator.clipboard.writeText(await api.inlineParams(q.sql, q.params));
+    await navigator.clipboard.writeText(await api.inlineParams(q));
   }
 
   let unlisten: (() => void)[] = [];
@@ -312,6 +312,7 @@
     <QueryDetail
       query={selected}
       listenerName={name(selected.listener)}
+      engine={listeners.find((l) => l.id === selected?.listener)?.engine}
       onconnection={(id) => (connection = id)}
       onexplain={() => (explaining = selected)}
       ontag={(t) => (tag = debouncedTag = t)}

@@ -3,7 +3,7 @@ import { call } from './transport.svelte';
 export type CaptureLevel = 'statements' | 'parameters' | 'responses';
 
 /** `mysql` covers MySQL and MariaDB. */
-export type Engine = 'postgres' | 'mysql';
+export type Engine = 'postgres' | 'mysql' | 'sqlserver';
 
 export type ListenerDef = {
   id: number;

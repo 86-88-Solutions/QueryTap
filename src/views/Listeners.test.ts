@@ -120,3 +120,17 @@ test('a server viewer sees listeners without the controls to change them', async
   expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
 });
+
+test('shows SQL Server listeners and engines this app does not know', async () => {
+  const other = 'future' as ListenerStatus['engine'];
+  backend([
+    { ...orders, engine: 'sqlserver', bindPort: 14330 },
+    { ...orders, id: 2, name: 'next', engine: other },
+  ]);
+  render(Listeners);
+  expect(await screen.findByText('SQL Server')).toBeTruthy();
+  expect(screen.getByText(/^Server=127\.0\.0\.1,14330;/)).toBeTruthy();
+  expect(screen.getByText('future')).toBeTruthy();
+  expect(screen.getByText('Update the app to edit')).toBeTruthy();
+  expect(screen.getAllByRole('button', { name: 'Edit' })).toHaveLength(1);
+});

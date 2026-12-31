@@ -118,7 +118,7 @@ async fn info(
     let mut info = json!({
         "version": env!("CARGO_PKG_VERSION"),
         "apiVersion": API_VERSION,
-        "engines": [Engine::Postgres, Engine::MySql],
+        "engines": [Engine::Postgres, Engine::MySql, Engine::SqlServer],
     });
     if let Ok(caller) = authenticate(&app, &headers, peer.addr) {
         info["caller"] = json!({ "name": caller.name, "role": caller.role });
@@ -344,7 +344,7 @@ async fn call(
     };
     let core = &app.core;
     match command.as_str() {
-        "listeners" => listeners(&app),
+        "listeners" => listeners(&app, &headers),
         "queries" => {
             let filter: QueryFilter = arg(&args, "filter")?;
             match &mask {
@@ -541,7 +541,12 @@ async fn call(
         "inline_params" => {
             let sql: String = arg(&args, "sql")?;
             let params: Vec<Option<String>> = arg(&args, "params")?;
-            ok(querytap_store::inline_params(&sql, &params))
+            let names: Option<Vec<String>> = arg(&args, "names")?;
+            ok(querytap_store::inline_params(
+                &sql,
+                &params,
+                &names.unwrap_or_default(),
+            ))
         }
         "ask_ai_server" => ok(app
             .ask_ai
@@ -695,8 +700,21 @@ fn masked_plan(mask: Option<&ViewerMask>, plan: Option<Value>) -> Option<Value> 
     }
 }
 
+/// Whether the QueryTap app behind a request knows an engine. Apps before 0.8.0 don't say which
+/// they know, and show any other engine as PostgreSQL.
+fn shows(headers: &HeaderMap, engine: &str) -> bool {
+    let header = |name| headers.get(name).and_then(|v| v.to_str().ok());
+    if !header("user-agent").is_some_and(|a| a.starts_with("QueryTap/")) {
+        return true;
+    }
+    header("querytap-engines")
+        .unwrap_or("postgres,mysql")
+        .split(',')
+        .any(|e| e == engine)
+}
+
 /// The listener statuses, each marked with whether the config file owns it.
-fn listeners(app: &App) -> Reply {
+fn listeners(app: &App, headers: &HeaderMap) -> Reply {
     let statuses = app
         .core
         .statuses()
@@ -704,6 +722,13 @@ fn listeners(app: &App) -> Reply {
         .map(|status| {
             let from_config = app.from_config.contains(&status.def.name);
             let mut value = serde_json::to_value(status)?;
+            let engine = value["engine"].as_str().unwrap_or_default();
+            if value["error"].is_null() && !shows(headers, engine) {
+                value["error"] = format!(
+                    "This app is too old for {engine} listeners. Update QueryTap on this computer."
+                )
+                .into();
+            }
             value["fromConfig"] = from_config.into();
             Ok(value)
         })

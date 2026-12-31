@@ -191,7 +191,7 @@ pub fn file(store: &Mutex<Store>, records: &mut [QueryRecord]) {
     for (i, found) in found {
         let record = &mut records[i];
         let issue = issue(
-            &inline_params(&record.sql, &record.params),
+            &inline_params(&record.sql, &record.params, &record.param_names),
             &found.blocking,
             &found.blockers,
         );

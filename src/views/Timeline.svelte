@@ -373,6 +373,7 @@
       <QueryDetail
         query={selected}
         listenerName={name(selected.listener)}
+        engine={listeners.find((l) => l.id === selected?.listener)?.engine}
         onconnection={(id) => onconnection(id)}
         onexplain={() => (explaining = selected)}
         ontag={(t) => {
