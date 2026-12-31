@@ -85,7 +85,8 @@ impl Server {
 
 async fn run(client: &mut Client, sql: &str) -> Vec<Vec<Option<String>>> {
     let sets = client.query(sql, |_| true).await;
-    let sets = sets.unwrap_or_else(|e| panic!("{sql}: {}", e.message));
+    // Not the statement: one of them has a password.
+    let sets = sets.unwrap_or_else(|e| panic!("{}", e.message));
     sets.into_iter().next().map(|s| s.rows).unwrap_or_default()
 }
 
