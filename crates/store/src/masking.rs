@@ -74,29 +74,37 @@ impl Store {
         let mut after = 0i64;
         loop {
             let tx = self.conn.unchecked_transaction()?;
-            let rows: Vec<(i64, u64, String, String, Option<String>)> = tx
+            let rows: Vec<(i64, u64, String, String, String, Option<String>)> = tx
                 .prepare_cached(
-                    "select id, listener, sql, params, response from queries
+                    "select id, listener, sql, params, param_names, response from queries
                      where id > ? order by id limit ?",
                 )?
                 .query_map(params![after, CHUNK], |r| {
-                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                    ))
                 })?
                 .collect::<rusqlite::Result<_>>()?;
             let Some(last) = rows.last() else { break };
             after = last.0;
-            for (id, listener, sql, params_text, response_text) in rows {
+            for (id, listener, sql, params_text, names, response_text) in rows {
                 done.checked += 1;
                 if is_marker(&sql) {
                     continue;
                 }
                 let params: Vec<Option<String>> = serde_json::from_str(&params_text)?;
+                let names: Vec<String> = serde_json::from_str(&names)?;
                 let response: Option<Response> = response_text
                     .as_deref()
                     .map(serde_json::from_str)
                     .transpose()?;
                 let engine = engines.get(&listener).copied().unwrap_or_default();
-                match capture(listener).rewrite(engine, &sql, params, response) {
+                match capture(listener).rewrite(engine, &sql, params, &names, response) {
                     None => {
                         tx.execute("delete from queries where id = ?", [id])?;
                         done.dropped += 1;

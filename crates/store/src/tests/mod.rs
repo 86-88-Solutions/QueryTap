@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use querytap_proxy::pg::Session;
-use querytap_proxy::{Capture, ConnectionInfo, DbError, Event, Protocol, QueryEvent};
+use querytap_proxy::{Capture, ConnectionInfo, DbError, Engine, Event, Protocol, QueryEvent};
 
 use super::*;
 

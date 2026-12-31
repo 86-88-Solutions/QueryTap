@@ -253,3 +253,25 @@ fn everything_stored(store: &Store) -> String {
 fn tag(tag: &str) -> Vec<u8> {
     msg(b'C', &cstrs(&[tag]))
 }
+
+#[test]
+fn rewrites_named_parameters() {
+    let mut store = Store::open_in_memory().unwrap();
+    let Event::Query(mut q) = query(1, 1_000, "select 1 from users where pin = @p and id = @i")
+    else {
+        unreachable!()
+    };
+    q.params = vec![Some("7".into()), Some("1234".into())];
+    q.param_names = vec!["@i".into(), "@p".into()];
+    store.insert(&[Event::Query(q)]).unwrap();
+    let config = MaskConfig {
+        columns: vec!["pin".into()],
+        ..MaskConfig::default()
+    };
+    let capture = Capture::new(CaptureLevel::Parameters, &config).unwrap();
+    let engines = HashMap::from([(1, Engine::SqlServer)]);
+    store.rewrite_masked(|_| capture.clone(), &engines).unwrap();
+    let record = &store.queries(&latest(1)).unwrap()[0];
+    assert_eq!(record.param_names, ["@i", "@p"]);
+    assert_eq!(record.params, [Some("7".into()), Some("***".into())]);
+}

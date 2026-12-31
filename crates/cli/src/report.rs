@@ -422,6 +422,7 @@ impl Collector {
                         duration_us: q.duration_us,
                         sql: q.sql.clone(),
                         params: q.params,
+                        param_names: q.param_names,
                         rows: q.rows,
                         response: q.response,
                         command: q.command,

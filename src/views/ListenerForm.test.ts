@@ -2,6 +2,7 @@ import { mockIPC } from '@tauri-apps/api/mocks';
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { expect, test, vi } from 'vitest';
 import type { ListenerDef } from '../lib/api';
+import { remote } from '../lib/server.svelte';
 import ListenerForm from './ListenerForm.svelte';
 
 const def: ListenerDef = {
@@ -139,4 +140,61 @@ test('switching to MySQL moves default ports and changes the connection string',
     bindPort: 3307,
     upstreamPort: 3306,
   });
+});
+
+test('switching to SQL Server moves ports, allows client TLS and shows its strings', async () => {
+  const saved: ListenerDef[] = [];
+  mockIPC((cmd, args) => {
+    if (cmd === 'save_listener') {
+      saved.push((args as { def: ListenerDef }).def);
+      return { ...saved[0], state: 'running', error: null, connections: 0 };
+    }
+  });
+  render(ListenerForm, {
+    def: { ...def, id: 0, tlsMode: 'verify' },
+    running: false,
+    taken: [14330],
+    onclose: vi.fn(),
+  });
+  const engine = screen.getByLabelText('Database engine');
+  const tls = screen.getByLabelText<HTMLSelectElement>('Encrypt connections from your apps');
+  await fireEvent.change(engine, { target: { value: 'sqlserver' } });
+  expect(tls.value).toBe('allow');
+  await fireEvent.change(engine, { target: { value: 'mysql' } });
+  expect(tls.value).toBe('off');
+  await fireEvent.change(engine, { target: { value: 'sqlserver' } });
+  expect(screen.getByText('Upstream SQL Server')).toBeTruthy();
+  expect(screen.getByText(/named instance/)).toBeTruthy();
+  expect(screen.getByText(/^Server=127\.0\.0\.1,14331;Database=DATABASE;/)).toBeTruthy();
+  await fireEvent.click(screen.getByRole('button', { name: 'Save and start' }));
+  await vi.waitFor(() => expect(saved).toHaveLength(1));
+  expect(saved[0]).toMatchObject({
+    engine: 'sqlserver',
+    bindPort: 14331,
+    upstreamPort: 1433,
+    clientTls: 'allow',
+  });
+});
+
+test('changing the engine of a saved listener keeps its client TLS', async () => {
+  render(ListenerForm, { def, running: false, onclose: vi.fn() });
+  await fireEvent.change(screen.getByLabelText('Database engine'), {
+    target: { value: 'sqlserver' },
+  });
+  const tls = screen.getByLabelText<HTMLSelectElement>('Encrypt connections from your apps');
+  expect(tls.value).toBe('off');
+});
+
+test('says when the server is too old for SQL Server', () => {
+  remote.connected = {
+    id: 1,
+    name: 'team',
+    url: 'https://team:7420',
+    version: '0.7.0',
+    engines: ['postgres', 'mysql'],
+    caller: { name: 'ann', role: 'admin' },
+  };
+  render(ListenerForm, { def, running: false, onclose: vi.fn() });
+  remote.connected = null;
+  expect(screen.getByText(/This server runs QueryTap 0\.7\.0\. Update the server/)).toBeTruthy();
 });

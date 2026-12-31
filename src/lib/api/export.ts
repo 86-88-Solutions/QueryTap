@@ -1,5 +1,5 @@
 import { call } from './transport.svelte';
-import type { QueryFilter } from './queries';
+import type { QueryFilter, QueryRecord } from './queries';
 
 export type ExportFormat = 'json' | 'csv' | 'markdown';
 
@@ -18,6 +18,6 @@ export const exportApi = {
     fileName: string,
     password: string | null = null,
   ) => call<string>('export_log', { filter, ids, format, fileName, password }),
-  inlineParams: (sql: string, params: (string | null)[]) =>
-    call<string>('inline_params', { sql, params }),
+  inlineParams: ({ sql, params, paramNames }: QueryRecord) =>
+    call<string>('inline_params', { sql, params, names: paramNames ?? [] }),
 };

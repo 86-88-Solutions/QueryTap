@@ -19,6 +19,8 @@ export type QueryRecord = {
   durationUs: number;
   sql: string;
   params: (string | null)[];
+  /** The name of each parameter, such as `@id`. Empty for engines that number them. */
+  paramNames?: string[];
   rows: number | null;
   response: QueryResponse | null;
   command: string | null;

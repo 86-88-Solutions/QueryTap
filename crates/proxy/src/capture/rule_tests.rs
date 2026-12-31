@@ -182,6 +182,7 @@ fn drop_rules_drop_the_statement_on_capture_only() {
         Engine::Postgres,
         "select 'a' /* No-Capture */ where x = $1",
         vec![Some("b".into())],
+        &[],
         None,
     );
     assert_eq!(sql, "select '***' /* No-Capture */ where x = $1");
@@ -357,4 +358,40 @@ fn a_column_drop_rule_drops_a_statement_whose_parameters_are_not_kept() {
         vec![Some("1234".into())],
     );
     assert!(trace.dropped);
+}
+
+#[test]
+fn sql_server_parameters_mask_by_name() {
+    let capture = Capture::new(
+        CaptureLevel::Parameters,
+        &with_rules(vec![rule(
+            Match::ColumnEquals("email".into()),
+            Action::Mask,
+        )]),
+    )
+    .unwrap();
+    let sql = "select id from users where id = @id and [email] = @mail";
+    let values = || vec![Some("a@b.com".into()), Some("7".into())];
+    let masked = vec![Some(MASK.to_owned()), Some("7".into())];
+    let names = ["@mail".to_owned(), "@id".into()];
+
+    let (_, params, _) = capture.remask(Engine::SqlServer, sql, values(), &names, None);
+    assert_eq!(params, masked);
+    let (_, params, _) = capture
+        .rewrite(Engine::SqlServer, sql, values(), &names, None)
+        .unwrap();
+    assert_eq!(params, masked);
+
+    // The test box takes values in the order the statement names them.
+    let trace = capture.trace(
+        Engine::SqlServer,
+        sql,
+        vec![Some("7".into()), Some("a@b.com".into())],
+    );
+    assert_eq!(trace.params, [Some("7".into()), Some(MASK.into())]);
+
+    assert_eq!(
+        capture.mask_sql("update users set x = 1 where [email] = 'a@b.com'"),
+        "update users set x = 1 where [email] = '***'"
+    );
 }

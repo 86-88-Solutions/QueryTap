@@ -66,24 +66,26 @@ impl Store {
         let last = self
             .conn
             .query_row(
-                "select id, sql, params from queries where connection = ? order by id desc limit 1",
+                "select id, sql, params, param_names from queries where connection = ? order by id desc limit 1",
                 [connection],
                 |r| {
                     Ok((
                         r.get::<_, i64>(0)?,
                         r.get::<_, String>(1)?,
                         r.get::<_, String>(2)?,
+                        r.get::<_, String>(3)?,
                     ))
                 },
             )
             .optional()?;
         Ok(Some(match last {
-            Some((id, sql, params)) => {
+            Some((id, sql, params, names)) => {
                 let params: Vec<Option<String>> = serde_json::from_str(&params)?;
+                let names: Vec<String> = serde_json::from_str(&names)?;
                 Mapped {
                     connection,
                     query_id: Some(id),
-                    sql: Some(inline_params(&sql, &params)),
+                    sql: Some(inline_params(&sql, &params, &names)),
                 }
             }
             None => Mapped {
@@ -99,7 +101,7 @@ impl Store {
         let found = self
             .conn
             .query_row(
-                "select id, sql, params from queries where connection = ? and started_at = ?
+                "select id, sql, params, param_names from queries where connection = ? and started_at = ?
                  order by id desc limit 1",
                 params![connection, started_at_ms],
                 |r| {
@@ -107,14 +109,16 @@ impl Store {
                         r.get::<_, i64>(0)?,
                         r.get::<_, String>(1)?,
                         r.get::<_, String>(2)?,
+                        r.get::<_, String>(3)?,
                     ))
                 },
             )
             .optional()?;
         found
-            .map(|(id, sql, params)| {
+            .map(|(id, sql, params, names)| {
                 let params: Vec<Option<String>> = serde_json::from_str(&params)?;
-                Ok((id, inline_params(&sql, &params)))
+                let names: Vec<String> = serde_json::from_str(&names)?;
+                Ok((id, inline_params(&sql, &params, &names)))
             })
             .transpose()
     }

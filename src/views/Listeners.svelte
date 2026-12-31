@@ -1,7 +1,8 @@
 <script lang="ts">
   import { listen } from '@tauri-apps/api/event';
   import { onDestroy, onMount } from 'svelte';
-  import { api, can, type Engine, type ListenerDef, type ListenerStatus } from '../lib/api';
+  import { api, can, type ListenerDef, type ListenerStatus } from '../lib/api';
+  import { connectionStrings, engines, freePort } from '../lib/engines';
   import ListenerForm from './ListenerForm.svelte';
 
   let listeners = $state<ListenerStatus[]>([]);
@@ -11,6 +12,7 @@
   const refresh = async () => (listeners = await api.listeners());
   const running = $derived(listeners.filter((l) => l.state === 'running'));
   const connections = $derived(running.reduce((sum, l) => sum + l.connections, 0));
+  const taken = $derived(listeners.map((l) => l.bindPort));
   const example = $derived(running[0] ?? listeners[0]);
 
   const timer = setInterval(refresh, 2000);
@@ -35,13 +37,12 @@
   }
 
   function add() {
-    const port = Math.max(6542, ...listeners.map((l) => l.bindPort)) + 1;
     editing = {
       id: 0,
       name: '',
       engine: 'postgres',
       bindHost: '127.0.0.1',
-      bindPort: port,
+      bindPort: freePort('postgres', taken),
       upstreamHost: 'localhost',
       upstreamPort: 5432,
       autoStart: true,
@@ -57,10 +58,6 @@
     };
   }
 
-  function engineName(engine: Engine) {
-    return engine === 'mysql' ? 'MySQL' : 'PostgreSQL';
-  }
-
   function host(h: string) {
     return h.includes(':') ? `[${h}]` : h;
   }
@@ -69,6 +66,7 @@
 {#if editing}
   <ListenerForm
     def={editing}
+    {taken}
     running={listeners.some((l) => l.id === editing?.id && l.state === 'running')}
     onclose={() => {
       editing = null;
@@ -137,7 +135,7 @@
             {#each listeners as l (l.id)}
               <tr>
                 <td class="name">{l.name}</td>
-                <td>{engineName(l.engine)}</td>
+                <td>{engines[l.engine]?.name ?? l.engine}</td>
                 <td class="mono">{host(l.bindHost)}:{l.bindPort}</td>
                 <td class="mono">{host(l.upstreamHost)}:{l.upstreamPort}</td>
                 <td>
@@ -168,7 +166,9 @@
                       Start
                     </button>
                   {/if}
-                  {#if can('admin')}
+                  {#if can('admin') && !engines[l.engine]}
+                    <span class="muted">Update the app to edit</span>
+                  {:else if can('admin')}
                     <button class="small" onclick={() => (editing = { ...l })}>Edit</button>
                   {/if}
                 </td>
@@ -178,20 +178,16 @@
         </table>
       </div>
 
-      {#if example}
+      {#if example && engines[example.engine]}
         <section class="panel hint">
           <h2>Point your app at a listener</h2>
           <p class="muted">
             Change only the host and port in your app's connection string. Credentials pass through
             to the database unchanged.
           </p>
-          <code>
-            {example.engine === 'mysql'
-              ? 'mysql'
-              : 'postgres'}://USER:PASSWORD@{example.bindHost === '0.0.0.0'
-              ? '127.0.0.1'
-              : host(example.bindHost)}:{example.bindPort}/DATABASE
-          </code>
+          {#each connectionStrings(example.engine, example.bindHost, example.bindPort) as { client, text } (client)}
+            <code>{text}</code>
+          {/each}
         </section>
       {/if}
     {/if}

@@ -234,7 +234,8 @@ fn fills_hourly_totals_when_upgrading() {
         store
             .conn
             .execute_batch(
-                "drop table query_stats_hourly;
+                "alter table queries drop column param_names;
+                 drop table query_stats_hourly;
                  drop table client_certs;
                  drop index tokens_old_hash;
                  alter table tokens drop column last_used_from;
@@ -277,7 +278,8 @@ fn five_million_queries() {
         store
             .conn
             .execute_batch(&format!(
-                "drop table query_stats_hourly; pragma user_version = 14;
+                "alter table queries drop column param_names;
+                 drop table query_stats_hourly; pragma user_version = 14;
                  with recursive n(i) as (select 0 union all select i + 1 from n where i < 4999999)
                  insert into queries
                    (listener, connection, started_at, duration_us, sql, params, protocol, fingerprint, rows)

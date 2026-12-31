@@ -140,7 +140,7 @@ impl Store {
     /// bound values written in, ready to plan again.
     pub fn latest_plan_sql(&self, listener: u64) -> Result<HashMap<String, String>> {
         let mut stmt = self.conn.prepare(
-            "select h.fingerprint, q.sql, q.params from plan_history h
+            "select h.fingerprint, q.sql, q.params, q.param_names from plan_history h
              join queries q on q.id = h.query_id
              where h.listener = ?1 and h.id = (
                  select max(id) from plan_history
@@ -151,12 +151,14 @@ impl Store {
                 r.get::<_, String>(0)?,
                 r.get::<_, String>(1)?,
                 r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
             ))
         })?;
         rows.map(|row| {
-            let (fingerprint, sql, params) = row?;
+            let (fingerprint, sql, params, names) = row?;
             let params: Vec<Option<String>> = serde_json::from_str(&params)?;
-            Ok((fingerprint, crate::inline_params(&sql, &params)))
+            let names: Vec<String> = serde_json::from_str(&names)?;
+            Ok((fingerprint, crate::inline_params(&sql, &params, &names)))
         })
         .collect()
     }

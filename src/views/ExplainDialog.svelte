@@ -45,7 +45,7 @@
       .planHistory(query.id)
       .then((list) => (history = list ?? []))
       .catch(() => undefined);
-    sql = await api.inlineParams(query.sql, query.params);
+    sql = await api.inlineParams(query);
     const login = await api.explainLogin(query.connection).catch(() => undefined);
     user = login?.user ?? '';
     database = login?.database ?? '';

@@ -96,6 +96,6 @@ async fn remote_name(remote: &crate::remote::Remote) -> String {
 }
 
 #[tauri::command]
-pub fn inline_params(sql: String, params: Vec<Option<String>>) -> String {
-    querytap_store::inline_params(&sql, &params)
+pub fn inline_params(sql: String, params: Vec<Option<String>>, names: Vec<String>) -> String {
+    querytap_store::inline_params(&sql, &params, &names)
 }

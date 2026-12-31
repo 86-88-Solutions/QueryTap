@@ -9,6 +9,7 @@ pub mod tls;
 use std::sync::Arc;
 use std::time::Duration;
 
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, State};
@@ -19,6 +20,8 @@ use crate::state::AppState;
 const SETTINGS_KEY: &str = "servers";
 /// The API major version this app speaks.
 const API_VERSION: u64 = 1;
+/// The database engines this app shows, for the server.
+const ENGINES: &str = "postgres,mysql,sqlserver";
 const TIMEOUT: Duration = Duration::from_secs(30);
 /// Tells the window that the mode, the server or the caller changed.
 pub const SERVER_EVENT: &str = "server-changed";
@@ -137,6 +140,8 @@ pub struct Connection {
     credential: Arc<Mutex<Credential>>,
     caller: Caller,
     version: String,
+    /// The database engines the server accepts.
+    engines: Vec<String>,
     events: tauri::async_runtime::JoinHandle<()>,
 }
 
@@ -207,6 +212,10 @@ fn client(
         .timeout(TIMEOUT)
         .redirect(reqwest::redirect::Policy::none())
         .user_agent(concat!("QueryTap/", env!("CARGO_PKG_VERSION")))
+        .default_headers(HeaderMap::from_iter([(
+            HeaderName::from_static("querytap-engines"),
+            HeaderValue::from_static(ENGINES),
+        )]))
         .build()
         .map_err(|e| e.to_string())
 }
@@ -321,6 +330,8 @@ pub struct Connected {
     name: String,
     url: String,
     version: String,
+    /// The database engines the server accepts.
+    engines: Vec<String>,
     caller: Caller,
 }
 
@@ -331,6 +342,7 @@ impl Connection {
             name: self.profile.name.clone(),
             url: self.profile.url.clone(),
             version: self.version.clone(),
+            engines: self.engines.clone(),
             caller: self.caller.clone(),
         }
     }
@@ -524,6 +536,7 @@ pub async fn connect_server(
         credential,
         caller,
         version: info["version"].as_str().unwrap_or_default().to_owned(),
+        engines: serde_json::from_value(info["engines"].take()).unwrap_or_default(),
         events,
     };
     let view = conn.view();

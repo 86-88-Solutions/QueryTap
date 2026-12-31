@@ -36,6 +36,8 @@ export type ConnectedServer = {
   name: string;
   url: string;
   version: string;
+  /** The database engines the server accepts. */
+  engines: string[];
   caller: { name: string; role: Role };
 };
 

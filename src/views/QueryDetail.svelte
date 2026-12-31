@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, type Plan, type QueryRecord, can } from '../lib/api';
+  import { api, type Engine, type Plan, type QueryRecord, can } from '../lib/api';
   import { formatCount, formatDuration, formatTime } from '../lib/format';
   import { ruleTitle } from '../lib/rules';
   import { prettySql } from '../lib/sql';
@@ -10,12 +10,14 @@
   let {
     query,
     listenerName,
+    engine,
     onconnection,
     onexplain,
     ontag,
   }: {
     query: QueryRecord;
     listenerName: string;
+    engine?: Engine;
     onconnection: (id: number) => void;
     onexplain: () => void;
     ontag: (tag: string) => void;
@@ -33,7 +35,7 @@
 
   let copied = $state(false);
   let copiedInlined = $state(false);
-  const sql = $derived(prettySql(query.sql));
+  const sql = $derived(prettySql(query.sql, engine));
 
   async function copy() {
     await navigator.clipboard.writeText(query.sql);
@@ -42,7 +44,7 @@
   }
 
   async function copyInlined() {
-    await navigator.clipboard.writeText(await api.inlineParams(query.sql, query.params));
+    await navigator.clipboard.writeText(await api.inlineParams(query));
     copiedInlined = true;
     setTimeout(() => (copiedInlined = false), 1500);
   }
@@ -132,7 +134,7 @@
       <tbody>
         {#each query.params as value, i (i)}
           <tr>
-            <th scope="row">${i + 1}</th>
+            <th scope="row">{query.paramNames?.[i] ?? `$${i + 1}`}</th>
             <td class="mono">
               {#if value === null}<span class="muted">NULL</span>{:else}{value}{/if}
             </td>

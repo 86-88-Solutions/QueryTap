@@ -14,6 +14,7 @@ const connected = {
     name: 'test server',
     url: 'http://127.0.0.1:7420',
     version: '0.5.0',
+    engines: ['postgres', 'mysql', 'sqlserver'],
     caller: { name: 'test', role: 'admin' },
   },
 };
