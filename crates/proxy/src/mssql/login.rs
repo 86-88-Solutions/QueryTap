@@ -1,6 +1,6 @@
 //! The prelogin and login messages that open a connection.
 
-use super::packet::{HEADER, RESPONSE, Reader, encode, utf16};
+use super::packet::{HEADER, LOGIN7, PRELOGIN, RESPONSE, Reader, encode, utf16};
 
 const VERSION: u8 = 0;
 const ENCRYPTION: u8 = 1;
@@ -62,6 +62,13 @@ pub fn use_classic_version(login: &mut [u8]) {
     }
 }
 
+/// The prelogin message of QueryTap's own connections.
+pub fn prelogin() -> Vec<u8> {
+    let mut payload = vec![VERSION, 0, 11, 0, 6, ENCRYPTION, 0, 17, 0, 1, TERMINATOR];
+    payload.extend_from_slice(&[0, 0, 0, 0, 0, 0, OFF]);
+    encode(PRELOGIN, &payload)
+}
+
 /// A server's prelogin answer without encryption, for when there is no server to ask.
 pub fn prelogin_answer() -> Vec<u8> {
     let mut payload = vec![VERSION, 0, 11, 0, 6, ENCRYPTION, 0, 17, 0, 1, TERMINATOR];
@@ -88,6 +95,58 @@ pub fn error_response(number: u32, message: &str) -> Vec<u8> {
     // DONE with the error flag.
     payload.extend_from_slice(&[0xFD, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     encode(RESPONSE, &payload)
+}
+
+/// A SQL login, and the name the session shows on the server.
+#[derive(Clone, Copy)]
+pub struct Credentials<'a> {
+    pub user: &'a str,
+    pub password: &'a str,
+    pub database: &'a str,
+    pub application: &'a str,
+}
+
+const LOGIN_SIZE: usize = 94;
+/// Report the database, and fail the login when it does not exist.
+const USE_DATABASE: u8 = 0x20 | 0x40;
+/// Start with the ANSI settings that database drivers use, so plans match theirs.
+const ODBC: u8 = 0x02;
+
+pub fn login_message(server: &str, login: Credentials) -> Vec<u8> {
+    let mut b = vec![0; LOGIN_SIZE];
+    b[4..8].copy_from_slice(&TDS74.to_le_bytes());
+    b[8..12].copy_from_slice(&4096u32.to_le_bytes());
+    b[24] = USE_DATABASE;
+    b[25] = ODBC;
+    // The server hangs up on an offset outside the message, even of an empty field.
+    for (at, text) in [
+        (36, ""),
+        (40, login.user),
+        (44, login.password),
+        (48, login.application),
+        (52, server),
+        (56, ""),
+        (60, ""),
+        (64, ""),
+        (68, login.database),
+        (78, ""),
+        (82, ""),
+        (86, ""),
+    ] {
+        let start = b.len() as u16;
+        let mut bytes: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        if at == 44 {
+            for byte in &mut bytes {
+                *byte = byte.rotate_left(4) ^ 0xA5;
+            }
+        }
+        b[at..at + 2].copy_from_slice(&start.to_le_bytes());
+        b[at + 2..at + 4].copy_from_slice(&((bytes.len() / 2) as u16).to_le_bytes());
+        b.extend(bytes);
+    }
+    let len = b.len() as u32;
+    b[..4].copy_from_slice(&len.to_le_bytes());
+    encode(LOGIN7, &b)
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -119,7 +178,6 @@ pub fn parse_login(payload: &[u8]) -> Login {
 
 #[cfg(test)]
 mod tests {
-    use super::super::packet::PRELOGIN;
     use super::*;
 
     #[test]
@@ -148,6 +206,27 @@ mod tests {
             use_classic_version(&mut login);
             assert_eq!(login[HEADER + 4..], u32::to_le_bytes(expected));
         }
+    }
+
+    #[test]
+    fn writes_a_login() {
+        let message = login_message(
+            "db",
+            Credentials {
+                user: "app",
+                password: "a",
+                database: "shop",
+                application: "QueryTap",
+            },
+        );
+        let payload = &message[HEADER..];
+        assert_eq!(payload[..4], (payload.len() as u32).to_le_bytes());
+        let login = parse_login(payload);
+        assert_eq!(login.user.as_deref(), Some("app"));
+        assert_eq!(login.database.as_deref(), Some("shop"));
+        assert_eq!(login.application.as_deref(), Some("QueryTap"));
+        let at = usize::from(payload[44]);
+        assert_eq!(payload[at..at + 2], [0xB3, 0xA5]);
     }
 
     #[test]

@@ -17,8 +17,9 @@
   } = $props();
 
   const time = $derived(times.get(node));
-  const seqScan = $derived(
-    node.kind === 'Seq Scan' && ((node.rows ?? 0) >= 10000 || (node.totalCost ?? 0) >= 500),
+  const bigScan = $derived(
+    (marks.get(node) ?? []).some((f) => f.kind === 'full_scan') ||
+      (node.kind === 'Seq Scan' && ((node.rows ?? 0) >= 10000 || (node.totalCost ?? 0) >= 500)),
   );
   const factor = $derived(estimateFactor(node));
   const misestimate = $derived(factor !== undefined && factor >= 10);
@@ -36,7 +37,7 @@
     <span class="kind">{node.kind}</span>
     {#if node.relation}<span class="mono">{node.relation}</span>{/if}
     {#if time?.slowest}<span class="pill err">Slowest node</span>{/if}
-    {#if seqScan}<span class="pill warn">Full scan of a big table</span>{/if}
+    {#if bigScan}<span class="pill warn">Full scan of a big table</span>{/if}
     {#if misestimate}<span class="pill warn">Rows underestimated</span>{/if}
     {#each problems as f (f.kind)}
       <span class="pill warn" title={f.detail}>{findingTitle[f.kind] ?? f.kind}</span>

@@ -150,3 +150,26 @@ test('marks the slowest node, sends buffers on PostgreSQL, copies and compares',
   expect(await screen.findByRole('region', { name: 'Past plan' })).toBeTruthy();
   expect(screen.getByText('Index Scan')).toBeTruthy();
 });
+
+test('explains on SQL Server', async () => {
+  const plan: Plan = {
+    analyzed: false,
+    planningMs: 1,
+    executionMs: null,
+    root: node('Clustered Index Scan', { relation: 'orders o', totalCost: 0.417023 }),
+    findings: [
+      { kind: 'full_scan', detail: 'Full scan of orders o.', node: 0 },
+      { kind: 'implicit_conversion', detail: 'Converts a column.', node: 0 },
+    ],
+  };
+  backend(false, plan, (cmd) =>
+    cmd === 'listeners' ? [{ id: 1, name: 'shop', engine: 'sqlserver' }] : undefined,
+  );
+  render(ExplainDialog, { query, listenerName: 'shop', onclose: vi.fn() });
+  await screen.findByText(/SHOWPLAN permission/);
+  await fireEvent.click(screen.getByRole('button', { name: 'Explain' }));
+  await screen.findByText('Clustered Index Scan');
+  expect(screen.getAllByText('Full scan of a big table')).toHaveLength(2);
+  expect(screen.getAllByText('Implicit conversion')).toHaveLength(2);
+  expect(screen.queryByText(/Buffers and I/)).toBeNull();
+});

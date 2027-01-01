@@ -15,6 +15,12 @@ export function formatCount(n: number): string {
   return n.toLocaleString('en-US');
 }
 
+/** A plan's cost. SQL Server counts in fractions, the other engines in hundreds. */
+export function formatCost(cost: number | null): string {
+  if (cost === null) return '–';
+  return String(cost < 10 ? Number(cost.toPrecision(2)) : Math.round(cost));
+}
+
 export function formatDuration(us: number): string {
   if (us < 1000) return `${(us / 1000).toFixed(2)} ms`;
   if (us < 10_000) return `${(us / 1000).toFixed(1)} ms`;

@@ -9,8 +9,9 @@ use super::types::{Large, Place, Type, Value};
 use crate::event::DbError;
 use crate::pg::DecodeError;
 
-/// How much of one large value is kept.
+/// How much of one large value is kept from a client's traffic, and from QueryTap's own queries.
 const MAX_VALUE: usize = 64 << 10;
+const MAX_OWN_VALUE: usize = 64 << 20;
 
 const REDIRECT: u8 = 20;
 const NO_METADATA: u16 = 0xFFFF;
@@ -53,8 +54,9 @@ pub enum Token {
     Output(Option<String>),
     Done(Done),
     Error(DbError),
-    /// The session's state changed. Carries the type of change.
-    Change(u8),
+    /// The session's state changed. Carries the type of change, and the id of a new transaction
+    /// or 0.
+    Change(u8, u64),
     /// The login must go to another server: host and port.
     Redirect(String, u16),
     /// The login succeeded with this protocol version.
@@ -71,6 +73,7 @@ struct Row {
     at: usize,
     nulls: Vec<u8>,
     keep: bool,
+    max_value: usize,
     cells: Vec<Option<String>>,
     large: Option<Large>,
     value: Vec<u8>,
@@ -83,6 +86,8 @@ pub struct Tokens {
     pub features: Features,
     /// How many rows to keep the values of, from the first result set of each call.
     limit: usize,
+    max_value: usize,
+    every_set: bool,
     room: usize,
     in_call: bool,
     packets: Packets,
@@ -96,12 +101,23 @@ impl Tokens {
         Self {
             features,
             limit,
+            max_value: MAX_VALUE,
+            every_set: false,
             room: 0,
             in_call: false,
             packets: Packets::default(),
             buffer: Vec::new(),
             columns: Arc::new([]),
             row: None,
+        }
+    }
+
+    /// Keeps every row of every result set.
+    pub fn keep_all() -> Self {
+        Self {
+            max_value: MAX_OWN_VALUE,
+            every_set: true,
+            ..Self::new(Features::default(), usize::MAX)
         }
     }
 
@@ -175,7 +191,11 @@ impl Tokens {
                     self.columns = self.metadata(r, count)?;
                 }
                 let first = !std::mem::replace(&mut self.in_call, true);
-                self.room = if first { self.limit } else { 0 };
+                self.room = if first || self.every_set {
+                    self.limit
+                } else {
+                    0
+                };
                 out.push(Token::Columns(if self.room > 0 {
                     self.columns.iter().map(|c| c.name.clone()).collect()
                 } else {
@@ -207,7 +227,11 @@ impl Tokens {
                 let body = r.bytes(n.into())?;
                 out.extend(match body {
                     [REDIRECT, new @ ..] => redirect(new).map(|(h, p)| Token::Redirect(h, p)),
-                    _ => body.first().map(|&kind| Token::Change(kind)),
+                    [kind, 8, id @ ..] => {
+                        let id = id.first_chunk().map_or(0, |b| u64::from_le_bytes(*b));
+                        Some(Token::Change(*kind, id))
+                    }
+                    _ => body.first().map(|&kind| Token::Change(kind, 0)),
                 });
             }
             0xAD => {
@@ -223,7 +247,12 @@ impl Tokens {
                 r.short_text()?;
                 r.u8()?;
                 let column = self.column(r, false)?;
-                self.row = Some(Row::new(Arc::new([column]), true, Vec::new(), true));
+                self.row = Some(Row::new(
+                    Arc::new([column]),
+                    true,
+                    Vec::new(),
+                    Some(self.max_value),
+                ));
             }
             0x79 => {
                 r.u32()?;
@@ -268,7 +297,12 @@ impl Tokens {
     fn begin_row(&mut self, nulls: Vec<u8>) {
         let keep = self.room > 0;
         self.room -= usize::from(keep);
-        self.row = Some(Row::new(self.columns.clone(), false, nulls, keep));
+        self.row = Some(Row::new(
+            self.columns.clone(),
+            false,
+            nulls,
+            keep.then_some(self.max_value),
+        ));
     }
 
     fn metadata(&self, r: &mut Reader, count: u16) -> Res<Arc<[Column]>> {
@@ -342,8 +376,11 @@ impl Tokens {
 }
 
 impl Row {
-    fn new(columns: Arc<[Column]>, output: bool, nulls: Vec<u8>, keep: bool) -> Self {
+    /// `max_value` is `None` when nobody wants the values.
+    fn new(columns: Arc<[Column]>, output: bool, nulls: Vec<u8>, max_value: Option<usize>) -> Self {
+        let keep = max_value.is_some();
         Self {
+            max_value: max_value.unwrap_or_default(),
             output,
             cells: Vec::with_capacity(if keep { columns.len() } else { 0 }),
             columns,
@@ -420,7 +457,7 @@ impl Row {
             let left = *left;
             let data = r.bytes(n)?;
             if self.keep {
-                let room = MAX_VALUE.saturating_sub(self.value.len()).min(n);
+                let room = self.max_value.saturating_sub(self.value.len()).min(n);
                 self.value.extend_from_slice(&data[..room]);
                 self.too_large |= room < n;
             }

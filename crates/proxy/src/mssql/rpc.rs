@@ -33,6 +33,8 @@ pub struct Param {
     pub name: String,
     pub value: Option<String>,
     pub output: bool,
+    /// `varchar` or `nvarchar`, for text.
+    pub text_type: Option<&'static str>,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -81,11 +83,14 @@ fn read(r: &mut Reader, call: &mut Call) -> Res<()> {
         }
         let name = r.short_text()?;
         let flags = r.u8()?;
+        let mut text_type = None;
         let value = if r.0.first() == Some(&TABLE) {
             r.u8()?;
             Some(table(r)?)
         } else {
-            Type::parse(r, Place::Request)?.request_value(r)?
+            let kind = Type::parse(r, Place::Request)?;
+            text_type = kind.text_type();
+            kind.request_value(r)?
         };
         if flags & ENCRYPTED != 0 {
             Type::parse(r, Place::Request)?;
@@ -98,6 +103,7 @@ fn read(r: &mut Reader, call: &mut Call) -> Res<()> {
             name,
             value,
             output: flags & BY_REFERENCE != 0,
+            text_type,
         });
     }
 }

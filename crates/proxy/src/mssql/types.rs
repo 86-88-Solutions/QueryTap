@@ -163,6 +163,15 @@ impl Type {
         })
     }
 
+    /// The type of a text value, close enough to write it as a literal.
+    pub fn text_type(self) -> Option<&'static str> {
+        match self.kind {
+            NVARCHAR | NCHAR | NTEXT => Some("nvarchar"),
+            0x27 | 0x2F | 0xA7 | 0xAF | 0x23 => Some("varchar"),
+            _ => None,
+        }
+    }
+
     /// Whether the column description ends with a table name.
     pub fn names_table(self) -> bool {
         self.size == Size::Text

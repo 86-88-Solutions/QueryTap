@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::event::Response;
+use crate::event::{Response, param_name};
 
 mod rules;
 
@@ -302,7 +302,10 @@ impl Capture {
         let (out, mut hidden) = masker.sql(&sql, &toks, blanket, &mut decide);
         // A parameter named after a column holds that column's value, as in `EXEC p @email`.
         for (i, name) in names.iter().enumerate() {
-            if let Some(rule) = masker.rules.column(name.trim_start_matches('@')) {
+            if let Some(rule) = masker
+                .rules
+                .column(param_name(name).trim_start_matches('@'))
+            {
                 let at = hidden.entry(i).or_insert(rule);
                 *at = (*at).min(rule);
             }
@@ -609,7 +612,10 @@ fn tokenize<'a>(sql: &'a str, dialect: Dialect, names: &[String]) -> Vec<Tok<'a>
                     i += 1;
                 }
                 let name = &sql[start..i];
-                match names.iter().position(|n| n.eq_ignore_ascii_case(name)) {
+                match names
+                    .iter()
+                    .position(|n| param_name(n).eq_ignore_ascii_case(name))
+                {
                     Some(n) => Kind::Param(n + 1),
                     None => Kind::Word,
                 }

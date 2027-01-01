@@ -6,6 +6,7 @@ mod compare;
 mod findings;
 pub mod indexes;
 mod locks;
+mod mssql;
 mod mysql;
 mod plan;
 mod postgres;
@@ -132,7 +133,7 @@ pub async fn explain(
     let mut plan = match engine {
         Engine::Postgres => postgres::explain(target, sql, analyze, buffers, writes).await,
         Engine::MySql => mysql::explain(target, sql, analyze, writes).await,
-        Engine::SqlServer => Err(Error::sql_server()),
+        Engine::SqlServer => mssql::explain(target, sql, analyze).await,
     }?;
     plan.findings = findings(&plan);
     indexes::check_findings(engine, target, &mut plan.findings).await;

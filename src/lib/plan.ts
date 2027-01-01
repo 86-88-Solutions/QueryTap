@@ -76,6 +76,9 @@ export const findingTitle: Record<PlanFindingKind, string> = {
   filesort: 'Filesort',
   temporary_table: 'Temporary table',
   join_without_index: 'Join without an index',
+  key_lookup: 'Many key lookups',
+  tempdb_spill: 'Spilled to tempdb',
+  implicit_conversion: 'Implicit conversion',
 };
 
 /** The nodes in the order findings count them: root first, then each child in order. */

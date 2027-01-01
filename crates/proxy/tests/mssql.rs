@@ -251,7 +251,7 @@ async fn captures_parameters_and_procedures() {
             .unwrap();
         let q = proxy.query(sql).await;
         assert_eq!(q.params, [Some("41".into()), Some("bob".into()), None]);
-        assert_eq!(q.param_names, ["@P1", "@P2", "@P3"]);
+        assert_eq!(q.param_names, ["@P1", "@P2 nvarchar", "@P3"]);
         assert_eq!(q.rows, Some(1));
 
         // Handles from the server's own answers, through nested procedures.

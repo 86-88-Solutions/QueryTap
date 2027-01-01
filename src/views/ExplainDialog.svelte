@@ -5,8 +5,8 @@
 
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api, type Plan, type PlanEntry, type QueryRecord } from '../lib/api';
-  import { formatDuration, formatTime } from '../lib/format';
+  import { api, type Engine, type Plan, type PlanEntry, type QueryRecord } from '../lib/api';
+  import { formatCost, formatDuration, formatTime } from '../lib/format';
   import { nodeTimes, planText } from '../lib/plan';
   import AskAiButton from './AskAiButton.svelte';
   import PlanTree from './PlanTree.svelte';
@@ -27,7 +27,7 @@
   let busy = $state(false);
   let failure = $state('');
   let plan = $state<Plan>();
-  let postgres = $state(false);
+  let engine = $state<Engine>();
   let buffers = $state(false);
   let copied = $state('');
   let history = $state<PlanEntry[]>([]);
@@ -39,7 +39,7 @@
   onMount(async () => {
     void api
       .listeners()
-      .then((ls) => (postgres = ls?.find((l) => l.id === query.listener)?.engine === 'postgres'))
+      .then((ls) => (engine = ls?.find((l) => l.id === query.listener)?.engine))
       .catch(() => undefined);
     void api
       .planHistory(query.id)
@@ -71,7 +71,7 @@
         password,
         sql,
         analyze,
-        buffers: analyze && postgres && buffers,
+        buffers: analyze && engine === 'postgres' && buffers,
         confirmWrites: confirmed,
       });
     } catch (e) {
@@ -100,7 +100,7 @@
   const summary = (p: Plan) =>
     [
       p.executionMs !== null ? `execution ${formatDuration(p.executionMs * 1000)}` : '',
-      p.root.totalCost !== null ? `cost ${Math.round(p.root.totalCost)}` : '',
+      p.root.totalCost !== null ? `cost ${formatCost(p.root.totalCost)}` : '',
     ]
       .filter(Boolean)
       .join(' · ');
@@ -130,6 +130,7 @@
     <p class="muted">
       QueryTap connects to the upstream database with this login. The password stays in memory until
       you close the app.
+      {#if engine === 'sqlserver'}Use a SQL login that has the SHOWPLAN permission.{/if}
     </p>
     {#if writes}
       <div class="warning" role="alert">
@@ -154,7 +155,7 @@
       >
         Explain analyze
       </button>
-      {#if postgres}
+      {#if engine === 'postgres'}
         <label class="inline">
           <input type="checkbox" bind:checked={buffers} /> Buffers and I/O timing
         </label>
@@ -181,7 +182,7 @@
               <option value={undefined}>Compare with a past plan…</option>
               {#each history as e (e.id)}
                 <option value={e.id}>
-                  {formatTime(e.atMs)} · cost {e.cost === null ? '–' : Math.round(e.cost)}
+                  {formatTime(e.atMs)} · cost {formatCost(e.cost)}
                   {e.worse ? ' · worse' : ''}
                 </option>
               {/each}
