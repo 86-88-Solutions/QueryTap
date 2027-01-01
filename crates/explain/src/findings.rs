@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::mssql::plan as mssql;
 use crate::plan::{cost, full_scan, indexed, rows_examined};
-use crate::suggest::{IndexSuggestion, suggest_index};
+use crate::suggest::{IndexSuggestion, suggest_include, suggest_index};
 use crate::{Engine, Plan, PlanNode};
 
 /// A sequential scan reads the whole table whatever its filter keeps, so the rows it returns say
@@ -152,7 +152,15 @@ pub fn findings(plan: &Plan) -> Vec<Finding> {
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
     if let Some(n) = scan {
-        let index = suggest_index(plan.engine, n, &nodes);
+        let missing = n.table.as_ref().and_then(|t| {
+            plan.missing_indexes
+                .iter()
+                .find(|m| m.index.table == t.name && m.index.schema == t.schema)
+        });
+        let index = match missing {
+            Some(m) => Some(m.index.clone()),
+            None => suggest_index(plan.engine, n, &nodes),
+        };
         let suggestion = index.as_ref().map(|i| i.sql(plan.engine));
         let mut detail = format!(
             "Full scan of {}, cost {}, about {} rows returned.",
@@ -162,6 +170,12 @@ pub fn findings(plan: &Plan) -> Vec<Finding> {
         );
         if let Some(sql) = &suggestion {
             detail.push_str(&format!(" Suggested index: {sql}"));
+        }
+        if let Some(m) = missing {
+            detail.push_str(&format!(
+                " SQL Server expects it to cut the cost by {}%.",
+                count(m.impact)
+            ));
         }
         found.push(Finding {
             kind: Kind::FullScan,
@@ -198,12 +212,19 @@ pub fn findings(plan: &Plan) -> Vec<Finding> {
             Engine::MySql => mysql_problem(n),
             Engine::SqlServer => sql_server_problem(n),
         };
-        if let Some((kind, detail)) = problem {
+        if let Some((kind, mut detail)) = problem {
+            let index = (kind == Kind::KeyLookup)
+                .then(|| suggest_include(n, &nodes))
+                .flatten();
+            let suggestion = index.as_ref().map(|i| i.sql(plan.engine));
+            if let Some(sql) = &suggestion {
+                detail.push_str(&format!(" Suggested index: {sql}"));
+            }
             found.push(Finding {
                 kind,
                 detail,
-                suggestion: None,
-                index: None,
+                suggestion,
+                index,
                 node: i,
             });
         }
@@ -333,7 +354,7 @@ fn sql_server_problem(n: &PlanNode) -> Option<(Kind, String)> {
             .or_else(|| detail_number(n, mssql::EXECUTIONS))
             .filter(|r| *r >= MANY_LOOKUPS)?;
         let missing = detail(n, mssql::OUTPUT)
-            .map(|c| format!(" The index lacks {c}: add them with INCLUDE."))
+            .map(|c| format!(" The index lacks {c}."))
             .unwrap_or_default();
         return Some((
             Kind::KeyLookup,
@@ -451,6 +472,7 @@ mod tests {
             planning_ms: None,
             execution_ms: None,
             findings: Vec::new(),
+            missing_indexes: Vec::new(),
         }
     }
 

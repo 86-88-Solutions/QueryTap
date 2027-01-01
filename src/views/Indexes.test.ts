@@ -128,3 +128,16 @@ test('asks AI about one suggestion by its table and columns', async () => {
     },
   ]);
 });
+
+test('offers to extend an index that lacks only included columns', async () => {
+  const sql = 'CREATE INDEX [i] ON [dbo].[orders] ([status]) INCLUDE ([total]);';
+  const include = { ...advice, columns: ['Status'], include: ['total'], sql };
+  mockIPC((cmd) => {
+    if (cmd === 'listeners') return [{ id: 1, name: 'Primary' }];
+    if (cmd === 'index_suggestions')
+      return { suggestions: [include], covered: [], checked: true, checkError: null };
+  });
+  render(Indexes, { onshow: vi.fn() });
+  expect(await screen.findByText(sql)).toBeTruthy();
+  expect(screen.getByText(/Add the included columns to that index instead/)).toBeTruthy();
+});

@@ -2,14 +2,20 @@
 
 use roxmltree::{Document, Node};
 
-use crate::{Detail, Engine, Plan, PlanNode, TableRef};
+use crate::plan::MissingIndex;
+use crate::suggest::{MAX_COLUMNS, MAX_INCLUDE};
+use crate::{Detail, Engine, IndexSuggestion, Plan, PlanNode, TableRef};
 
+pub const SEEK: &str = "Seek Predicate";
 pub const PREDICATE: &str = "Predicate";
 pub const EXECUTIONS: &str = "Estimated Executions";
 pub const SPILL: &str = "Spill";
 pub const CONVERSION: &str = "Implicit Conversion";
 pub const OUTPUT: &str = "Output Columns";
 pub const LOOKUPS: [&str; 2] = ["Key Lookup", "RID Lookup"];
+
+/// A sort that keeps the first rows only.
+pub const TOP_SORT: &str = "Sort (TopN Sort)";
 
 /// Operators whose logical operation says what they are for, such as the type of join.
 const NAMED_BY_LOGIC: [&str; 6] = [
@@ -285,7 +291,7 @@ fn node(op: Node, repeated: bool) -> Option<PlanNode> {
     let plain = |n: f64| format!("{n:.0}");
     let details = [
         ("Index Name", name("Index")),
-        ("Seek Predicate", text("SeekPredicates", seek)),
+        (SEEK, text("SeekPredicates", seek)),
         (PREDICATE, find("Predicate").and_then(expression)),
         (crate::plan::ROWS_EXAMINED, read.map(plain)),
         ("Sort Key", text("OrderBy", sort_key)),
@@ -362,7 +368,51 @@ fn mark_conversion(root: &mut PlanNode, text: &str) {
     }
 }
 
+/// The server lists every column to compare with `=`, then those of ranges, then the rest the
+/// query reads. An index can search one range only.
+fn missing_indexes(query: Node) -> Vec<MissingIndex> {
+    let mut out = Vec::new();
+    for group in query.descendants().filter(|n| is(*n, "MissingIndexGroup")) {
+        let impact = number(group, "Impact").unwrap_or_default();
+        for index in group.children().filter(|n| is(*n, "MissingIndex")) {
+            let of = |usage: &str| -> Vec<String> {
+                index
+                    .children()
+                    .filter(|g| g.attribute("Usage") == Some(usage))
+                    .flat_map(|g| g.children())
+                    .filter_map(|c| c.attribute("Name").map(unquote))
+                    .collect()
+            };
+            let Some(table) = index.attribute("Table").map(unquote) else {
+                continue;
+            };
+            let mut columns = of("EQUALITY");
+            let mut include = columns.split_off(columns.len().min(MAX_COLUMNS));
+            let mut ranges = of("INEQUALITY");
+            if columns.len() < MAX_COLUMNS && !ranges.is_empty() {
+                columns.push(ranges.remove(0));
+            }
+            include.extend(ranges);
+            include.extend(of("INCLUDE"));
+            if include.len() > MAX_INCLUDE {
+                include.clear();
+            }
+            out.push(MissingIndex {
+                index: IndexSuggestion {
+                    schema: index.attribute("Schema").map(unquote),
+                    table,
+                    columns,
+                    include,
+                },
+                impact,
+            });
+        }
+    }
+    out
+}
+
 struct Statement {
+    missing_indexes: Vec<MissingIndex>,
     root: PlanNode,
     planning_ms: Option<f64>,
     execution_ms: Option<f64>,
@@ -404,6 +454,7 @@ fn statement(query: Node) -> Option<Statement> {
         .and_then(|t| number(t, "ElapsedTime"))
         .or(root.actual_ms);
     Some(Statement {
+        missing_indexes: missing_indexes(query),
         planning_ms: number(query, "CompileTime"),
         execution_ms,
         root,
@@ -440,6 +491,10 @@ pub fn parse(documents: &[&str]) -> Option<Plan> {
     let analyzed = found.iter().any(|s| s.root.actual_rows.is_some());
     let planning_ms = total(found.iter().map(|s| s.planning_ms));
     let execution_ms = total(found.iter().map(|s| s.execution_ms));
+    let missing_indexes = found
+        .iter_mut()
+        .flat_map(|s| std::mem::take(&mut s.missing_indexes))
+        .collect();
     let root = if found.len() > 1 {
         PlanNode {
             kind: "Batch".into(),
@@ -465,6 +520,7 @@ pub fn parse(documents: &[&str]) -> Option<Plan> {
         engine: Engine::SqlServer,
         server_version: version,
         findings: Vec::new(),
+        missing_indexes,
     })
 }
 

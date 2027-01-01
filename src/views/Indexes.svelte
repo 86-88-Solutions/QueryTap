@@ -52,6 +52,9 @@
   const cost = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 0 });
   const change = (before: number, after: number) =>
     before ? `${Math.round(((after - before) / before) * 100)}%` : '–';
+  /** The existing index lacks only the included columns. */
+  const sameKey = (a: IndexAdvice) =>
+    a.columns.every((c, i) => c.toLowerCase() === a.overlapping?.columns[i]?.toLowerCase());
   const shapeCost = (a: IndexAdvice, fingerprint: string) =>
     a.whatIf?.shapes.find((s) => s.fingerprint === fingerprint);
 </script>
@@ -60,8 +63,8 @@
   <div>
     <h1>Indexes</h1>
     <p class="muted">
-      Indexes that would help the full scans in kept plans, by table. QueryTap shows the SQL and
-      never creates an index.
+      Indexes that would help the full scans and key lookups in kept plans, by table. QueryTap shows
+      the SQL and never creates an index.
     </p>
   </div>
   <div class="filters">
@@ -151,8 +154,12 @@
             {#if a.overlapping}
               <p class="muted">
                 The existing index <span class="mono">{a.overlapping.name}</span>
-                ({a.overlapping.columns.join(', ')}) starts with the same column but does not cover
-                the others.
+                ({a.overlapping.columns.join(', ')})
+                {#if sameKey(a)}
+                  finds the same rows. Add the included columns to that index instead.
+                {:else}
+                  starts with the same column but does not cover the others.
+                {/if}
               </p>
             {/if}
             <ul class="shapes">

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::findings::{Finding, Kind};
 use crate::mysql::client::Client as MySqlClient;
-use crate::suggest::IndexSuggestion;
+use crate::suggest::{IndexSuggestion, MAX_INCLUDE, quote_mssql};
 use crate::{Engine, Error, Target};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -18,28 +18,42 @@ pub struct ExistingIndex {
     pub name: String,
     /// In index order. An expression shows as `(expression)`.
     pub columns: Vec<String>,
+    /// Other columns it stores. A clustered index stores them all.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub include: Vec<String>,
 }
 
 fn same(a: &str, b: &str) -> bool {
     a.eq_ignore_ascii_case(b)
 }
 
-/// The existing index that already serves `suggestion`: its leading columns are the suggested
-/// ones, in order.
+/// Whether the leading columns of an index are the suggested ones, in order.
+fn same_key(existing: &ExistingIndex, suggestion: &IndexSuggestion) -> bool {
+    existing.columns.len() >= suggestion.columns.len()
+        && existing
+            .columns
+            .iter()
+            .zip(&suggestion.columns)
+            .all(|(a, b)| same(a, b))
+}
+
+/// The existing index that already serves `suggestion`: it has the key, and every column the
+/// suggestion includes.
 pub fn covering<'a>(
     existing: &'a [ExistingIndex],
     suggestion: &IndexSuggestion,
 ) -> Option<&'a ExistingIndex> {
     existing.iter().find(|e| {
-        e.columns.len() >= suggestion.columns.len()
-            && e.columns
+        same_key(e, suggestion)
+            && suggestion
+                .include
                 .iter()
-                .zip(&suggestion.columns)
-                .all(|(a, b)| same(a, b))
+                .all(|c| e.columns.iter().chain(&e.include).any(|have| same(have, c)))
     })
 }
 
-/// An existing index that starts with the same column as `suggestion` but does not cover it.
+/// An existing index that starts with the same column as `suggestion` but does not cover it. One
+/// that lacks only included columns comes first.
 pub fn overlapping<'a>(
     existing: &'a [ExistingIndex],
     suggestion: &IndexSuggestion,
@@ -47,33 +61,47 @@ pub fn overlapping<'a>(
     let lead = suggestion.columns.first()?;
     existing
         .iter()
-        .find(|e| e.columns.first().is_some_and(|c| same(c, lead)))
+        .find(|e| same_key(e, suggestion))
+        .or_else(|| {
+            existing
+                .iter()
+                .find(|e| e.columns.first().is_some_and(|c| same(c, lead)))
+        })
 }
 
 fn describe(index: &ExistingIndex) -> String {
     format!("{} ({})", index.name, index.columns.join(", "))
 }
 
-/// Checks a plan's full-scan finding against the table's indexes. A covered suggestion is
+/// Checks a plan's finding against the table's indexes. A covered suggestion is
 /// dropped and the detail says why the index was likely not used; an index that starts the same
 /// way is named next to the suggestion.
-pub fn check_finding(finding: &mut Finding, existing: &[ExistingIndex]) {
-    if finding.kind != Kind::FullScan {
-        return;
-    }
+pub fn check_finding(engine: Engine, finding: &mut Finding, existing: &[ExistingIndex]) {
     let Some(index) = &finding.index else {
         return;
     };
     if let Some(e) = covering(existing, index) {
-        finding.detail = format!(
-            "Full scan of {}, which already has index {}. The planner chose not to use it: the \
-             filter likely matches a large share of the rows, or the statistics are stale \
-             (run ANALYZE on the table).",
-            index.table,
-            describe(e)
-        );
+        if finding.kind == Kind::FullScan {
+            let refresh = match engine {
+                Engine::SqlServer => "UPDATE STATISTICS",
+                _ => "ANALYZE",
+            };
+            finding.detail = format!(
+                "Full scan of {}, which already has index {}. The planner chose not to use it: \
+                 the filter likely matches a large share of the rows, or the statistics are \
+                 stale (run {refresh} on the table).",
+                index.table,
+                describe(e)
+            );
+        }
         finding.suggestion = None;
         finding.index = None;
+    } else if let Some(e) = existing.iter().find(|e| same_key(e, index)) {
+        finding.detail.push_str(&format!(
+            " Or add{} to the existing index {}.",
+            index.include_sql(),
+            describe(e)
+        ));
     } else if let Some(e) = overlapping(existing, index) {
         finding.detail.push_str(&format!(
             " The existing index {} starts with the same column but does not cover the others.",
@@ -82,17 +110,17 @@ pub fn check_finding(finding: &mut Finding, existing: &[ExistingIndex]) {
     }
 }
 
-/// Checks the full-scan findings of a plan against the indexes their tables have. A failed
+/// Checks the findings of a plan that suggest an index against the indexes their tables have. A failed
 /// lookup leaves the findings as they are.
 pub async fn check_findings(engine: Engine, target: &Target, findings: &mut [Finding]) {
     for f in findings.iter_mut() {
-        let Some(index) = f.index.clone().filter(|_| f.kind == Kind::FullScan) else {
+        let Some(index) = f.index.clone() else {
             continue;
         };
         if let Ok(existing) =
             table_indexes(engine, target, index.schema.as_deref(), &index.table).await
         {
-            check_finding(f, &existing);
+            check_finding(engine, f, &existing);
         }
     }
 }
@@ -139,6 +167,16 @@ pub fn merge(suggestions: &[IndexSuggestion]) -> Vec<Merged> {
                         m.index.columns.push(c.clone());
                     }
                 }
+                let mut include = m.index.include.clone();
+                for c in &s.include {
+                    if !include.iter().any(|x| same(x, c)) {
+                        include.push(c.clone());
+                    }
+                }
+                include.retain(|c| !m.index.columns.iter().any(|x| same(x, c)));
+                if include.len() <= MAX_INCLUDE {
+                    m.index.include = include;
+                }
                 m.sources.push(i);
             }
             None => out.push(Merged {
@@ -168,6 +206,25 @@ const PG_INDEXES: &str = "
       and k.n <= x.indnkeyatts
     group by i.relname
     order by i.relname";
+
+const MSSQL_INDEXES: &str = "
+    SELECT i.name,
+        (SELECT STRING_AGG(CAST(c.name AS nvarchar(max)), NCHAR(10))
+                WITHIN GROUP (ORDER BY ic.key_ordinal)
+         FROM sys.index_columns ic
+         JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
+         WHERE ic.object_id = i.object_id AND ic.index_id = i.index_id AND ic.key_ordinal > 0),
+        (SELECT STRING_AGG(CAST(c.name AS nvarchar(max)), NCHAR(10))
+         FROM sys.columns c
+         WHERE c.object_id = i.object_id
+           AND (i.type = 1 OR EXISTS (
+               SELECT 1 FROM sys.index_columns ic
+               WHERE ic.object_id = i.object_id AND ic.index_id = i.index_id
+                 AND ic.column_id = c.column_id AND ic.is_included_column = 1)))
+    FROM sys.indexes i
+    WHERE i.object_id = OBJECT_ID(N'{table}') AND i.type IN (1, 2)
+      AND i.is_disabled = 0 AND i.is_hypothetical = 0 AND i.has_filter = 0
+    ORDER BY i.name";
 
 fn mysql_literal(value: &str) -> String {
     format!("'{}'", value.replace('\\', "\\\\").replace('\'', "''"))
@@ -205,10 +262,38 @@ pub async fn table_indexes(
                     .map(|r| ExistingIndex {
                         name: r.get(0),
                         columns: r.get(1),
+                        include: Vec::new(),
                     })
                     .collect())
             }
-            Engine::SqlServer => Err(Error::sql_server()),
+            Engine::SqlServer => {
+                let mut client = crate::mssql::connect(target, "QueryTap indexes").await?;
+                let name = match schema {
+                    Some(schema) => format!("{}.{}", quote_mssql(schema), quote_mssql(table)),
+                    None => quote_mssql(table),
+                };
+                let sql = MSSQL_INDEXES.replace("{table}", &name.replace('\'', "''"));
+                let sets = client
+                    .query(&sql, |_| true)
+                    .await
+                    .map_err(|e| Error::new(e.message))?;
+                let split = |text: Option<String>| -> Vec<String> {
+                    text.map(|t| t.split('\n').map(str::to_owned).collect())
+                        .unwrap_or_default()
+                };
+                Ok(sets
+                    .into_iter()
+                    .flat_map(|s| s.rows)
+                    .filter_map(|r| {
+                        let mut r = r.into_iter();
+                        Some(ExistingIndex {
+                            name: r.next()??,
+                            columns: split(r.next()?),
+                            include: split(r.next()?),
+                        })
+                    })
+                    .collect())
+            }
             Engine::MySql => {
                 let mut client = tokio::time::timeout(TIMEOUT, MySqlClient::connect(target))
                     .await
@@ -233,6 +318,7 @@ pub async fn table_indexes(
                         Some(ExistingIndex {
                             name,
                             columns: columns.split('\n').map(str::to_owned).collect(),
+                            include: Vec::new(),
                         })
                     })
                     .collect())
@@ -252,6 +338,7 @@ mod tests {
             schema: None,
             table: table.into(),
             columns: cols.iter().map(|c| (*c).into()).collect(),
+            include: Vec::new(),
         }
     }
 
@@ -259,6 +346,7 @@ mod tests {
         ExistingIndex {
             name: name.into(),
             columns: cols.iter().map(|c| (*c).into()).collect(),
+            include: Vec::new(),
         }
     }
 
@@ -324,7 +412,11 @@ mod tests {
             index: Some(s("orders", &["status"])),
             node: 0,
         };
-        check_finding(&mut f, &[e("orders_status_idx", &["status"])]);
+        check_finding(
+            Engine::Postgres,
+            &mut f,
+            &[e("orders_status_idx", &["status"])],
+        );
         assert!(f.suggestion.is_none() && f.index.is_none());
         assert!(
             f.detail
@@ -332,5 +424,40 @@ mod tests {
             "{}",
             f.detail
         );
+    }
+
+    #[test]
+    fn included_columns_count() {
+        let wanted = IndexSuggestion {
+            include: vec!["note".into()],
+            ..s("orders", &["status"])
+        };
+        let have = |include: &[&str]| ExistingIndex {
+            include: include.iter().map(|c| (*c).into()).collect(),
+            ..e("by_status", &["status", "id"])
+        };
+        assert!(covering(&[have(&["Note"])], &wanted).is_some());
+        assert!(covering(&[have(&[])], &wanted).is_none());
+
+        let mut f = Finding {
+            kind: Kind::KeyLookup,
+            detail: "Key Lookup.".into(),
+            suggestion: Some(String::new()),
+            index: Some(wanted.clone()),
+            node: 0,
+        };
+        check_finding(Engine::SqlServer, &mut f, &[have(&[])]);
+        assert_eq!(
+            f.detail,
+            "Key Lookup. Or add INCLUDE ([note]) to the existing index by_status (status, id)."
+        );
+
+        let more = IndexSuggestion {
+            include: vec!["note".into(), "code".into()],
+            ..s("orders", &["status", "total"])
+        };
+        let merged = merge(&[wanted, more]);
+        assert_eq!(merged[0].index.columns, ["status", "total"]);
+        assert_eq!(merged[0].index.include, ["note", "code"]);
     }
 }

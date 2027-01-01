@@ -19,6 +19,16 @@ pub struct Plan {
     /// What [`crate::findings`] found when the plan was made. Plans saved before 0.6.0 have none.
     #[serde(default)]
     pub findings: Vec<crate::Finding>,
+    /// SQL Server's own report of indexes that would help.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing_indexes: Vec<MissingIndex>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MissingIndex {
+    pub index: crate::IndexSuggestion,
+    /// How much of the cost the server expects it to save, in percent.
+    pub impact: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -240,6 +250,7 @@ pub fn parse_postgres(value: &Value) -> Option<Plan> {
         engine: Engine::Postgres,
         server_version: None,
         findings: Vec::new(),
+        missing_indexes: Vec::new(),
     })
 }
 

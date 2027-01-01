@@ -698,6 +698,7 @@ pub(crate) mod tests {
             schema: Some("public".into()),
             table: "orders".into(),
             columns: vec!["customer_id".into(), "created_at".into()],
+            include: Vec::new(),
             sql: "create index on public.orders (customer_id, created_at);".into(),
             shapes: vec![
                 AdviceShape {
@@ -716,6 +717,7 @@ pub(crate) mod tests {
             overlapping: Some(ExistingIndex {
                 name: "orders_customer_id_idx".into(),
                 columns: vec!["customer_id".into()],
+                include: Vec::new(),
             }),
             covered_by: None,
             what_if: Some(AdviceWhatIf {

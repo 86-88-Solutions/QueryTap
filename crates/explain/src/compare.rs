@@ -101,6 +101,7 @@ mod tests {
             planning_ms: None,
             execution_ms: None,
             findings: Vec::new(),
+            missing_indexes: Vec::new(),
         }
     }
 
