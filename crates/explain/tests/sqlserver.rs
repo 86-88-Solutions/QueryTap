@@ -3,7 +3,11 @@
 //! commas, then `cargo test -p querytap-explain --test sqlserver -- --ignored`.
 
 use querytap_explain::indexes::table_indexes;
-use querytap_explain::{Engine, Kind, Options, Plan, PlanNode, Target, explain};
+use std::time::Duration;
+
+use querytap_explain::{
+    Blocking, Engine, Kind, Options, Plan, PlanNode, Target, blocking, explain,
+};
 use querytap_proxy::mssql::{Client, Credentials};
 use querytap_proxy::{TlsConfig, TlsMode, Upstream};
 
@@ -381,5 +385,213 @@ async fn suggests_indexes() {
             ["customer_id", "code", "note"]
         );
         assert_eq!(by("PK_").include.len(), 5);
+    }
+}
+
+async fn spid(client: &mut Client) -> i32 {
+    let rows = run(client, "SELECT @@SPID").await;
+    rows[0][0].as_deref().unwrap().parse().unwrap()
+}
+
+/// Runs `hold` in an open transaction and `wait` in a second session, and returns what a lookup
+/// says about the second one while it waits, and the id of the first.
+async fn blocked(
+    server: &Server,
+    database: &str,
+    target: &Target,
+    hold: &str,
+    wait: &str,
+) -> (Result<Blocking, String>, i32) {
+    let mut holder = server.client(database).await;
+    run(&mut holder, &format!("BEGIN TRANSACTION; {hold}")).await;
+    let mut waiter = server.client(database).await;
+    let waiter_pid = spid(&mut waiter).await;
+    let wait = format!("SET LOCK_TIMEOUT 20000; BEGIN TRANSACTION; {wait}; ROLLBACK");
+    let waiting = tokio::spawn(async move {
+        run(&mut waiter, &wait).await;
+        waiter
+    });
+    let look = || blocking(Engine::SqlServer, target, waiter_pid);
+    let mut found = Err("no lock wait found".to_owned());
+    for _ in 0..50 {
+        match look().await {
+            Ok(Some(b)) => found = Ok(b),
+            Ok(None) => {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                continue;
+            }
+            Err(e) => found = Err(e.to_string()),
+        }
+        break;
+    }
+    let holder_pid = spid(&mut holder).await;
+    run(&mut holder, "ROLLBACK").await;
+    let _waiter = waiting.await.unwrap();
+    if found.is_ok() {
+        assert_eq!(look().await.unwrap(), None);
+    }
+    (found, holder_pid)
+}
+
+#[tokio::test]
+#[ignore = "needs SQL Server"]
+async fn finds_the_session_that_holds_a_lock() {
+    for server in servers() {
+        let mut admin = server.setup("explain_locks").await;
+        run(&mut admin, "CREATE SCHEMA [odd]]name]").await;
+        run(
+            &mut admin,
+            "CREATE TABLE [odd]]name].heap (id int, total int);
+             INSERT INTO [odd]]name].heap VALUES (1, 1)",
+        )
+        .await;
+        let target = server.target("master");
+        let cases = [
+            (
+                "UPDATE orders SET total = 1 WHERE id = 1",
+                "UPDATE orders SET total = 2 WHERE id = 1",
+                "dbo.orders",
+                "row",
+            ),
+            (
+                "UPDATE [odd]]name].heap SET total = 2",
+                "UPDATE [odd]]name].heap SET total = 3",
+                "odd]name.heap",
+                "row",
+            ),
+            (
+                "SELECT COUNT(*) FROM orders WITH (TABLOCKX)",
+                "UPDATE orders SET total = 2 WHERE id = 1",
+                "dbo.orders",
+                "intention exclusive table",
+            ),
+            (
+                "ALTER TABLE orders ADD extra int",
+                "SELECT TOP 1 id FROM orders",
+                "dbo.orders",
+                "table",
+            ),
+        ];
+        for (hold, wait, table, mode) in cases {
+            let (found, holder) = blocked(&server, "explain_locks", &target, hold, wait).await;
+            let found = found.unwrap_or_else(|e| panic!("{}: {hold}: {e}", server.port));
+            assert_eq!(found.blocking_pids, [holder], "{hold}");
+            assert_eq!(found.relation.as_deref(), Some(table), "{hold}: {found:?}");
+            assert!(
+                found.lock_mode.as_deref().unwrap().ends_with(mode),
+                "{found:?}"
+            );
+            assert!(found.wait_event.as_deref().unwrap().starts_with("LCK_M_"));
+            let [blocker] = &found.blockers[..] else {
+                panic!("{found:?}");
+            };
+            assert_eq!(blocker.state.as_deref(), Some("sleeping"));
+            assert!(
+                blocker.query.as_deref().unwrap().ends_with(hold),
+                "{blocker:?}"
+            );
+        }
+
+        // A blocker that still runs shows the statement it is at, not the whole batch.
+        let mut busy = server.client("explain_locks").await;
+        let running = tokio::spawn(async move {
+            run(
+                &mut busy,
+                "BEGIN TRANSACTION;
+                 EXEC sp_executesql N'UPDATE orders SET total = @t WHERE id = 1;
+                     WAITFOR DELAY ''00:00:05''', N'@t decimal(9,2)', @t = 3;
+                 ROLLBACK",
+            )
+            .await;
+        });
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let mut waiter = server.client("explain_locks").await;
+        let pid = spid(&mut waiter).await;
+        let waiting = tokio::spawn(async move {
+            run(&mut waiter, "UPDATE orders SET total = 2 WHERE id = 1").await;
+        });
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let found = blocking(Engine::SqlServer, &target, pid).await.unwrap();
+        let found = found.expect("a lock wait");
+        assert_eq!(
+            found.blockers[0].query.as_deref(),
+            Some("WAITFOR DELAY '00:00:05'")
+        );
+        assert!((500..5_000).contains(&found.waited_ms), "{found:?}");
+        running.await.unwrap();
+        waiting.await.unwrap();
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs SQL Server"]
+async fn names_the_table_under_optimized_locking() {
+    for server in servers() {
+        let mut admin = server.setup("explain_optimized").await;
+        let version = run(
+            &mut admin,
+            "SELECT CAST(SERVERPROPERTY('ProductMajorVersion') AS int)",
+        )
+        .await;
+        if version[0][0].as_deref().unwrap().parse::<u32>().unwrap() < 17 {
+            continue;
+        }
+        for option in ["ACCELERATED_DATABASE_RECOVERY", "OPTIMIZED_LOCKING"] {
+            run(
+                &mut admin,
+                &format!(
+                    "ALTER DATABASE explain_optimized SET {option} = ON WITH ROLLBACK IMMEDIATE"
+                ),
+            )
+            .await;
+        }
+        let (found, holder) = blocked(
+            &server,
+            "explain_optimized",
+            &server.target("master"),
+            "UPDATE orders SET total = 1 WHERE id = 1",
+            "UPDATE orders SET total = 2 WHERE id = 1",
+        )
+        .await;
+        let found = found.unwrap();
+        assert_eq!(found.lock_type.as_deref(), Some("xact"));
+        assert_eq!(found.blocking_pids, [holder]);
+        assert_eq!(found.relation.as_deref(), Some("dbo.orders"));
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs SQL Server"]
+async fn a_lock_lookup_names_the_missing_grant() {
+    for server in servers() {
+        let mut admin = server.setup("explain_lock_grant").await;
+        run(
+            &mut admin,
+            "IF SUSER_ID('qt_locks') IS NOT NULL DROP LOGIN qt_locks",
+        )
+        .await;
+        let create = format!(
+            "CREATE LOGIN qt_locks WITH PASSWORD = '{}'; CREATE USER qt_locks;
+             ALTER ROLE db_datareader ADD MEMBER qt_locks",
+            server.password
+        );
+        run(&mut admin, &create).await;
+        let target = Target {
+            user: "qt_locks".into(),
+            ..server.target("explain_lock_grant")
+        };
+        let hold = "UPDATE orders SET total = 1 WHERE id = 1";
+        let wait = "UPDATE orders SET total = 2 WHERE id = 1";
+        let look = || blocked(&server, "explain_lock_grant", &target, hold, wait);
+        let e = look().await.0.unwrap_err();
+        let grant = "USE master; GRANT VIEW SERVER STATE TO [qt_locks];";
+        assert!(e.ends_with(grant), "{e}");
+
+        run(&mut admin, grant).await;
+        let (found, holder) = look().await;
+        let found = found.unwrap();
+        assert_eq!(found.blocking_pids, [holder]);
+        assert_eq!(found.relation.as_deref(), Some("dbo.orders"));
+        assert!(found.blockers[0].query.as_deref().unwrap().ends_with(hold));
     }
 }

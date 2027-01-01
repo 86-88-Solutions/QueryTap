@@ -12,6 +12,7 @@
     buffers: false,
   });
   let hasPassword = $state(false);
+  let lockError = $state<string | null>();
   let password = $state('');
   let error = $state('');
   let saved = $state(false);
@@ -27,9 +28,10 @@
     error = '';
     saved = false;
     password = '';
-    const { hasPassword: has, ...rest } = await api.autoExplain(id);
+    const { hasPassword: has, lockError: failed, ...rest } = await api.autoExplain(id);
     config = rest;
     hasPassword = has;
+    lockError = failed;
     loaded = true;
   }
 
@@ -52,7 +54,8 @@
   When a query is flagged slow, QueryTap runs EXPLAIN on it, keeps the plan with the query and
   reports full scans of big tables and row estimates that are far off. It logs in to the database
   with the login below, once per query shape every ten minutes. Statements that write only get the
-  estimated plan and never run.
+  estimated plan and never run. The same login finds out which session blocks a query that is still
+  waiting for a lock.
 </p>
 
 {#if listeners.length === 0}
@@ -115,6 +118,7 @@
     {/if}
   </section>
 
+  {#if lockError}<p class="pill warn">The last lock lookup failed. {lockError}</p>{/if}
   {#if error}<p class="pill err" role="alert">{error}</p>{/if}
   {#if saved}<p role="status" class="muted">Saved.</p>{/if}
 {/if}

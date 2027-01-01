@@ -28,6 +28,9 @@ static SEEN: OnceLock<Mutex<HashMap<(u64, u64), Instant>>> = OnceLock::new();
 /// Lookups whose query has not finished, by stored connection and start time.
 static PENDING: OnceLock<Mutex<HashMap<(u64, u64), Found>>> = OnceLock::new();
 
+/// Why the last lookup of a listener failed, until one works.
+static FAILED: OnceLock<Mutex<HashMap<u64, String>>> = OnceLock::new();
+
 struct Found {
     at: Instant,
     blocking: Blocking,
@@ -81,11 +84,24 @@ pub fn schedule(
         let secrets = secrets.clone();
         rt.spawn(async move {
             let _gate = gate(wait.listener).lock_owned().await;
-            if let Err(e) = lookup(&store, secrets.as_ref(), &wait, pid).await {
-                warn!(listener = wait.listener, "lock lookup failed: {e}");
+            let result = lookup(&store, secrets.as_ref(), &wait, pid).await;
+            let mut failed = lock(FAILED.get_or_init(Default::default));
+            match result {
+                Ok(()) => {
+                    failed.remove(&wait.listener);
+                }
+                Err(e) => {
+                    warn!(listener = wait.listener, "lock lookup failed: {e}");
+                    failed.insert(wait.listener, e);
+                }
             }
         });
     }
+}
+
+/// Why the last lookup on this listener failed, such as a missing permission.
+pub fn last_error(listener: u64) -> Option<String> {
+    lock(FAILED.get()?).get(&listener).cloned()
 }
 
 async fn lookup(

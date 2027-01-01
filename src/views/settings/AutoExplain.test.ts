@@ -43,6 +43,17 @@ test('keeps the saved password when the field stays empty', async () => {
   await waitFor(() => expect(sent).toBeNull());
 });
 
+test('shows why the last lock lookup failed', async () => {
+  const lockError = 'Could not look up locks: GRANT VIEW SERVER STATE TO [app];';
+  mockIPC((cmd) => {
+    if (cmd === 'listeners') return [listener];
+    if (cmd === 'auto_explain')
+      return { enabled: true, user: 'app', database: '', hasPassword: true, lockError };
+  });
+  render(AutoExplain);
+  expect(await screen.findByText(/GRANT VIEW SERVER STATE TO \[app\];/)).toBeTruthy();
+});
+
 test('shows why saving failed', async () => {
   mockIPC((cmd) => {
     if (cmd === 'listeners') return [listener];

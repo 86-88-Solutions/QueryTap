@@ -174,4 +174,6 @@ fn masks_text_the_database_reported() {
         rules.mask_sql("update users set x = 1 where email = 'a@b.com'"),
         "update users set x = 1 where email = '***'"
     );
+    let masked = rules.mask_sql("UPDATE [users] SET x = 1 WHERE [email] = N'a@b.com'");
+    assert!(!masked.contains("a@b.com"), "{masked}");
 }
