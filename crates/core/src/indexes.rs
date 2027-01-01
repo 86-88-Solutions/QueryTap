@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use querytap_explain::indexes::{ExistingIndex, covering, merge, overlapping, table_indexes};
 use querytap_explain::whatif::{WhatIf, what_if};
-use querytap_explain::{Engine, IndexSuggestion, Kind, Plan, findings};
+use querytap_explain::{Engine, IndexSuggestion, Plan, findings};
 use serde::Serialize;
 
 use crate::Core;
@@ -24,6 +24,7 @@ pub struct IndexAdvice {
     pub schema: Option<String>,
     pub table: String,
     pub columns: Vec<String>,
+    pub include: Vec<String>,
     pub sql: String,
     /// The shapes the index would help, slowest total first.
     pub shapes: Vec<AdviceShape>,
@@ -63,7 +64,7 @@ pub enum WhatIfState {
     /// No auto-EXPLAIN login to check with.
     #[default]
     NotChecked,
-    /// MySQL and MariaDB have no hypothetical indexes.
+    /// MySQL, MariaDB and SQL Server have no hypothetical indexes.
     NotPostgres,
     /// The target database has no HypoPG extension.
     Unavailable,
@@ -107,7 +108,7 @@ impl Core {
             };
             // Recomputed, so plans kept before suggestions had columns count too.
             for f in findings(&plan) {
-                if let (Kind::FullScan, Some(index)) = (f.kind, f.index) {
+                if let Some(index) = f.index {
                     found.push((index, fingerprint.clone()));
                 }
             }
@@ -169,6 +170,7 @@ impl Core {
                 schema: m.index.schema,
                 table: m.index.table,
                 columns: m.index.columns,
+                include: m.index.include,
                 shapes,
             };
             if advice.covered_by.is_some() {
@@ -220,6 +222,7 @@ async fn check_what_if(
             schema: advice.schema.clone(),
             table: advice.table.clone(),
             columns: advice.columns.clone(),
+            include: Vec::new(),
         };
         let costs = match what_if(engine, target, &index, &queries).await {
             Ok(WhatIf::Checked(costs)) => costs,

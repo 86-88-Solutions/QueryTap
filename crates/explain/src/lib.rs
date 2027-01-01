@@ -23,7 +23,7 @@ pub use classify::{explainable, writes};
 pub use compare::{COST_FACTOR, COST_FLOOR, worse};
 pub use findings::{Finding, Kind, findings};
 pub use locks::{BlockerView, blocked_detail};
-pub use plan::{Buffers, Detail, Plan, PlanNode, TableRef};
+pub use plan::{Buffers, Detail, MissingIndex, Plan, PlanNode, TableRef};
 pub use suggest::IndexSuggestion;
 
 /// The listener's engine decides how to connect and which `EXPLAIN` to run.

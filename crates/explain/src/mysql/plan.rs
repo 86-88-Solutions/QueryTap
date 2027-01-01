@@ -163,6 +163,7 @@ pub fn parse_tree(value: &Value) -> Option<Plan> {
         engine: Engine::MySql,
         server_version: None,
         findings: Vec::new(),
+        missing_indexes: Vec::new(),
     })
 }
 
@@ -371,6 +372,7 @@ pub fn parse_blocks(value: &Value, sql: &str) -> Option<Plan> {
         engine: Engine::MySql,
         server_version: None,
         findings: Vec::new(),
+        missing_indexes: Vec::new(),
     })
 }
 

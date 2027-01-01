@@ -17,6 +17,21 @@ const NO_ANSWER: &str = "The database did not answer in time.";
 const SHOWPLAN_DENIED: &str = "262";
 const PLAN_COLUMN: &str = "Microsoft SQL Server 2005 XML Showplan";
 
+/// Logs in with `application` set, so the session is easy to spot on the server.
+pub(crate) async fn connect(target: &Target, application: &str) -> Result<Client, Error> {
+    let credentials = Credentials {
+        user: &target.user,
+        password: &target.password,
+        database: &target.database,
+        application,
+    };
+    let connect = Client::connect(&target.host, target.port, target.tls.as_ref(), credentials);
+    tokio::time::timeout(TIMEOUT, connect)
+        .await
+        .map_err(|_| Error::new(NO_ANSWER))?
+        .map_err(|e| Error::new(format!("Could not log in: {e}")))
+}
+
 pub async fn explain(target: &Target, sql: &str, analyze: bool) -> Result<Plan, Error> {
     if analyze && crate::classify::commits(sql) {
         return Err(Error::new(
@@ -24,17 +39,7 @@ pub async fn explain(target: &Target, sql: &str, analyze: bool) -> Result<Plan, 
              ANALYZE instead.",
         ));
     }
-    let credentials = Credentials {
-        user: &target.user,
-        password: &target.password,
-        database: &target.database,
-        application: "QueryTap EXPLAIN",
-    };
-    let connect = Client::connect(&target.host, target.port, target.tls.as_ref(), credentials);
-    let mut client = tokio::time::timeout(TIMEOUT, connect)
-        .await
-        .map_err(|_| Error::new(NO_ANSWER))?
-        .map_err(|e| Error::new(format!("Could not log in: {e}")))?;
+    let mut client = connect(target, "QueryTap EXPLAIN").await?;
     // Closing the connection rolls back whatever is still open.
     let Ok(sets) = tokio::time::timeout(STATEMENT_TIMEOUT, run(&mut client, sql, analyze)).await
     else {

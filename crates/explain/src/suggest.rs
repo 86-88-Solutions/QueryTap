@@ -2,16 +2,21 @@
 //! deparsed expression Postgres prints in a plan, for example
 //! `((status = 'open'::text) AND (customer_id = 42))`.
 
-use sqlparser::ast::{BinaryOperator, Expr, Ident, InTarget};
+use sqlparser::ast::{
+    BinaryOperator, Expr, FunctionArg, FunctionArgExpr, FunctionArguments, Ident, InTarget,
+};
 use sqlparser::dialect::{Dialect, MsSqlDialect, MySqlDialect, PostgreSqlDialect};
 use sqlparser::parser::Parser;
 
 use serde::{Deserialize, Serialize};
 
+use crate::mssql::plan as mssql;
 use crate::plan::indexed;
 use crate::{Engine, PlanNode};
 
-const MAX_COLUMNS: usize = 3;
+pub(crate) const MAX_COLUMNS: usize = 3;
+/// A longer list would copy much of the table, so it is left out.
+pub(crate) const MAX_INCLUDE: usize = 5;
 /// Casts that Postgres prints when a column is compared with a text constant. They do not stop
 /// an index on the column from being used.
 const RELABEL: [&str; 6] = [
@@ -61,6 +66,7 @@ fn parse(engine: Engine, text: &str) -> Option<Expr> {
 /// expression, a cast that changes the type, a column of another relation.
 fn column(expr: &Expr, scope: &Scope) -> Option<String> {
     match expr {
+        Expr::Identifier(id) if id.value.starts_with('@') => None,
         Expr::Identifier(id) => Some(id.value.clone()),
         Expr::CompoundIdentifier(parts) => match parts.as_slice() {
             [q, id] if scope.owns(q) => Some(id.value.clone()),
@@ -80,6 +86,11 @@ fn column(expr: &Expr, scope: &Scope) -> Option<String> {
 /// True when the expression holds no column, so it is a constant or a parameter.
 fn constant(expr: &Expr) -> bool {
     match expr {
+        // SQL Server prints parameters as `[@id]`, and conversions of them as functions.
+        Expr::Identifier(id) => id.value.starts_with('@'),
+        Expr::Function(f) => matches!(&f.args, FunctionArguments::List(list)
+            if list.args.iter().all(|a| matches!(a,
+                FunctionArg::Unnamed(FunctionArgExpr::Expr(e)) if constant(e)))),
         Expr::Value(_) | Expr::TypedString(_) => true,
         Expr::Nested(e) | Expr::UnaryOp { expr: e, .. } | Expr::Cast { expr: e, .. } => constant(e),
         Expr::BinaryOp { left, right, .. } => constant(left) && constant(right),
@@ -114,6 +125,19 @@ fn collect(expr: &Expr, scope: &Scope, out: &mut Columns) {
         } => {
             collect(left, scope, out);
             collect(right, scope, out);
+        }
+        // SQL Server prints `IN (...)` as comparisons of one column, joined by OR.
+        Expr::BinaryOp {
+            left,
+            op: BinaryOperator::Or,
+            right,
+        } => {
+            let (mut a, mut b) = (Columns::default(), Columns::default());
+            collect(left, scope, &mut a);
+            collect(right, scope, &mut b);
+            if a == b && a.equality.len() == 1 && a.range.is_empty() {
+                push(&mut out.equality, a.equality.remove(0));
+            }
         }
         Expr::BinaryOp { left, op, right } => {
             let (col, op) = if let (Some(c), true) = (column(left, scope), constant(right)) {
@@ -170,12 +194,13 @@ fn collect(expr: &Expr, scope: &Scope, out: &mut Columns) {
                 push(&mut out.equality, c);
             }
         }
-        // OR, NOT, LIKE, functions and everything else cannot be mapped to a column.
+        // NOT, LIKE, functions and everything else cannot be mapped to a column.
         _ => {}
     }
 }
 
-/// The columns a filter compares with constants. A top-level OR yields none.
+/// The columns a filter compares with constants. An OR yields none, unless it compares one
+/// column with several values.
 pub fn filter_columns(engine: Engine, filter: &str, scope_names: [&str; 2]) -> Columns {
     let mut out = Columns::default();
     if let Some(expr) = parse(engine, filter) {
@@ -191,11 +216,11 @@ const RESERVED: [&str; 24] = [
     "where",
 ];
 
-/// MySQL identifiers need backticks unless they are plain lowercase words.
-fn quote_mssql(name: &str) -> String {
+pub(crate) fn quote_mssql(name: &str) -> String {
     format!("[{}]", name.replace(']', "]]"))
 }
 
+/// MySQL identifiers need backticks unless they are plain lowercase words.
 fn quote_mysql(name: &str) -> String {
     let simple = !RESERVED.contains(&name)
         && name.chars().next().is_some_and(|c| !c.is_ascii_digit())
@@ -240,9 +265,21 @@ pub struct IndexSuggestion {
     pub schema: Option<String>,
     pub table: String,
     pub columns: Vec<String>,
+    /// Columns to store in the index without searching by them. SQL Server only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub include: Vec<String>,
 }
 
 impl IndexSuggestion {
+    /// ` INCLUDE (...)`, or nothing without such columns.
+    pub(crate) fn include_sql(&self) -> String {
+        if self.include.is_empty() {
+            return String::new();
+        }
+        let list: Vec<_> = self.include.iter().map(|c| quote_mssql(c)).collect();
+        format!(" INCLUDE ({})", list.join(", "))
+    }
+
     /// `CREATE INDEX` in the engine's syntax. Only ever shown, never run.
     pub fn sql(&self, engine: Engine) -> String {
         let q = match engine {
@@ -258,9 +295,10 @@ impl IndexSuggestion {
         match engine {
             Engine::Postgres => format!("CREATE INDEX ON {rel} ({});", list.join(", ")),
             Engine::MySql | Engine::SqlServer => format!(
-                "CREATE INDEX {} ON {rel} ({});",
+                "CREATE INDEX {} ON {rel} ({}){};",
                 q(&index_name(&self.table, &self.columns)),
-                list.join(", ")
+                list.join(", "),
+                self.include_sql()
             ),
         }
     }
@@ -346,10 +384,10 @@ pub fn suggest_index(
     scan: &PlanNode,
     plan_nodes: &[&PlanNode],
 ) -> Option<IndexSuggestion> {
-    if engine == Engine::SqlServer {
+    let table = scan.table.as_ref()?;
+    if engine == Engine::SqlServer && table.name.starts_with(['@', '#']) {
         return None;
     }
-    let table = scan.table.as_ref()?;
     let alias = table.alias.as_deref().unwrap_or(&table.name);
     let scope = Scope {
         names: [alias, &table.name],
@@ -357,7 +395,7 @@ pub fn suggest_index(
     let found = scan
         .details
         .iter()
-        .find(|d| d.label == "Filter")
+        .find(|d| d.label == "Filter" || d.label == mssql::PREDICATE)
         .map(|f| filter_columns(engine, &f.value, [alias, &table.name]))
         .unwrap_or_default();
 
@@ -373,12 +411,15 @@ pub fn suggest_index(
                         push(&mut joined, c);
                     }
                 }
-                "Group Key" if grouped.is_none() => grouped = key_columns(engine, &d.value, &scope),
+                // Without the columns it adds up, SQL Server would rather scan the table.
+                "Group Key" if grouped.is_none() && engine != Engine::SqlServer => {
+                    grouped = key_columns(engine, &d.value, &scope)
+                }
                 _ => {}
             }
         }
         // Only a sort under a LIMIT is worth an index: the rest read every row anyway.
-        if n.kind == "Limit" && sorted.is_none() {
+        if (n.kind == "Limit" || n.kind == mssql::TOP_SORT) && sorted.is_none() {
             let mut below = Vec::new();
             walk_nodes(n, &mut below);
             sorted = below
@@ -439,6 +480,55 @@ pub fn suggest_index(
         schema: table.schema.clone(),
         table: table.name.clone(),
         columns: cols,
+        include: Vec::new(),
+    })
+}
+
+/// The index that would save a SQL Server plan its key lookups: what the seek in front of them
+/// searches by, with the columns they fetch.
+pub fn suggest_include(lookup: &PlanNode, plan_nodes: &[&PlanNode]) -> Option<IndexSuggestion> {
+    let engine = Engine::SqlServer;
+    let table = lookup
+        .table
+        .as_ref()
+        .filter(|t| !t.name.starts_with(['@', '#']))?;
+    let alias = table.alias.as_deref().unwrap_or(&table.name);
+    let scope = Scope {
+        names: [alias, &table.name],
+    };
+    let text = |n: &PlanNode, label: &str| {
+        n.details
+            .iter()
+            .find(|d| d.label == label)
+            .map(|d| d.value.clone())
+    };
+    let include = key_columns(engine, &text(lookup, mssql::OUTPUT)?, &scope)?;
+    let seek = plan_nodes
+        .iter()
+        .filter(|n| n.kind == "Index Seek" && n.table.as_ref() == Some(table))
+        .find_map(|n| text(n, mssql::SEEK))?;
+    let (mut columns, mut ranges) = (Vec::new(), Vec::new());
+    let expr = parse(engine, &seek)?;
+    let mut open = vec![&expr];
+    while let Some(e) = open.pop() {
+        let Expr::BinaryOp { left, op, right } = e else {
+            return None;
+        };
+        match op {
+            BinaryOperator::And => open.extend([&**right, &**left]),
+            BinaryOperator::Eq => push(&mut columns, column(left, &scope)?),
+            _ => push(&mut ranges, column(left, &scope)?),
+        }
+    }
+    columns.extend(ranges);
+    (include.len() <= MAX_INCLUDE).then(|| IndexSuggestion {
+        schema: table.schema.clone(),
+        table: table.name.clone(),
+        include: include
+            .into_iter()
+            .filter(|c| !columns.contains(c))
+            .collect(),
+        columns,
     })
 }
 
@@ -795,5 +885,31 @@ mod tests {
             vec![orders],
         );
         assert_eq!(suggest_in(&root, "orders"), None);
+    }
+
+    #[test]
+    fn t_sql_filters() {
+        for (filter, expected) in [
+            (
+                "[o].[status]=N'open' AND [o].[total]>CONVERT_IMPLICIT(numeric(10,2),[@1],0)",
+                Some("([status], [total])"),
+            ),
+            (
+                "[o].[id]=(1) OR [o].[id]=(2) OR [o].[id]=(3)",
+                Some("([id])"),
+            ),
+            ("[o].[id]=(1) OR [o].[total]=(2)", None),
+            ("CONVERT_IMPLICIT(nvarchar(20),[o].[code],0)=[@p]", None),
+        ] {
+            let n = scan(Some("dbo"), "orders", Some("o"), filter);
+            let found = sql(Engine::SqlServer, &n, &[&n]);
+            assert_eq!(
+                found.as_deref().and_then(|s| s.split("[orders] ").nth(1)),
+                expected.map(|e| format!("{e};")).as_deref(),
+                "{filter}"
+            );
+        }
+        let n = scan(None, "@rows", None, "[@rows].[id]=(1)");
+        assert_eq!(sql(Engine::SqlServer, &n, &[&n]), None);
     }
 }

@@ -654,6 +654,7 @@ mod what_if {
             schema: None,
             table: "qt_whatif".into(),
             columns: vec!["a".into()],
+            include: Vec::new(),
         };
         let queries = vec![
             "select * from qt_whatif where a = 42".to_string(),

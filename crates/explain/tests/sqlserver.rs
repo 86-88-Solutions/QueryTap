@@ -2,6 +2,7 @@
 //! `QUERYTAP_TEST_SQLSERVER=sqlserver://sa:password@127.0.0.1:1433`, several separated by
 //! commas, then `cargo test -p querytap-explain --test sqlserver -- --ignored`.
 
+use querytap_explain::indexes::table_indexes;
 use querytap_explain::{Engine, Kind, Options, Plan, PlanNode, Target, explain};
 use querytap_proxy::mssql::{Client, Credentials};
 use querytap_proxy::{TlsConfig, TlsMode, Upstream};
@@ -213,7 +214,7 @@ async fn analyzes_and_rolls_back() {
             (lookup.loops, lookup.actual_rows),
             (Some(3000.0), Some(1.0))
         );
-        assert!(finding(&p, Kind::KeyLookup).contains("The index lacks [orders].[note]"));
+        assert!(finding(&p, Kind::KeyLookup).contains("The index lacks [orders].[note]."));
     }
 }
 
@@ -320,5 +321,65 @@ async fn explains_over_tls() {
             ..server.target("master")
         };
         plan(&target, "SELECT name FROM sys.objects", ANALYZE).await;
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs SQL Server"]
+async fn suggests_indexes() {
+    for server in servers() {
+        let mut client = server.setup("explain_indexes").await;
+        let target = server.target("explain_indexes");
+        let options = Options::default();
+        let suggestion = async |sql: &str| {
+            let p = plan(&target, sql, options).await;
+            let found: Vec<_> = p
+                .findings
+                .into_iter()
+                .filter(|f| f.index.is_some())
+                .collect();
+            assert!(found.len() <= 1, "{sql}: {found:?}");
+            found
+                .into_iter()
+                .next()
+                .map(|f| (f.suggestion.unwrap(), f.detail))
+        };
+
+        let filter = "SELECT * FROM orders WHERE total = 5";
+        let (sql, _) = suggestion(filter).await.unwrap();
+        let create = "CREATE INDEX [idx_orders_total] ON [dbo].[orders] ([total])";
+        assert!(sql.starts_with(create), "{sql}");
+
+        let report = "SELECT o.code FROM orders o JOIN orders p ON p.id = o.customer_id
+                      WHERE o.total = 5 AND o.note > 'y'";
+        let (sql, detail) = suggestion(report).await.unwrap();
+        assert!(sql.contains("([total], [note]) INCLUDE ("), "{sql}");
+        assert!(
+            detail.contains("SQL Server expects it to cut the cost by"),
+            "{detail}"
+        );
+
+        let lookup =
+            "SELECT SUM(LEN(note)) FROM orders WITH (INDEX(by_customer)) WHERE customer_id = 3";
+        let (sql, detail) = suggestion(lookup).await.unwrap();
+        assert!(sql.ends_with("([customer_id]) INCLUDE ([note]);"), "{sql}");
+        let extend = "Or add INCLUDE ([note]) to the existing index by_customer (customer_id).";
+        assert!(detail.ends_with(extend), "{detail}");
+
+        run(
+            &mut client,
+            &format!("{create} INCLUDE (customer_id, code, note)"),
+        )
+        .await;
+        assert_eq!(suggestion(filter).await, None);
+        let found = table_indexes(Engine::SqlServer, &target, Some("dbo"), "orders").await;
+        let found = found.unwrap();
+        let by = |name: &str| found.iter().find(|i| i.name.starts_with(name)).unwrap();
+        assert_eq!(by("idx_orders_total").columns, ["total"]);
+        assert_eq!(
+            by("idx_orders_total").include,
+            ["customer_id", "code", "note"]
+        );
+        assert_eq!(by("PK_").include.len(), 5);
     }
 }

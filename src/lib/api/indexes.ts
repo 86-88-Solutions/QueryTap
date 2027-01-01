@@ -6,6 +6,8 @@ export type IndexAdvice = {
   schema: string | null;
   table: string;
   columns: string[];
+  /** Columns to store without searching by them. SQL Server only. */
+  include?: string[];
   sql: string;
   /** Slowest total first. */
   shapes: { fingerprint: string; calls: number; totalUs: number }[];
