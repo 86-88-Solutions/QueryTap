@@ -74,6 +74,24 @@ impl Client {
         sql: &str,
         keep: impl Fn(&[String]) -> bool,
     ) -> Result<Vec<ResultSet>, DbError> {
+        Ok(self.execute(sql, keep).await?.0)
+    }
+
+    /// Runs one batch and returns how many rows it returned, or else changed, as a captured
+    /// statement counts them.
+    pub async fn run(&mut self, sql: &str) -> Result<u64, DbError> {
+        Ok(self.execute(sql, |_| false).await?.1)
+    }
+
+    pub fn in_transaction(&self) -> bool {
+        self.transaction != 0
+    }
+
+    async fn execute(
+        &mut self,
+        sql: &str,
+        keep: impl Fn(&[String]) -> bool,
+    ) -> Result<(Vec<ResultSet>, u64), DbError> {
         let lost = |e: &dyn std::fmt::Display| DbError {
             severity: "ERROR".into(),
             code: String::new(),
@@ -94,6 +112,9 @@ impl Client {
 
         let mut sets: Vec<ResultSet> = Vec::new();
         let mut keeping = false;
+        // Set from a result set until its end, which repeats the number of rows.
+        let mut returning = false;
+        let (mut returned, mut changed) = (None, 0);
         let mut error = None;
         let mut buffer = vec![0; 32 << 10];
         let mut tokens = Vec::new();
@@ -108,6 +129,8 @@ impl Client {
             for token in tokens.drain(..) {
                 match token {
                     Token::Columns(columns) => {
+                        returned.get_or_insert(0);
+                        returning = true;
                         keeping = keep(&columns);
                         if keeping {
                             sets.push(ResultSet {
@@ -116,11 +139,15 @@ impl Client {
                             });
                         }
                     }
-                    Token::Row {
-                        cells: Some(cells), ..
-                    } if keeping => {
-                        if let Some(set) = sets.last_mut() {
+                    Token::Row { cells, .. } => {
+                        *returned.get_or_insert(0) += 1;
+                        if let (true, Some(cells), Some(set)) = (keeping, cells, sets.last_mut()) {
                             set.rows.push(cells);
+                        }
+                    }
+                    Token::Done(done) => {
+                        if !std::mem::take(&mut returning) {
+                            changed += done.rows.unwrap_or(0);
                         }
                     }
                     Token::Change(kind, id) if TRANSACTION_CHANGES.contains(&kind) => {
@@ -129,7 +156,9 @@ impl Client {
                     Token::Error(e) => {
                         error.get_or_insert(e);
                     }
-                    Token::End(_) => return error.map_or(Ok(sets), Err),
+                    Token::End(_) => {
+                        return error.map_or(Ok((sets, returned.unwrap_or(changed))), Err);
+                    }
                     _ => {}
                 }
             }

@@ -20,8 +20,8 @@
   const reasons: Record<SkipReason, string> = {
     masked: 'A value was masked when it was captured',
     no_parameters: 'Parameters were not captured',
-    writes: 'Writes data, and the target is not disposable',
-    copy: 'COPY or LOAD DATA streams data that was not captured',
+    writes: 'Writes data or calls a procedure, and the target is not disposable',
+    copy: 'COPY, LOAD DATA or INSERT BULK streams data that was not captured',
   };
 
   let listeners = $state<ListenerStatus[]>([]);
@@ -220,7 +220,7 @@
         {#if preview.masked}{formatCount(preview.masked)} with masked values,{/if}
         {#if preview.noParameters}{formatCount(preview.noParameters)} without parameters,{/if}
         {#if preview.writes}{formatCount(preview.writes)} that write,{/if}
-        {#if preview.copy}{formatCount(preview.copy)} COPY or LOAD DATA,{/if}
+        {#if preview.copy}{formatCount(preview.copy)} that stream data,{/if}
         {formatCount(preview.masked + preview.noParameters + preview.writes + preview.copy)} skipped.
       </p>
     {/if}
@@ -274,8 +274,13 @@
       </p>
     {:else}
       <p class="muted">
-        Statements that write are skipped, and every session is read only, so the server refuses a
-        write that gets through.
+        {#if source?.engine === 'sqlserver'}
+          Statements that write and procedure calls are skipped. Every other statement runs in a
+          transaction that is rolled back.
+        {:else}
+          Statements that write are skipped, and every session is read only, so the server refuses a
+          write that gets through.
+        {/if}
       </p>
     {/if}
     <div class="actions">

@@ -3,6 +3,7 @@
 
 mod capture;
 mod event;
+mod inline;
 mod listener;
 pub mod mssql;
 pub mod mysql;
@@ -17,6 +18,7 @@ pub use capture::{
 pub use event::{
     ConnectionInfo, DbError, Event, EventSink, Protocol, QueryEvent, Response, channel, param_name,
 };
+pub use inline::{inline_named, literal};
 pub use listener::{Engine, Listener, ListenerConfig};
 pub use tags::{Tag, parse_tags};
 pub use tls::{ClientTls, ClientTlsMode, TlsConfig, TlsMode, Upstream};

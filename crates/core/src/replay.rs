@@ -133,6 +133,7 @@ fn statement(q: QueryRecord) -> Statement {
         duration_us: q.duration_us,
         sql: q.sql.to_string(),
         params: q.params,
+        param_names: q.param_names,
         rows: q.rows,
         failed: q.error.is_some(),
         fingerprint: q.fingerprint,

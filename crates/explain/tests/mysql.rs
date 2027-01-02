@@ -367,6 +367,7 @@ async fn replay_reads_only_unless_the_target_is_disposable() {
             duration_us: 5,
             sql: sql.into(),
             params: params.iter().map(|p| Some((*p).to_owned())).collect(),
+            param_names: Vec::new(),
             rows,
             failed: false,
             fingerprint: sql.into(),

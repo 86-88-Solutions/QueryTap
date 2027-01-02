@@ -625,9 +625,18 @@ fn batch(message: &Message) -> Exec {
 
 /// A transaction request, which drivers send in place of SQL.
 fn transaction(data: &[u8]) -> Exec {
-    let kind = after_headers(data).and_then(|r| Reader(r).u16());
+    let mut r = Reader(after_headers(data).unwrap_or_default());
+    let kind = r.u16();
+    // The end of a transaction has a name and a flag that starts the next one right away.
+    let mut begins = || {
+        let name = r.u8()?;
+        r.bytes(name.into())?;
+        r.u8().map(|flags| flags & 1 != 0)
+    };
     let sql = match kind {
         Ok(5) => "BEGIN TRANSACTION",
+        Ok(7) if begins().unwrap_or(false) => "COMMIT TRANSACTION; BEGIN TRANSACTION",
+        Ok(8) if begins().unwrap_or(false) => "ROLLBACK TRANSACTION; BEGIN TRANSACTION",
         Ok(7) => "COMMIT TRANSACTION",
         Ok(8) => "ROLLBACK TRANSACTION",
         Ok(9) => "SAVE TRANSACTION",

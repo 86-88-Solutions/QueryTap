@@ -30,6 +30,7 @@ pub use suggest::IndexSuggestion;
 pub use querytap_proxy::Engine;
 
 /// Where to connect and how to log in. The password is only used for this call.
+#[derive(Clone)]
 pub struct Target {
     pub host: String,
     pub port: u16,
@@ -53,10 +54,6 @@ impl std::error::Error for Error {}
 impl Error {
     pub(crate) fn new(message: impl Into<String>) -> Self {
         Self(message.into())
-    }
-
-    pub(crate) fn sql_server() -> Self {
-        Self::new("Not available for SQL Server yet.")
     }
 }
 

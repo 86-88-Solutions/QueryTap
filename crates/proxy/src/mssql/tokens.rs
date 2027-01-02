@@ -484,9 +484,11 @@ fn redirect(value: &[u8]) -> Option<(String, u16)> {
 
 fn error(r: &mut Reader) -> Res<DbError> {
     let code = r.u32()? as i32;
-    r.bytes(2)?;
+    let class = r.bytes(2)?[1];
+    // The server closes the connection after an error of class 20 or up.
+    let severity = if class >= 20 { "FATAL" } else { "ERROR" };
     Ok(DbError {
-        severity: "ERROR".into(),
+        severity: severity.into(),
         code: code.to_string(),
         message: r.long_text()?,
     })

@@ -100,7 +100,9 @@ test('replays a connection read-only and shows faster and slower shapes', async 
   expect(await screen.findByText(/Replayed 9 of 12 statements/)).toBeTruthy();
   expect(screen.getByText('-90%').className).toContain('faster');
   expect(screen.getByText('+200%').className).toContain('slower');
-  expect(screen.getByText('Writes data, and the target is not disposable')).toBeTruthy();
+  expect(
+    screen.getByText('Writes data or calls a procedure, and the target is not disposable'),
+  ).toBeTruthy();
 });
 
 test('a disposable target warns that writes run for real', async () => {
