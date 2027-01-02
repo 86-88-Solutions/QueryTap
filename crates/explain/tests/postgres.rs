@@ -501,6 +501,7 @@ mod replay {
             duration_us: us,
             sql: sql.into(),
             params: params.iter().map(|p| Some((*p).to_owned())).collect(),
+            param_names: Vec::new(),
             rows: Some(1),
             failed: false,
             fingerprint: sql.into(),

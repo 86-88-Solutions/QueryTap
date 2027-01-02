@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::io::Write;
 
-use querytap_proxy::param_name;
+use querytap_proxy::{inline_named, literal};
 use serde::{Deserialize, Serialize};
 
 use crate::{QueryFilter, QueryRecord, Result};
@@ -265,7 +265,7 @@ pub fn iso_time(ms: u64) -> String {
 /// parameters of a SQL Server statement, empty for other engines.
 pub fn inline_params(sql: &str, params: &[Option<String>], names: &[String]) -> String {
     if !names.is_empty() {
-        return inline_named(sql, params, names);
+        return inline_named(sql, params, names).0;
     }
     let b = sql.as_bytes();
     let mysql = !params.is_empty() && !b.windows(2).any(|w| w[0] == b'$' && w[1].is_ascii_digit());
@@ -355,84 +355,4 @@ pub fn inline_params(sql: &str, params: &[Option<String>], names: &[String]) -> 
     }
     out += &sql[last.min(sql.len())..];
     out
-}
-
-/// The T-SQL side of [`inline_params`].
-fn inline_named(sql: &str, params: &[Option<String>], names: &[String]) -> String {
-    let b = sql.as_bytes();
-    // `EXEC p @id = @id OUTPUT` names the procedure's own parameter first.
-    let call = b.get(..5).is_some_and(|w| w.eq_ignore_ascii_case(b"exec "));
-    let past = |from: usize, end: &str| sql[from..].find(end).map_or(b.len(), |n| from + n);
-    let (mut out, mut last, mut i) = (String::with_capacity(sql.len()), 0, 0);
-    while i < b.len() {
-        match b[i] {
-            // A doubled closing quote starts the next quoted part, which reads the same.
-            b'\'' => i = past(i + 1, "'") + 1,
-            b'"' => i = past(i + 1, "\"") + 1,
-            b'[' => i = past(i + 1, "]") + 1,
-            b'-' if b.get(i + 1) == Some(&b'-') => i = past(i, "\n"),
-            b'/' if b.get(i + 1) == Some(&b'*') => i = past(i + 2, "*/") + 2,
-            b'@' => {
-                let start = i;
-                while i < b.len()
-                    && (b[i].is_ascii_alphanumeric()
-                        || matches!(b[i], b'@' | b'_' | b'$' | b'#')
-                        || b[i] >= 0x80)
-                {
-                    i += 1;
-                }
-                let value = names
-                    .iter()
-                    .position(|n| param_name(n).eq_ignore_ascii_case(&sql[start..i]))
-                    .and_then(|n| Some((params.get(n)?, &names[n])));
-                let Some((value, declared)) = value else {
-                    continue;
-                };
-                let table = value.as_deref().is_some_and(|v| v.starts_with("/* table"));
-                if table || (call && sql[i..].trim_start().starts_with('=')) {
-                    continue;
-                }
-                out += &sql[last..start];
-                match value.as_deref() {
-                    Some(v) if declared.contains(' ') || !v.is_ascii() => {
-                        if !declared.ends_with(" varchar") || !v.is_ascii() {
-                            out.push('N');
-                        }
-                        out += &quoted(v);
-                    }
-                    v => out += &literal(v),
-                }
-                if call && sql[i..].starts_with(" OUTPUT") {
-                    i += " OUTPUT".len();
-                }
-                last = i;
-            }
-            _ => i += 1,
-        }
-    }
-    out += &sql[last..];
-    out
-}
-
-fn literal(value: Option<&str>) -> String {
-    let Some(v) = value else { return "NULL".into() };
-    let digits = v.strip_prefix('-').unwrap_or(v);
-    let (whole, frac) = digits.split_once('.').unwrap_or((digits, "0"));
-    let numeric = !whole.is_empty()
-        && whole.len() <= 15
-        && frac.len() <= 15
-        && (whole == "0" || !whole.starts_with('0'))
-        && (whole.bytes().chain(frac.bytes())).all(|c| c.is_ascii_digit())
-        && !v.ends_with('.');
-    if numeric && v.starts_with('-') {
-        format!("({v})")
-    } else if numeric {
-        v.to_owned()
-    } else {
-        quoted(v)
-    }
-}
-
-fn quoted(v: &str) -> String {
-    format!("'{}'", v.replace('\'', "''"))
 }

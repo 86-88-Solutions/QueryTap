@@ -51,7 +51,7 @@ const PLANNED: [&str; 7] = [
 const READS: [&str; 6] = ["select", "with", "set", "declare", "use", "print"];
 
 /// Words that only appear in T-SQL that can change data, or end the transaction around it.
-const CHANGES: [&str; 31] = [
+const CHANGES: [&str; 32] = [
     "insert",
     "update",
     "delete",
@@ -83,6 +83,7 @@ const CHANGES: [&str; 31] = [
     "commit",
     "rollback",
     "save",
+    "receive",
 ];
 
 /// Whether a T-SQL batch commits, which would keep its changes.
@@ -117,6 +118,8 @@ pub fn writes(engine: Engine, sql: &str) -> bool {
                 let first = statement.first().map(String::as_str);
                 first.is_some_and(|w| !READS.contains(&w))
                     || statement.iter().any(|w| CHANGES.contains(&w.as_str()))
+                    // A rollback does not give back a number of a sequence.
+                    || statement.windows(2).any(|w| w[0] == "next" && w[1] == "value")
             })
         });
     }
@@ -205,6 +208,7 @@ mod tests {
             "exec dbo.find @id = 1",
             "dbo.find 1",
             "select 1; dbo.find 1",
+            "select next value for numbers",
             "select 'open",
         ] {
             assert!(writes(Engine::SqlServer, sql), "{sql}");

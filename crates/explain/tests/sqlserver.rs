@@ -3,6 +3,8 @@
 //! commas, then `cargo test -p querytap-explain --test sqlserver -- --ignored`.
 
 use querytap_explain::indexes::table_indexes;
+use querytap_explain::replay::{Pace, Progress, Report, Settings, SkipReason, Statement, replay};
+use std::sync::Arc;
 use std::time::Duration;
 
 use querytap_explain::{
@@ -593,5 +595,155 @@ async fn a_lock_lookup_names_the_missing_grant() {
         assert_eq!(found.blocking_pids, [holder]);
         assert_eq!(found.relation.as_deref(), Some("dbo.orders"));
         assert!(found.blockers[0].query.as_deref().unwrap().ends_with(hold));
+    }
+}
+
+fn captured(sql: &str, params: &[(&str, &str)], rows: Option<u64>) -> Statement {
+    Statement {
+        connection: 1,
+        started_at_ms: 0,
+        duration_us: 5,
+        sql: sql.into(),
+        params: params.iter().map(|p| Some(p.1.to_owned())).collect(),
+        param_names: params.iter().map(|p| p.0.to_owned()).collect(),
+        rows,
+        failed: false,
+        fingerprint: sql.into(),
+    }
+}
+
+async fn replayed(target: &Target, statements: &[Statement], disposable: bool) -> Report {
+    let settings = Settings {
+        pace: Pace::Fast,
+        disposable,
+    };
+    let progress = Arc::new(Progress::default());
+    replay(
+        Engine::SqlServer,
+        target.clone(),
+        statements.to_vec(),
+        settings,
+        progress,
+    )
+    .await
+    .unwrap()
+}
+
+/// What every table of the database holds, and the next number of its sequence.
+async fn contents(client: &mut Client) -> Vec<Option<String>> {
+    let mut all = Vec::new();
+    for sql in [
+        "SELECT CHECKSUM_AGG(CHECKSUM(*)) FROM orders",
+        "SELECT COUNT(*) FROM orders",
+        "SELECT COUNT(*) FROM sys.tables",
+        "SELECT CAST(current_value AS int) FROM sys.sequences",
+    ] {
+        all.push(run(client, sql).await[0][0].clone());
+    }
+    all
+}
+
+#[tokio::test]
+#[ignore = "needs SQL Server"]
+async fn replay_changes_nothing_unless_the_target_is_disposable() {
+    for server in servers() {
+        let mut client = server.setup("explain_replay").await;
+        run(
+            &mut client,
+            "CREATE SEQUENCE numbers AS int START WITH 1; CREATE TABLE copied (id int)",
+        )
+        .await;
+        run(
+            &mut client,
+            "CREATE PROCEDURE cheaper @id int AS UPDATE orders SET total = 0 WHERE id = @id",
+        )
+        .await;
+        let reads = [
+            captured(
+                "SELECT id FROM orders WHERE code = @code AND customer_id = @c",
+                &[("@code nvarchar", "c5"), ("@c", "5")],
+                Some(1),
+            ),
+            captured(
+                "SET NOCOUNT ON; SELECT TOP (@n) id FROM orders ORDER BY id; SELECT 1",
+                &[("@n", "7")],
+                Some(8),
+            ),
+            captured("SELECT id FROM missing", &[], Some(1)),
+        ];
+        let writes = [
+            captured("UPDATE orders SET total = 0", &[], Some(30_000)),
+            captured("EXEC cheaper @id = @id", &[("@id", "1")], Some(1)),
+            captured(
+                "SELECT id FROM orders DELETE FROM orders WHERE id = 2",
+                &[],
+                None,
+            ),
+            captured(
+                "INSERT INTO copied SELECT NEXT VALUE FOR numbers",
+                &[],
+                Some(1),
+            ),
+            captured("SELECT NEXT VALUE FOR numbers", &[], Some(1)),
+            captured("BEGIN TRANSACTION", &[], Some(0)),
+            captured("DELETE FROM orders WHERE id = 3", &[], Some(1)),
+            captured("ROLLBACK TRANSACTION", &[], Some(0)),
+            captured("DROP TABLE copied", &[], Some(0)),
+        ];
+        let all: Vec<_> = reads.iter().chain(&writes).cloned().collect();
+        let target = server.target("explain_replay");
+
+        let before = contents(&mut client).await;
+        let report = replayed(&target, &all, false).await;
+        assert_eq!(contents(&mut client).await, before);
+        assert_eq!((report.replayed, report.skipped), (3, 9), "{report:?}");
+        assert!(report.skips.iter().all(|s| s.reason == SkipReason::Writes));
+        for shape in &report.shapes {
+            assert_eq!(shape.row_differences, 0, "{shape:?}");
+            let missing = shape.fingerprint.contains("missing");
+            assert_eq!(shape.errors_after, u64::from(missing), "{shape:?}");
+        }
+
+        let report = replayed(&target, &all, true).await;
+        assert_eq!((report.replayed, report.skipped), (12, 0), "{report:?}");
+        for shape in &report.shapes {
+            let missing = shape.fingerprint.contains("missing");
+            assert_eq!(shape.errors_after, u64::from(missing), "{shape:?}");
+            assert_eq!(shape.row_differences, 0, "{shape:?}");
+        }
+        let gone = run(
+            &mut client,
+            "SELECT COUNT(*) FROM orders WHERE id IN (2, 3)",
+        )
+        .await;
+        assert_eq!(
+            gone[0][0].as_deref(),
+            Some("1"),
+            "the captured rollback ran"
+        );
+        let zeroed = run(&mut client, "SELECT COUNT(*) FROM orders WHERE total <> 0").await;
+        assert_eq!(zeroed[0][0].as_deref(), Some("0"));
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs SQL Server"]
+async fn replay_goes_on_after_a_lost_connection() {
+    for server in servers() {
+        let target = server.target("master");
+        let statements = [
+            // Severity 20 and up closes the connection.
+            captured("SELECT 1 RAISERROR('stop', 20, 1) WITH LOG", &[], None),
+            captured("SELECT 1", &[], Some(1)),
+        ];
+        for disposable in [false, true] {
+            let report = replayed(&target, &statements, disposable).await;
+            let errors = |sql: &str| {
+                let shape = report.shapes.iter().find(|s| s.fingerprint == sql);
+                shape.unwrap().errors_after
+            };
+            assert_eq!(errors(&statements[0].sql), 1);
+            assert_eq!(errors("SELECT 1"), 0, "{report:?}");
+        }
     }
 }

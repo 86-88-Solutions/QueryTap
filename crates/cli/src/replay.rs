@@ -29,6 +29,8 @@ struct Row {
     #[serde(default)]
     parameters: Vec<Option<String>>,
     #[serde(default)]
+    parameter_names: Vec<String>,
+    #[serde(default)]
     rows: Option<u64>,
     #[serde(default)]
     error: Option<serde_json::Value>,
@@ -47,7 +49,7 @@ fn parse_export(text: &str, engine: Engine) -> Result<Vec<Statement>, String> {
     let dialect = match engine {
         Engine::Postgres => Dialect::Postgres,
         Engine::MySql => Dialect::MySql,
-        Engine::SqlServer => return Err("Replay does not support SQL Server yet.".into()),
+        Engine::SqlServer => Dialect::SqlServer,
     };
     let mut out = rows
         .into_iter()
@@ -61,6 +63,7 @@ fn parse_export(text: &str, engine: Engine) -> Result<Vec<Statement>, String> {
                 fingerprint: fingerprint_as(&r.statement, dialect),
                 sql: r.statement,
                 params: r.parameters,
+                param_names: r.parameter_names,
                 rows: r.rows,
                 failed: r.error.is_some_and(|e| !e.is_null()),
             })
@@ -372,8 +375,8 @@ fn reason(r: replay::SkipReason) -> &'static str {
     match r {
         replay::SkipReason::Masked => "masked values",
         replay::SkipReason::NoParameters => "no parameters captured",
-        replay::SkipReason::Writes => "writes (target not disposable)",
-        replay::SkipReason::Copy => "COPY or LOAD DATA",
+        replay::SkipReason::Writes => "writes or procedure calls (target not disposable)",
+        replay::SkipReason::Copy => "COPY, LOAD DATA or INSERT BULK",
     }
 }
 

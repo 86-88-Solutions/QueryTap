@@ -15,6 +15,28 @@ for sql in sys.argv[1:]:
 c.close()
 "#;
 
+/// Sends values of many types, a write and a procedure call.
+const PARAMETERS: &str = r#"
+import os, datetime, decimal, uuid, mssql_python
+c = mssql_python.connect(
+    f"Server={os.environ['QUERYTAP_HOST']},{os.environ['QUERYTAP_PORT']};Database=tempdb;"
+    f"UID={os.environ['DB_USER']};PWD={os.environ['DB_PASSWORD']};TrustServerCertificate=yes")
+cur = c.cursor()
+for kind, value in [
+    ("int", 5), ("bigint", 2**60), ("bit", True), ("float", 1.5e-7),
+    ("decimal(9, 2)", decimal.Decimal("-12.34")), ("nvarchar(50)", "it's \u4f60\u597d @p1"),
+    ("date", datetime.date(2026, 12, 18)), ("datetime2", datetime.datetime(2026, 12, 18, 10, 0, 1, 250000)),
+    ("time", datetime.time(10, 0, 1)), ("varbinary(20)", b"\x00\x01'"), ("uniqueidentifier", uuid.UUID(int=7)),
+]:
+    sql = f"select 1 as found from (select cast(? as {kind}) v) t where v = ?"
+    assert len(cur.execute(sql, (value, value)).fetchall()) == 1, kind
+cur.execute("create table #t (id int)")
+cur.execute("insert into #t values (?)", (5,))
+cur.execute("exec sp_server_info ?", (1,)).fetchall()
+c.commit()
+c.close()
+"#;
+
 const CLEAN: &str = "select name from sys.databases where database_id = 1";
 const STAR: &str = "select * from sys.databases where database_id = 1";
 
@@ -24,6 +46,10 @@ fn servers() -> Vec<String> {
 }
 
 fn cli(url: &str, dir: &Path, args: &[&str], sql: &[&str]) -> Output {
+    ci(url, dir, args, CLIENT, sql)
+}
+
+fn ci(url: &str, dir: &Path, args: &[&str], client: &str, sql: &[&str]) -> Output {
     let rest = url.strip_prefix("sqlserver://").expect("sqlserver:// URL");
     let (login, addr) = rest.rsplit_once('@').expect("user:password@");
     let (user, password) = login.split_once(':').expect("user:password");
@@ -36,7 +62,7 @@ fn cli(url: &str, dir: &Path, args: &[&str], sql: &[&str]) -> Output {
         .current_dir(dir)
         .args(["ci", "--upstream", addr.trim_end_matches('/')])
         .args(args)
-        .args(["--", "python3", "-c", CLIENT])
+        .args(["--", "python3", "-c", client])
         .args(sql)
         .env("DB_USER", user)
         .env("DB_PASSWORD", password)
@@ -87,5 +113,41 @@ fn more_queries_than_the_baseline_fail_the_run() {
         assert_eq!(out.status.code(), Some(0), "{out:?}");
         let out = cli(&url, dir.path(), &args, &[CLEAN; 6]);
         assert_eq!(out.status.code(), Some(1), "{out:?}");
+    }
+}
+
+#[test]
+#[ignore = "needs QUERYTAP_TEST_SQLSERVER and mssql-python"]
+fn replays_what_a_driver_sent() {
+    for url in servers() {
+        let dir = tempfile::tempdir().unwrap();
+        let args = ["--query-log", "log.json"];
+        let out = ci(&url, dir.path(), &args, PARAMETERS, &[]);
+        assert_eq!(json(&out)["testExitCode"], 0, "{out:?}");
+
+        let (login, address) = url.rsplit_once('@').unwrap();
+        let (login, password) = login.rsplit_once(':').unwrap();
+        let target = format!("{login}@{}/tempdb", address.trim_end_matches('/'));
+        let replay = |more: &[&str]| {
+            let out = Command::new(env!("CARGO_BIN_EXE_querytap-cli"))
+                .current_dir(dir.path())
+                .args([
+                    "replay", "log.json", "--target", &target, "--format", "json",
+                ])
+                .args(["--fail-on-errors", "--tls", "no-verify"])
+                .args(more)
+                .env("QUERYTAP_TARGET_PASSWORD", password)
+                .output()
+                .expect("run querytap-cli");
+            assert_eq!(out.status.code(), Some(0), "{}", json(&out));
+            json(&out)["replay"].clone()
+        };
+        for (more, sent) in [(&[][..], 11), (&["--disposable"], 14)] {
+            let report = replay(more);
+            let shapes = report["shapes"].as_array().unwrap();
+            assert!(report["replayed"].as_u64().unwrap() >= sent, "{report}");
+            let same = |s: &serde_json::Value| s["rowDifferences"] == 0 && s["errorsAfter"] == 0;
+            assert!(shapes.iter().all(same), "{report}");
+        }
     }
 }

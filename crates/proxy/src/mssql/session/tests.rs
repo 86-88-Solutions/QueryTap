@@ -276,3 +276,20 @@ fn driver_lookups_are_not_statements() {
     t.server(&encode(RESPONSE, &done(0xFE, 0, 0)));
     assert!(t.events.is_empty());
 }
+
+#[test]
+fn a_transaction_end_can_begin_the_next_one() {
+    for (body, sql) in [
+        (&[7, 0, 0, 0][..], "COMMIT TRANSACTION"),
+        (&[7, 0, 0, 1, 0, 0], "COMMIT TRANSACTION; BEGIN TRANSACTION"),
+        (
+            &[8, 0, 2, b'a', 0, 1, 0, 0],
+            "ROLLBACK TRANSACTION; BEGIN TRANSACTION",
+        ),
+    ] {
+        let mut t = Test::new();
+        t.client(&request(TRANSACTION, body));
+        t.server(&encode(RESPONSE, &done(0xFD, 0, 0)));
+        assert_eq!(&*t.query().sql, sql);
+    }
+}

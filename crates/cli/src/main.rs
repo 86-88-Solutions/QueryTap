@@ -45,9 +45,8 @@ enum Cmd {
 struct ReplayArgs {
     /// JSON export from the query log, or from `querytap-cli ci --query-log`.
     export: PathBuf,
-    /// Database to replay against: postgres://user@host:port/database or
-    /// mysql://user@host:port/database. The password comes from QUERYTAP_TARGET_PASSWORD when
-    /// the URL has none.
+    /// Database to replay against: postgres://user@host:port/database, mysql://... or
+    /// sqlserver://... The password comes from QUERYTAP_TARGET_PASSWORD when the URL has none.
     #[arg(long)]
     target: String,
     /// The target may be changed: statements that write are sent too. Use only on a throwaway

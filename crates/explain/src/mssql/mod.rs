@@ -2,6 +2,7 @@
 
 mod locks;
 pub mod plan;
+pub(crate) mod replay;
 
 pub use locks::blocking;
 

@@ -3,7 +3,8 @@
 //! Each captured connection gets its own session on the target and runs its statements in the
 //! order they were captured. Unless the target is marked disposable for the run, a statement
 //! that could write is skipped and every session is read only, so the server refuses a write
-//! that gets past the parser.
+//! that gets past the parser. SQL Server has no read-only session, so there each statement runs
+//! in a transaction that is rolled back.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -22,7 +23,7 @@ pub const MASKED: &str = "***";
 /// Sessions open on the target at once. Captured connections past this wait for a free one.
 pub const MAX_SESSIONS: usize = 32;
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(10);
-const STATEMENT_TIMEOUT_SECS: u64 = 60;
+pub(crate) const STATEMENT_TIMEOUT_SECS: u64 = 60;
 
 /// A captured statement to send again.
 #[derive(Debug, Clone, PartialEq)]
@@ -32,6 +33,8 @@ pub struct Statement {
     pub duration_us: u64,
     pub sql: String,
     pub params: Vec<Option<String>>,
+    /// The `@name` of each parameter on SQL Server, as captured. Empty for other engines.
+    pub param_names: Vec<String>,
     pub rows: Option<u64>,
     pub failed: bool,
     pub fingerprint: String,
@@ -69,9 +72,9 @@ pub enum SkipReason {
     Masked,
     /// The statement has placeholders but capture kept no parameters.
     NoParameters,
-    /// The statement could write, and the target is not marked disposable.
+    /// The statement could write or calls a procedure, and the target is not marked disposable.
     Writes,
-    /// `COPY` and `LOAD DATA` stream data the capture does not hold.
+    /// `COPY`, `LOAD DATA` and `INSERT BULK` stream data the capture does not hold.
     Copy,
 }
 
@@ -121,7 +124,14 @@ pub fn skip_reason(engine: Engine, statement: &Statement, disposable: bool) -> O
         .take_while(char::is_ascii_alphabetic)
         .collect::<String>()
         .to_ascii_lowercase();
-    if word == "copy" || (word == "load" && sql.to_ascii_lowercase().contains("local")) {
+    let bulk = || {
+        let mut words = sql.split_ascii_whitespace().skip(1);
+        engine == Engine::SqlServer && words.next().is_some_and(|w| w.eq_ignore_ascii_case("bulk"))
+    };
+    if word == "copy"
+        || (word == "insert" && bulk())
+        || (word == "load" && sql.to_ascii_lowercase().contains("local"))
+    {
         return Some(SkipReason::Copy);
     }
     if statement.params.iter().flatten().any(|p| p == MASKED)
@@ -129,7 +139,7 @@ pub fn skip_reason(engine: Engine, statement: &Statement, disposable: bool) -> O
     {
         return Some(SkipReason::Masked);
     }
-    if inline(engine, sql, &statement.params).is_none() {
+    if inline(engine, sql, &statement.params, &statement.param_names).is_none() {
         return Some(SkipReason::NoParameters);
     }
     if !disposable && writes(engine, sql) {
@@ -139,8 +149,18 @@ pub fn skip_reason(engine: Engine, statement: &Statement, disposable: bool) -> O
 }
 
 /// The statement with its parameters written in as literals, or `None` when a placeholder has
-/// no captured value. Postgres placeholders are `$1`, MySQL's are `?`.
-pub fn inline(engine: Engine, sql: &str, params: &[Option<String>]) -> Option<String> {
+/// no captured value. Postgres placeholders are `$1`, MySQL's are `?`, and SQL Server's are the
+/// `names`.
+pub fn inline(
+    engine: Engine,
+    sql: &str,
+    params: &[Option<String>],
+    names: &[String],
+) -> Option<String> {
+    if engine == Engine::SqlServer {
+        let (sql, complete) = querytap_proxy::inline_named(sql, params, names);
+        return complete.then_some(sql);
+    }
     let literal = |value: &Option<String>| match value {
         None => "NULL".to_owned(),
         // MySQL compares a quoted number as text and refuses one after LIMIT.
@@ -248,6 +268,7 @@ fn dollar_tag(rest: &[u8]) -> Option<&[u8]> {
 enum Session {
     Postgres(tokio_postgres::Client),
     MySql(MySqlClient),
+    SqlServer(Box<crate::mssql::replay::Session>),
 }
 
 impl Session {
@@ -266,7 +287,9 @@ impl Session {
                         .map_err(|e| Error::new(e.to_string()))?;
                     Ok(Session::Postgres(client))
                 }
-                Engine::SqlServer => Err(Error::sql_server()),
+                Engine::SqlServer => crate::mssql::replay::Session::open(target, disposable)
+                    .await
+                    .map(|s| Session::SqlServer(Box::new(s))),
                 Engine::MySql => {
                     let mut client = MySqlClient::connect(target).await?;
                     let limit = if client.mariadb() {
@@ -316,6 +339,7 @@ impl Session {
                 .await
                 .map(|rows| rows.len() as u64)
                 .map_err(|e| e.to_string()),
+            Session::SqlServer(session) => session.run(sql).await,
         }
     }
 }
@@ -364,8 +388,14 @@ pub async fn replay(
             *skips.entry((s.fingerprint.clone(), reason)).or_default() += 1;
             continue;
         }
-        let Some(sql) = inline(engine, s.sql.trim(), &s.params) else {
+        let Some(sql) = inline(engine, s.sql.trim(), &s.params, &s.param_names) else {
             continue;
+        };
+        // Statements with parameters came in a call of this procedure, where `SET` ends with it.
+        let sql = if engine == Engine::SqlServer && !s.param_names.is_empty() {
+            format!("EXEC sys.sp_executesql N'{}'", sql.replace('\'', "''"))
+        } else {
+            sql
         };
         let i = *index.entry(s.connection).or_insert_with(|| {
             by_connection.push((s.connection, Vec::new()));
@@ -403,12 +433,16 @@ pub async fn replay(
                     Ok(session) => session.run(&sql).await,
                     Err(e) => Err(e.to_string()),
                 };
+                let after_us = begin.elapsed().as_micros() as u64;
+                if let Ok(Session::SqlServer(session)) = &mut session {
+                    session.settle().await;
+                }
                 out.push(Ran {
                     fingerprint: s.fingerprint,
                     before_us: s.duration_us,
                     failed_before: s.failed,
                     rows_before: s.rows,
-                    after_us: begin.elapsed().as_micros() as u64,
+                    after_us,
                     result,
                 });
                 progress.done.fetch_add(1, Ordering::Relaxed);
@@ -501,6 +535,7 @@ mod tests {
             duration_us: 10,
             sql: sql.into(),
             params: params(values),
+            param_names: Vec::new(),
             rows: None,
             failed: false,
             fingerprint: sql.into(),
@@ -511,15 +546,19 @@ mod tests {
     fn postgres_placeholders_become_quoted_literals() {
         let sql = "select '$1', \"$2\" -- $1\n from t where a = $1 and b = $2 and c = $$ $1 $$";
         assert_eq!(
-            inline(Engine::Postgres, sql, &[Some("it's".into()), None]).unwrap(),
+            inline(Engine::Postgres, sql, &[Some("it's".into()), None], &[]).unwrap(),
             "select '$1', \"$2\" -- $1\n from t where a = 'it''s' and b = NULL and c = $$ $1 $$"
         );
-        assert_eq!(inline(Engine::Postgres, "select $2", &params(&["a"])), None);
+        assert_eq!(
+            inline(Engine::Postgres, "select $2", &params(&["a"]), &[]),
+            None
+        );
         assert_eq!(
             inline(
                 Engine::Postgres,
                 "select $tag$ $1 $tag$, $1",
-                &params(&["x"])
+                &params(&["x"]),
+                &[]
             )
             .unwrap(),
             "select $tag$ $1 $tag$, 'x'"
@@ -530,10 +569,10 @@ mod tests {
     fn mysql_placeholders_keep_numbers_bare() {
         let sql = "select '?', `?` from t where a = ? and b = ? # ?\n limit ?";
         assert_eq!(
-            inline(Engine::MySql, sql, &params(&["x\\'y", "-1.5", "10"])).unwrap(),
+            inline(Engine::MySql, sql, &params(&["x\\'y", "-1.5", "10"]), &[]).unwrap(),
             "select '?', `?` from t where a = 'x\\\\''y' and b = -1.5 # ?\n limit 10"
         );
-        assert_eq!(inline(Engine::MySql, "select ?", &[]), None);
+        assert_eq!(inline(Engine::MySql, "select ?", &[], &[]), None);
         assert!(!number("1e5") && !number("1.") && !number("") && number("007"));
     }
 
@@ -565,5 +604,35 @@ mod tests {
             Some(SkipReason::Copy)
         );
         assert_eq!(reason(&statement("select $1", &["1"]), false), None);
+    }
+
+    #[test]
+    fn t_sql_parameters_go_by_name() {
+        let reason = |sql: &str, values: &[&str], disposable| {
+            let mut s = statement(sql, values);
+            s.param_names = vec!["@id nvarchar".into(); values.len()];
+            skip_reason(Engine::SqlServer, &s, disposable)
+        };
+        assert_eq!(reason("select * from t where a = @id", &["x"], false), None);
+        assert_eq!(
+            reason("select * from t where a = @id", &[], false),
+            Some(SkipReason::NoParameters)
+        );
+        for sql in [
+            "EXEC dbo.find @id = @id",
+            "select next value for dbo.numbers where 'x' = @id",
+            "BEGIN TRANSACTION",
+        ] {
+            assert_eq!(
+                reason(sql, &["x"], false),
+                Some(SkipReason::Writes),
+                "{sql}"
+            );
+            assert_eq!(reason(sql, &["x"], true), None, "{sql}");
+        }
+        assert_eq!(
+            reason("INSERT BULK t (a int)", &[], true),
+            Some(SkipReason::Copy)
+        );
     }
 }
