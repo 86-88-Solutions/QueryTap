@@ -53,9 +53,11 @@ fn ci(url: &str, dir: &Path, args: &[&str], client: &str, sql: &[&str]) -> Outpu
     let rest = url.strip_prefix("sqlserver://").expect("sqlserver:// URL");
     let (login, addr) = rest.rsplit_once('@').expect("user:password@");
     let (user, password) = login.split_once(':').expect("user:password");
+    // A cold CI database can take over 200 ms on the first query.
     std::fs::write(
         dir.join("querytap.toml"),
-        "engine = \"sqlserver\"\ntls = \"no-verify\"\nformat = \"json\"\n",
+        "engine = \"sqlserver\"\ntls = \"no-verify\"\nformat = \"json\"\n\
+         [rules]\nslowQueryMs = 10000\n",
     )
     .unwrap();
     Command::new(env!("CARGO_BIN_EXE_querytap-cli"))
