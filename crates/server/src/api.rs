@@ -470,6 +470,7 @@ async fn call(
             let mut view = serde_json::to_value(config)
                 .map_err(|e| Error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
             view["hasPassword"] = core.explain_password(listener)?.is_some().into();
+            view["lockError"] = querytap_core::locks::last_error(listener).into();
             Ok(Json(view))
         }
         "explain_login" => {

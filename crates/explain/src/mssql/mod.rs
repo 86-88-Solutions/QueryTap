@@ -1,6 +1,9 @@
 //! `EXPLAIN` for SQL Server, from the XML plans of `SHOWPLAN_XML` and `STATISTICS XML`.
 
+mod locks;
 pub mod plan;
+
+pub use locks::blocking;
 
 use std::time::Duration;
 
@@ -75,11 +78,15 @@ async fn run(client: &mut Client, sql: &str, analyze: bool) -> Result<Vec<Result
     Ok(sets)
 }
 
+/// A name as T-SQL writes it, whatever characters it has.
+fn quote(name: &str) -> String {
+    format!("[{}]", name.replace(']', "]]"))
+}
+
 fn denied(target: &Target, e: DbError) -> Error {
     if e.code != SHOWPLAN_DENIED {
         return Error::new(e.message);
     }
-    let quote = |name: &str| format!("[{}]", name.replace(']', "]]"));
     let database = if target.database.is_empty() {
         String::new()
     } else {

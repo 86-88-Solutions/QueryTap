@@ -11,6 +11,7 @@ pub struct AutoExplainView {
     #[serde(flatten)]
     config: AutoExplain,
     has_password: bool,
+    lock_error: Option<String>,
 }
 
 #[tauri::command]
@@ -19,6 +20,7 @@ pub fn auto_explain(state: State<'_, AppState>, listener: u64) -> CmdResult<Auto
     Ok(AutoExplainView {
         config,
         has_password: state.explain_password(listener)?.is_some(),
+        lock_error: querytap_core::locks::last_error(listener),
     })
 }
 
